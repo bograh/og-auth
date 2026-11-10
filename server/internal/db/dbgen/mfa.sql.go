@@ -252,7 +252,7 @@ func (q *Queries) MarkMfaFactorUsed(ctx context.Context, arg MarkMfaFactorUsedPa
 }
 
 const markMfaFactorVerified = `-- name: MarkMfaFactorVerified :one
-UPDATE mfa_factors SET verified_at = $1, last_used_at = $1
+UPDATE mfa_factors SET verified_at = $1
 WHERE id = $2 AND verified_at IS NULL
 RETURNING id, user_id, type, secret_encrypted, public_key, sign_count, name, verified_at, last_used_at, created_at
 `

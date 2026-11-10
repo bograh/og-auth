@@ -1,0 +1,1032 @@
+package service
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/og-auth/og-auth/server/internal/db/dbgen"
+	"github.com/og-auth/og-auth/server/internal/secrettoken"
+)
+
+// API key scopes (M2M-1).
+const (
+	ScopeUsersRead       = "users:read"
+	ScopeUsersWrite      = "users:write"
+	ScopeSessionsRead    = "sessions:read"
+	ScopeSessionsWrite   = "sessions:write"
+	ScopeAppsRead        = "apps:read"
+	ScopeAppsWrite       = "apps:write"
+	ScopeProvidersRead   = "providers:read"
+	ScopeProvidersWrite  = "providers:write"
+	ScopeAPIKeysRead     = "api_keys:read"
+	ScopeAPIKeysWrite    = "api_keys:write"
+	ScopeAuditRead       = "audit:read"
+	ScopeSigningKeys     = "signing_keys:rotate"
+	ScopeRevocationsRead = "revocations:read"
+)
+
+// AllScopes lists every valid API key scope.
+var AllScopes = []string{
+	ScopeUsersRead, ScopeUsersWrite, ScopeSessionsRead, ScopeSessionsWrite, ScopeAppsRead, ScopeAppsWrite,
+	ScopeProvidersRead, ScopeProvidersWrite, ScopeAPIKeysRead, ScopeAPIKeysWrite, ScopeAuditRead,
+	ScopeSigningKeys, ScopeRevocationsRead,
+}
+
+const (
+	maxMetadataBytes   = 16 << 10
+	apiKeyTouchEvery   = time.Minute
+	defaultPageSize    = 50
+	maxPageSize        = 200
+	adminRoleOwner     = "owner"
+	statusActive       = "active"
+	statusUnverified   = "unverified"
+	statusLocked       = "locked"
+	statusDisabled     = "disabled"
+	providerTypeGoogle = "google"
+	providerTypeGitHub = "github"
+)
+
+// ErrMFARequired is returned when an operator uses the Admin API from a
+// session that was not authenticated with a second factor (SEC-15).
+var ErrMFARequired = newError(http.StatusForbidden, "mfa_required", "Set up and sign in with two-step verification to use the admin API.")
+
+// AdminPrincipal is an authenticated Admin API caller.
+type AdminPrincipal struct {
+	Actor Actor
+	// scopes is nil for operators signed in to the dashboard, who may do
+	// everything; API keys are limited to their scopes.
+	scopes []string
+	apiKey bool
+}
+
+// Can reports whether the caller holds scope.
+func (a *AdminPrincipal) Can(scope string) bool {
+	return !a.apiKey || slices.Contains(a.scopes, scope)
+}
+
+// AuthenticateAdmin accepts an API key or the access token of an operator
+// whose session used MFA.
+func (s *Service) AuthenticateAdmin(ctx context.Context, bearer string) (*AdminPrincipal, error) {
+	if secrettoken.IsAPIKey(bearer) {
+		prefix, hash, ok := secrettoken.ParseAPIKey(bearer)
+		if !ok {
+			return nil, ErrUnauthenticated
+		}
+		key, err := s.q.GetApiKeyByPrefix(ctx, prefix)
+		if notFound(err) {
+			return nil, ErrUnauthenticated
+		} else if err != nil {
+			return nil, fmt.Errorf("service: load api key: %w", err)
+		}
+		now := s.now()
+		if !secrettoken.Equal(key.KeyHash, hash) || key.RevokedAt != nil || (key.ExpiresAt != nil && !now.Before(*key.ExpiresAt)) {
+			return nil, ErrUnauthenticated
+		}
+		// M2M-3: last-used tracking, throttled to keep the hot path read-only.
+		if key.LastUsedAt == nil || now.Sub(*key.LastUsedAt) >= apiKeyTouchEvery {
+			if err := s.q.TouchApiKey(ctx, dbgen.TouchApiKeyParams{ID: key.ID, Now: &now}); err != nil {
+				s.Logger.WarnContext(ctx, "api key last-used update failed", "err", err)
+			}
+		}
+		return &AdminPrincipal{Actor: Actor{Type: "api_key", ID: key.ID.String()}, scopes: key.Scopes, apiKey: true}, nil
+	}
+
+	p, err := s.Authenticate(ctx, bearer)
+	if err != nil {
+		return nil, err
+	}
+	if p.User.AdminRole == nil {
+		return nil, ErrForbidden
+	}
+	if !p.HasMFA() {
+		return nil, ErrMFARequired
+	}
+	return &AdminPrincipal{Actor: Actor{Type: "admin", ID: p.User.ID.String()}}, nil
+}
+
+type cursor struct {
+	T  time.Time `json:"t"`
+	ID uuid.UUID `json:"id"`
+}
+
+func encodeCursor(t time.Time, id uuid.UUID) string {
+	raw, _ := json.Marshal(cursor{T: t, ID: id})
+	return base64.RawURLEncoding.EncodeToString(raw)
+}
+
+var errBadCursor = newError(http.StatusBadRequest, "invalid_cursor", "The cursor is not valid. Start again from the first page.")
+
+func decodeCursor(raw string) (*cursor, error) {
+	if raw == "" {
+		return nil, nil //nolint:nilnil // no cursor is a valid, distinct outcome
+	}
+	data, err := base64.RawURLEncoding.DecodeString(raw)
+	if err != nil {
+		return nil, errBadCursor
+	}
+	var c cursor
+	if json.Unmarshal(data, &c) != nil || c.T.IsZero() {
+		return nil, errBadCursor
+	}
+	return &c, nil
+}
+
+func pageSize(n int) int32 {
+	if n <= 0 {
+		return defaultPageSize
+	}
+	return int32(min(n, maxPageSize)) //nolint:gosec // bounded
+}
+
+// UserFilter selects users for the admin list (USR-3).
+type UserFilter struct {
+	Query         string
+	Status        string
+	Provider      string
+	CreatedAfter  *time.Time
+	CreatedBefore *time.Time
+	Limit         int
+	Cursor        string
+}
+
+// AdminListUsers returns a page of users, newest first, and the cursor for
+// the next page ("" on the last page).
+func (s *Service) AdminListUsers(ctx context.Context, f UserFilter) ([]dbgen.User, string, error) {
+	cur, err := decodeCursor(f.Cursor)
+	if err != nil {
+		return nil, "", err
+	}
+	limit := pageSize(f.Limit)
+	params := dbgen.ListUsersParams{
+		Status: strPtr(f.Status), Provider: strPtr(f.Provider),
+		CreatedAfter: f.CreatedAfter, CreatedBefore: f.CreatedBefore, Lim: limit + 1,
+	}
+	if q := strings.TrimSpace(f.Query); q != "" {
+		if id, err := uuid.Parse(q); err == nil {
+			params.ExactID = &id
+		} else {
+			// Prefix match; LIKE wildcards in the input are taken literally.
+			prefix := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(strings.ToLower(q))
+			params.EmailPrefix = &prefix
+		}
+	}
+	if cur != nil {
+		params.CursorCreatedAt, params.CursorID = &cur.T, &cur.ID
+	}
+	users, err := s.q.ListUsers(ctx, params)
+	if err != nil {
+		return nil, "", fmt.Errorf("service: list users: %w", err)
+	}
+	next := ""
+	if len(users) > int(limit) {
+		users = users[:limit]
+		last := users[len(users)-1]
+		next = encodeCursor(last.CreatedAt, last.ID)
+	}
+	return users, next, nil
+}
+
+// UserDetail is a user with their linked identities.
+type UserDetail struct {
+	User       dbgen.User
+	Identities []dbgen.Identity
+	MFAEnabled bool
+}
+
+// AdminGetUser loads one user, including soft-deleted ones.
+func (s *Service) AdminGetUser(ctx context.Context, id uuid.UUID) (*UserDetail, error) {
+	user, err := s.q.GetUser(ctx, id)
+	if notFound(err) {
+		return nil, ErrNotFound
+	} else if err != nil {
+		return nil, fmt.Errorf("service: load user: %w", err)
+	}
+	return s.userDetail(ctx, user)
+}
+
+func (s *Service) userDetail(ctx context.Context, user dbgen.User) (*UserDetail, error) {
+	identities, err := s.q.ListIdentitiesByUser(ctx, user.ID)
+	if err != nil {
+		return nil, fmt.Errorf("service: list identities: %w", err)
+	}
+	mfa, err := s.MFAEnabled(ctx, user.ID)
+	if err != nil {
+		return nil, err
+	}
+	return &UserDetail{User: user, Identities: identities, MFAEnabled: mfa}, nil
+}
+
+// AdminUserInput creates or updates a user through the Admin API. Nil
+// fields are left unchanged on update.
+type AdminUserInput struct {
+	Email           *string
+	Password        *string
+	EmailVerified   *bool
+	Status          *string
+	Phone           **string
+	DisplayName     **string
+	AvatarURL       **string
+	Locale          **string
+	PublicMetadata  json.RawMessage
+	PrivateMetadata json.RawMessage
+	ServerMetadata  json.RawMessage
+}
+
+func checkMetadata(field string, raw json.RawMessage) *Error {
+	if raw == nil {
+		return nil
+	}
+	var obj map[string]any
+	if len(raw) > maxMetadataBytes || json.Unmarshal(raw, &obj) != nil || obj == nil {
+		return validationError(FieldError{Field: field, Message: "Must be a JSON object of at most 16 KB."})
+	}
+	return nil
+}
+
+func (in AdminUserInput) validate() *Error {
+	for field, raw := range map[string]json.RawMessage{
+		"public_metadata": in.PublicMetadata, "private_metadata": in.PrivateMetadata, "server_metadata": in.ServerMetadata,
+	} {
+		if verr := checkMetadata(field, raw); verr != nil {
+			return verr
+		}
+	}
+	return nil
+}
+
+func orEmptyObject(raw json.RawMessage) []byte {
+	if raw == nil {
+		return []byte("{}")
+	}
+	return raw
+}
+
+func deref(p **string) *string {
+	if p == nil {
+		return nil
+	}
+	return *p
+}
+
+var errEmailTaken = newError(http.StatusConflict, "email_taken", "A user with this email address already exists.")
+
+// AdminCreateUser creates a user (USR-1). Unlike public sign-up it reports
+// a duplicate address, because the caller is a trusted operator.
+func (s *Service) AdminCreateUser(ctx context.Context, meta RequestMeta, actor Actor, in AdminUserInput) (*UserDetail, error) {
+	if in.Email == nil {
+		return nil, validationError(FieldError{Field: "email", Message: "Email is required."})
+	}
+	email, ok := normalizeEmail(*in.Email)
+	if !ok {
+		return nil, validationError(FieldError{Field: "email", Message: "Enter a valid email address."})
+	}
+	if verr := in.validate(); verr != nil {
+		return nil, verr
+	}
+	var hash string
+	if in.Password != nil {
+		if verr := s.checkNewPassword(ctx, "password", *in.Password); verr != nil {
+			return nil, verr
+		}
+		var err error
+		if hash, err = s.Hasher.Hash(ctx, *in.Password); err != nil {
+			return nil, err
+		}
+	}
+	now := s.now()
+	params := dbgen.CreateUserParams{
+		ID: newID(), Email: email, Status: statusUnverified, Now: now,
+		Phone: deref(in.Phone), DisplayName: deref(in.DisplayName), AvatarUrl: deref(in.AvatarURL), Locale: deref(in.Locale),
+		PublicMetadata: orEmptyObject(in.PublicMetadata), PrivateMetadata: orEmptyObject(in.PrivateMetadata), ServerMetadata: orEmptyObject(in.ServerMetadata),
+	}
+	if in.EmailVerified != nil && *in.EmailVerified {
+		params.Status, params.EmailVerifiedAt = statusActive, &now
+	}
+
+	var user dbgen.User
+	err := s.inTx(ctx, func(t *txScope) error {
+		var err error
+		if user, err = t.q.CreateUser(ctx, params); err != nil {
+			return err
+		}
+		if hash != "" {
+			if _, err := t.q.CreateIdentity(ctx, dbgen.CreateIdentityParams{
+				ID: newID(), UserID: user.ID, Provider: providerPassword, ProviderSubject: user.ID.String(),
+				ProviderEmail: &email, RawProfile: []byte("{}"), Now: now,
+			}); err != nil {
+				return fmt.Errorf("service: create identity: %w", err)
+			}
+			if err := s.storePassword(ctx, t.q, user.ID, hash); err != nil {
+				return err
+			}
+		}
+		t.onCommit(func(ctx context.Context) {
+			s.audit(ctx, meta, auditEntry{Actor: actor, Action: "user.created", TargetType: "user", TargetID: user.ID.String(),
+				Details: map[string]any{"method": "admin"}})
+		})
+		return nil
+	})
+	if isUniqueViolation(err) {
+		return nil, errEmailTaken
+	} else if err != nil {
+		return nil, fmt.Errorf("service: create user: %w", err)
+	}
+	return s.userDetail(ctx, user)
+}
+
+// AdminUpdateUser changes a user (USR-1, USR-4). Disabling or locking the
+// account, or changing its email, revokes every session (REV-3).
+func (s *Service) AdminUpdateUser(ctx context.Context, meta RequestMeta, actor Actor, id uuid.UUID, in AdminUserInput) (*UserDetail, error) {
+	if verr := in.validate(); verr != nil {
+		return nil, verr
+	}
+	if in.Status != nil && !slices.Contains([]string{statusActive, statusLocked, statusDisabled}, *in.Status) {
+		return nil, validationError(FieldError{Field: "status", Message: "Must be active, locked or disabled."})
+	}
+	var user dbgen.User
+	err := s.inTx(ctx, func(t *txScope) error {
+		current, err := t.q.GetUserForUpdate(ctx, id)
+		if notFound(err) || (err == nil && current.DeletedAt != nil) {
+			return ErrNotFound
+		} else if err != nil {
+			return fmt.Errorf("service: load user: %w", err)
+		}
+		now := s.now()
+		p := dbgen.UpdateUserParams{ID: id, Now: now, Email: current.Email, Status: current.Status,
+			PublicMetadata: current.PublicMetadata, PrivateMetadata: current.PrivateMetadata, ServerMetadata: current.ServerMetadata}
+		revoke := false
+
+		if in.Email != nil {
+			email, ok := normalizeEmail(*in.Email)
+			if !ok {
+				return validationError(FieldError{Field: "email", Message: "Enter a valid email address."})
+			}
+			if !sameEmail(email, current.Email) {
+				// A new address is unverified unless the operator says otherwise.
+				p.SetEmail, p.Email, p.SetEmailVerifiedAt, p.EmailVerifiedAt = true, email, true, nil
+				revoke = true
+			}
+		}
+		if in.EmailVerified != nil {
+			p.SetEmailVerifiedAt, p.EmailVerifiedAt = true, nil
+			if *in.EmailVerified {
+				p.EmailVerifiedAt = &now
+				if current.EmailVerifiedAt != nil && !p.SetEmail {
+					p.EmailVerifiedAt = current.EmailVerifiedAt
+				}
+			}
+		}
+		// Status follows verification unless set explicitly.
+		status := current.Status
+		if p.SetEmailVerifiedAt && (status == statusActive || status == statusUnverified) {
+			status = statusUnverified
+			if p.EmailVerifiedAt != nil {
+				status = statusActive
+			}
+		}
+		if in.Status != nil {
+			status = *in.Status
+			if status == statusActive && ((p.SetEmailVerifiedAt && p.EmailVerifiedAt == nil) || (!p.SetEmailVerifiedAt && current.EmailVerifiedAt == nil)) {
+				status = statusUnverified
+			}
+		}
+		if status != current.Status {
+			p.SetStatus, p.Status = true, status
+			revoke = revoke || status == statusDisabled || status == statusLocked
+		}
+
+		set := func(src **string, flag *bool, dst **string) {
+			if src != nil {
+				*flag, *dst = true, *src
+			}
+		}
+		set(in.Phone, &p.SetPhone, &p.Phone)
+		set(in.DisplayName, &p.SetDisplayName, &p.DisplayName)
+		set(in.AvatarURL, &p.SetAvatarUrl, &p.AvatarUrl)
+		set(in.Locale, &p.SetLocale, &p.Locale)
+		if in.PublicMetadata != nil {
+			p.SetPublicMetadata, p.PublicMetadata = true, in.PublicMetadata
+		}
+		if in.PrivateMetadata != nil {
+			p.SetPrivateMetadata, p.PrivateMetadata = true, in.PrivateMetadata
+		}
+		if in.ServerMetadata != nil {
+			p.SetServerMetadata, p.ServerMetadata = true, in.ServerMetadata
+		}
+
+		if user, err = t.q.UpdateUser(ctx, p); err != nil {
+			return err
+		}
+		t.onCommit(func(ctx context.Context) {
+			details := map[string]any{}
+			if p.SetStatus {
+				details["status"] = status
+			}
+			if p.SetEmail {
+				details["email_changed"] = true
+			}
+			s.audit(ctx, meta, auditEntry{Actor: actor, Action: "user.updated", TargetType: "user", TargetID: id.String(), Details: details})
+		})
+		if revoke {
+			return s.revokeUserSessionsTx(ctx, t, meta, id, nil, ReasonAdmin, actor)
+		}
+		return nil
+	})
+	if isUniqueViolation(err) {
+		return nil, errEmailTaken
+	} else if err != nil {
+		return nil, err
+	}
+	return s.userDetail(ctx, user)
+}
+
+// AdminDeleteUser soft-deletes a user, or erases them when hard is set.
+func (s *Service) AdminDeleteUser(ctx context.Context, meta RequestMeta, actor Actor, id uuid.UUID, hard bool) error {
+	return s.inTx(ctx, func(t *txScope) error {
+		user, err := t.q.GetUserForUpdate(ctx, id)
+		if notFound(err) || (err == nil && user.DeletedAt != nil && !hard) {
+			return ErrNotFound
+		} else if err != nil {
+			return fmt.Errorf("service: load user: %w", err)
+		}
+		return s.deleteUserTx(ctx, t, meta, id, hard, actor)
+	})
+}
+
+// AdminListUserSessions lists a user's sessions (SES-7).
+func (s *Service) AdminListUserSessions(ctx context.Context, userID uuid.UUID, includeRevoked bool) ([]dbgen.Session, error) {
+	if _, err := s.q.GetUser(ctx, userID); notFound(err) {
+		return nil, ErrNotFound
+	} else if err != nil {
+		return nil, fmt.Errorf("service: load user: %w", err)
+	}
+	if !includeRevoked {
+		return s.ListSessions(ctx, userID)
+	}
+	sessions, err := s.q.ListSessionsByUser(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("service: list sessions: %w", err)
+	}
+	return sessions, nil
+}
+
+// AdminRevokeUserSessions revokes every session of a user (REV-2).
+func (s *Service) AdminRevokeUserSessions(ctx context.Context, meta RequestMeta, actor Actor, userID uuid.UUID) error {
+	return s.inTx(ctx, func(t *txScope) error {
+		if _, err := t.q.GetUserForUpdate(ctx, userID); notFound(err) {
+			return ErrNotFound
+		} else if err != nil {
+			return fmt.Errorf("service: load user: %w", err)
+		}
+		return s.revokeUserSessionsTx(ctx, t, meta, userID, nil, ReasonAdmin, actor)
+	})
+}
+
+// AdminRevokeSession revokes one session (REV-1).
+func (s *Service) AdminRevokeSession(ctx context.Context, meta RequestMeta, actor Actor, sid uuid.UUID) error {
+	return s.inTx(ctx, func(t *txScope) error {
+		return s.revokeSessionTx(ctx, t, meta, sid, ReasonAdmin, actor)
+	})
+}
+
+// AppInput creates or updates an app. Nil fields are left unchanged on update.
+type AppInput struct {
+	Name           *string
+	Type           *string
+	RedirectURIs   []string
+	AllowedOrigins []string
+	TokenSettings  json.RawMessage
+	AppURL         **string
+}
+
+func localHost(h string) bool {
+	return h == "localhost" || h == "127.0.0.1" || h == "::1" || strings.HasSuffix(h, ".localhost")
+}
+
+// checkURL validates an absolute URL an app may redirect or link to. https
+// is required except for loopback hosts and, outside production, any host.
+func (s *Service) checkURL(field, raw string, allowCustomScheme bool) *Error {
+	bad := func(msg string) *Error { return validationError(FieldError{Field: field, Message: msg}) }
+	if strings.Contains(raw, "*") {
+		return bad("Wildcards are not allowed; list each URL exactly.") // SEC-9
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme == "" || u.Fragment != "" || u.User != nil || len(raw) > 2048 {
+		return bad("Must be an absolute URL without credentials or a fragment.")
+	}
+	switch u.Scheme {
+	case "https":
+	case "http":
+		if u.Host == "" {
+			return bad("Must include a host.")
+		}
+		if s.Config.IsProduction() && !localHost(u.Hostname()) {
+			return bad("Must use https (http is only allowed for localhost).")
+		}
+	case "javascript", "data", "file", "vbscript":
+		return bad("That URL scheme is not allowed.")
+	default:
+		if !allowCustomScheme {
+			return bad("Must be an http(s) URL.")
+		}
+		return nil // custom scheme for a native app, e.g. com.example.app:/callback
+	}
+	if u.Host == "" {
+		return bad("Must include a host.")
+	}
+	return nil
+}
+
+func (s *Service) checkOrigin(raw string) *Error {
+	if verr := s.checkURL("allowed_origins", raw, false); verr != nil {
+		return verr
+	}
+	u, _ := url.Parse(raw)
+	if (u.Path != "" && u.Path != "/") || u.RawQuery != "" || strings.HasSuffix(raw, "/") {
+		return validationError(FieldError{Field: "allowed_origins", Message: "An origin is scheme, host and optional port only, e.g. https://app.example.com."})
+	}
+	return nil
+}
+
+func (s *Service) validateApp(in AppInput, appType string) *Error {
+	if in.Name != nil && (strings.TrimSpace(*in.Name) == "" || len(*in.Name) > 100) {
+		return validationError(FieldError{Field: "name", Message: "Name must be 1–100 characters."})
+	}
+	if len(in.RedirectURIs) > 50 || len(in.AllowedOrigins) > 50 {
+		return validationError(FieldError{Field: "redirect_uris", Message: "At most 50 entries are allowed."})
+	}
+	for _, uri := range in.RedirectURIs {
+		if verr := s.checkURL("redirect_uris", uri, appType == "native"); verr != nil {
+			return verr
+		}
+	}
+	for _, origin := range in.AllowedOrigins {
+		if verr := s.checkOrigin(origin); verr != nil {
+			return verr
+		}
+	}
+	if in.AppURL != nil && *in.AppURL != nil && **in.AppURL != "" {
+		if verr := s.checkURL("app_url", **in.AppURL, appType == "native"); verr != nil {
+			return verr
+		}
+	}
+	if in.TokenSettings != nil {
+		var ts map[string]int
+		if json.Unmarshal(in.TokenSettings, &ts) != nil {
+			return validationError(FieldError{Field: "token_settings", Message: "Must be an object of lifetimes in seconds."})
+		}
+		limits := map[string][2]int{"access_ttl": {60, 3600}, "refresh_ttl": {300, 31536000}, "session_absolute_ttl": {300, 63072000}, "session_idle_ttl": {300, 31536000}}
+		for k, v := range ts {
+			lim, known := limits[k]
+			if !known || v < lim[0] || v > lim[1] {
+				return validationError(FieldError{Field: "token_settings." + k, Message: "Unknown setting or value out of range."})
+			}
+		}
+	}
+	return nil
+}
+
+// AdminCreateApp registers an app (DASH-4).
+func (s *Service) AdminCreateApp(ctx context.Context, meta RequestMeta, actor Actor, in AppInput) (dbgen.App, error) {
+	if in.Name == nil || in.Type == nil || !slices.Contains([]string{"spa", "web", "native", "m2m"}, *in.Type) {
+		return dbgen.App{}, validationError(FieldError{Field: "type", Message: "Name and a type of spa, web, native or m2m are required."})
+	}
+	if verr := s.validateApp(in, *in.Type); verr != nil {
+		return dbgen.App{}, verr
+	}
+	app, err := s.q.CreateApp(ctx, dbgen.CreateAppParams{
+		ID: newID(), Name: strings.TrimSpace(*in.Name), Type: *in.Type,
+		RedirectUris: emptyIfNil(in.RedirectURIs), AllowedOrigins: emptyIfNil(in.AllowedOrigins),
+		TokenSettings: orEmptyObject(in.TokenSettings), AppUrl: deref(in.AppURL), Now: s.now(),
+	})
+	if err != nil {
+		return dbgen.App{}, fmt.Errorf("service: create app: %w", err)
+	}
+	s.audit(ctx, meta, auditEntry{Actor: actor, Action: "app.created", TargetType: "app", TargetID: app.ID.String()})
+	return app, nil
+}
+
+func emptyIfNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
+}
+
+// AdminGetApp loads an app.
+func (s *Service) AdminGetApp(ctx context.Context, id uuid.UUID) (dbgen.App, error) {
+	app, err := s.q.GetApp(ctx, id)
+	if notFound(err) {
+		return dbgen.App{}, ErrNotFound
+	} else if err != nil {
+		return dbgen.App{}, fmt.Errorf("service: load app: %w", err)
+	}
+	return app, nil
+}
+
+// AdminListApps lists every app.
+func (s *Service) AdminListApps(ctx context.Context) ([]dbgen.App, error) {
+	apps, err := s.q.ListApps(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("service: list apps: %w", err)
+	}
+	return apps, nil
+}
+
+// AdminUpdateApp changes an app's configuration.
+func (s *Service) AdminUpdateApp(ctx context.Context, meta RequestMeta, actor Actor, id uuid.UUID, in AppInput) (dbgen.App, error) {
+	current, err := s.AdminGetApp(ctx, id)
+	if err != nil {
+		return dbgen.App{}, err
+	}
+	if verr := s.validateApp(in, current.Type); verr != nil {
+		return dbgen.App{}, verr
+	}
+	p := dbgen.UpdateAppParams{ID: id, Now: s.now(), RedirectUris: in.RedirectURIs, AllowedOrigins: in.AllowedOrigins, TokenSettings: in.TokenSettings}
+	if in.Name != nil {
+		name := strings.TrimSpace(*in.Name)
+		p.Name = &name
+	}
+	if in.AppURL != nil {
+		p.SetAppUrl, p.AppUrl = true, *in.AppURL
+	}
+	app, err := s.q.UpdateApp(ctx, p)
+	if err != nil {
+		return dbgen.App{}, fmt.Errorf("service: update app: %w", err)
+	}
+	s.audit(ctx, meta, auditEntry{Actor: actor, Action: "app.updated", TargetType: "app", TargetID: id.String()})
+	return app, nil
+}
+
+// AdminDeleteApp deletes an app after revoking its sessions.
+func (s *Service) AdminDeleteApp(ctx context.Context, meta RequestMeta, actor Actor, id uuid.UUID) error {
+	if id == DashboardAppID {
+		return newError(http.StatusConflict, "builtin_app", "The built-in dashboard app cannot be deleted.")
+	}
+	return s.inTx(ctx, func(t *txScope) error {
+		now := s.now()
+		reason := ReasonAdmin
+		ids, err := t.q.RevokeAppSessions(ctx, dbgen.RevokeAppSessionsParams{AppID: id, Now: &now, Reason: &reason})
+		if err != nil {
+			return fmt.Errorf("service: revoke app sessions: %w", err)
+		}
+		n, err := t.q.DeleteApp(ctx, id)
+		if err != nil {
+			return fmt.Errorf("service: delete app: %w", err)
+		}
+		if n == 0 {
+			return ErrNotFound
+		}
+		t.onCommit(func(ctx context.Context) {
+			for _, sid := range ids {
+				s.publishSessionRevoked(ctx, sid, now, reason)
+			}
+			s.audit(ctx, meta, auditEntry{Actor: actor, Action: "app.deleted", TargetType: "app", TargetID: id.String(),
+				Details: map[string]any{"sessions_revoked": len(ids)}})
+		})
+		return nil
+	})
+}
+
+// ProviderInput configures a social login provider.
+type ProviderInput struct {
+	Type         *string
+	ClientID     *string
+	ClientSecret *string
+	Scopes       []string
+	Enabled      *bool
+}
+
+func providerAAD(id uuid.UUID) []byte { return []byte("oauth_providers:" + id.String()) }
+
+// AdminCreateProvider stores a provider with its client secret encrypted
+// (SEC-12).
+func (s *Service) AdminCreateProvider(ctx context.Context, meta RequestMeta, actor Actor, in ProviderInput) (dbgen.OauthProvider, error) {
+	if in.Type == nil || (*in.Type != providerTypeGoogle && *in.Type != providerTypeGitHub) {
+		return dbgen.OauthProvider{}, validationError(FieldError{Field: "type", Message: "Must be google or github."})
+	}
+	if in.ClientID == nil || strings.TrimSpace(*in.ClientID) == "" || in.ClientSecret == nil || *in.ClientSecret == "" {
+		return dbgen.OauthProvider{}, validationError(FieldError{Field: "client_id", Message: "Client ID and client secret are required."})
+	}
+	id := newID()
+	sealed, err := s.Sealer.Seal(ctx, []byte(*in.ClientSecret), providerAAD(id))
+	if err != nil {
+		return dbgen.OauthProvider{}, err
+	}
+	provider, err := s.q.CreateOAuthProvider(ctx, dbgen.CreateOAuthProviderParams{
+		ID: id, Type: *in.Type, ClientID: strings.TrimSpace(*in.ClientID), ClientSecretEncrypted: sealed,
+		Scopes: emptyIfNil(in.Scopes), Enabled: in.Enabled != nil && *in.Enabled, Now: s.now(),
+	})
+	if isUniqueViolation(err) {
+		return dbgen.OauthProvider{}, newError(http.StatusConflict, "provider_exists", "This provider is already configured. Update it instead.")
+	} else if err != nil {
+		return dbgen.OauthProvider{}, fmt.Errorf("service: create provider: %w", err)
+	}
+	s.audit(ctx, meta, auditEntry{Actor: actor, Action: "provider.created", TargetType: "provider", TargetID: id.String(),
+		Details: map[string]any{"type": provider.Type}})
+	return provider, nil
+}
+
+// AdminGetProvider loads a provider.
+func (s *Service) AdminGetProvider(ctx context.Context, id uuid.UUID) (dbgen.OauthProvider, error) {
+	p, err := s.q.GetOAuthProvider(ctx, id)
+	if notFound(err) {
+		return dbgen.OauthProvider{}, ErrNotFound
+	} else if err != nil {
+		return dbgen.OauthProvider{}, fmt.Errorf("service: load provider: %w", err)
+	}
+	return p, nil
+}
+
+// AdminListProviders lists configured providers.
+func (s *Service) AdminListProviders(ctx context.Context) ([]dbgen.OauthProvider, error) {
+	ps, err := s.q.ListOAuthProviders(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("service: list providers: %w", err)
+	}
+	return ps, nil
+}
+
+// AdminUpdateProvider changes a provider.
+func (s *Service) AdminUpdateProvider(ctx context.Context, meta RequestMeta, actor Actor, id uuid.UUID, in ProviderInput) (dbgen.OauthProvider, error) {
+	p := dbgen.UpdateOAuthProviderParams{ID: id, Now: s.now(), Scopes: in.Scopes, Enabled: in.Enabled}
+	if in.ClientID != nil {
+		if strings.TrimSpace(*in.ClientID) == "" {
+			return dbgen.OauthProvider{}, validationError(FieldError{Field: "client_id", Message: "Client ID cannot be empty."})
+		}
+		cid := strings.TrimSpace(*in.ClientID)
+		p.ClientID = &cid
+	}
+	if in.ClientSecret != nil {
+		if *in.ClientSecret == "" {
+			return dbgen.OauthProvider{}, validationError(FieldError{Field: "client_secret", Message: "Client secret cannot be empty."})
+		}
+		sealed, err := s.Sealer.Seal(ctx, []byte(*in.ClientSecret), providerAAD(id))
+		if err != nil {
+			return dbgen.OauthProvider{}, err
+		}
+		p.ClientSecretEncrypted = sealed
+	}
+	provider, err := s.q.UpdateOAuthProvider(ctx, p)
+	if notFound(err) {
+		return dbgen.OauthProvider{}, ErrNotFound
+	} else if err != nil {
+		return dbgen.OauthProvider{}, fmt.Errorf("service: update provider: %w", err)
+	}
+	s.audit(ctx, meta, auditEntry{Actor: actor, Action: "provider.updated", TargetType: "provider", TargetID: id.String(),
+		Details: map[string]any{"secret_rotated": in.ClientSecret != nil}})
+	return provider, nil
+}
+
+// AdminDeleteProvider removes a provider.
+func (s *Service) AdminDeleteProvider(ctx context.Context, meta RequestMeta, actor Actor, id uuid.UUID) error {
+	n, err := s.q.DeleteOAuthProvider(ctx, id)
+	if err != nil {
+		return fmt.Errorf("service: delete provider: %w", err)
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	s.audit(ctx, meta, auditEntry{Actor: actor, Action: "provider.deleted", TargetType: "provider", TargetID: id.String()})
+	return nil
+}
+
+// AdminCreateAPIKey creates an API key and returns the full key, which is
+// shown once and never stored (M2M-1).
+func (s *Service) AdminCreateAPIKey(ctx context.Context, meta RequestMeta, actor Actor, name string, scopes []string, expiresAt *time.Time) (dbgen.ApiKey, string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || len(name) > 100 {
+		return dbgen.ApiKey{}, "", validationError(FieldError{Field: "name", Message: "Name must be 1–100 characters."})
+	}
+	if len(scopes) == 0 {
+		return dbgen.ApiKey{}, "", validationError(FieldError{Field: "scopes", Message: "Choose at least one scope."})
+	}
+	for _, sc := range scopes {
+		if !slices.Contains(AllScopes, sc) {
+			return dbgen.ApiKey{}, "", validationError(FieldError{Field: "scopes", Message: fmt.Sprintf("Unknown scope %q.", truncate(sc, 64))})
+		}
+	}
+	if expiresAt != nil && !expiresAt.After(s.now()) {
+		return dbgen.ApiKey{}, "", validationError(FieldError{Field: "expires_at", Message: "Must be in the future."})
+	}
+	slices.Sort(scopes)
+	scopes = slices.Compact(scopes)
+
+	key, prefix, hash := secrettoken.NewAPIKey()
+	row, err := s.q.CreateApiKey(ctx, dbgen.CreateApiKeyParams{
+		ID: newID(), Name: name, Prefix: prefix, KeyHash: hash, Scopes: scopes, ExpiresAt: expiresAt, Now: s.now(),
+	})
+	if err != nil {
+		return dbgen.ApiKey{}, "", fmt.Errorf("service: create api key: %w", err)
+	}
+	s.audit(ctx, meta, auditEntry{Actor: actor, Action: "api_key.created", TargetType: "api_key", TargetID: row.ID.String(),
+		Details: map[string]any{"scopes": scopes}})
+	return row, key, nil
+}
+
+func truncate(s string, n int) string {
+	if len(s) > n {
+		return s[:n]
+	}
+	return s
+}
+
+// AdminListAPIKeys lists API keys without their secrets.
+func (s *Service) AdminListAPIKeys(ctx context.Context) ([]dbgen.ApiKey, error) {
+	keys, err := s.q.ListApiKeys(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("service: list api keys: %w", err)
+	}
+	return keys, nil
+}
+
+// AdminGetAPIKey loads an API key.
+func (s *Service) AdminGetAPIKey(ctx context.Context, id uuid.UUID) (dbgen.ApiKey, error) {
+	key, err := s.q.GetApiKey(ctx, id)
+	if notFound(err) {
+		return dbgen.ApiKey{}, ErrNotFound
+	} else if err != nil {
+		return dbgen.ApiKey{}, fmt.Errorf("service: load api key: %w", err)
+	}
+	return key, nil
+}
+
+// AdminRevokeAPIKey revokes an API key (M2M-3). Idempotent.
+func (s *Service) AdminRevokeAPIKey(ctx context.Context, meta RequestMeta, actor Actor, id uuid.UUID) error {
+	if _, err := s.AdminGetAPIKey(ctx, id); err != nil {
+		return err
+	}
+	now := s.now()
+	n, err := s.q.RevokeApiKey(ctx, dbgen.RevokeApiKeyParams{ID: id, Now: &now})
+	if err != nil {
+		return fmt.Errorf("service: revoke api key: %w", err)
+	}
+	if n > 0 {
+		s.audit(ctx, meta, auditEntry{Actor: actor, Action: "api_key.revoked", TargetType: "api_key", TargetID: id.String()})
+	}
+	return nil
+}
+
+// AuditFilter selects audit events.
+type AuditFilter struct {
+	ActorID, TargetID, Action, Result string
+	Since, Until                      *time.Time
+	Limit                             int
+	Cursor                            string
+}
+
+// AdminListAuditEvents returns a page of the audit log, newest first.
+func (s *Service) AdminListAuditEvents(ctx context.Context, f AuditFilter) ([]dbgen.AuditEvent, string, error) {
+	cur, err := decodeCursor(f.Cursor)
+	if err != nil {
+		return nil, "", err
+	}
+	limit := pageSize(f.Limit)
+	params := dbgen.ListAuditEventsParams{
+		ActorID: strPtr(f.ActorID), TargetID: strPtr(f.TargetID), Action: strPtr(f.Action), Result: strPtr(f.Result),
+		Since: f.Since, Until: f.Until, Lim: limit + 1,
+	}
+	if cur != nil {
+		params.CursorOccurredAt, params.CursorID = &cur.T, &cur.ID
+	}
+	events, err := s.q.ListAuditEvents(ctx, params)
+	if err != nil {
+		return nil, "", fmt.Errorf("service: list audit events: %w", err)
+	}
+	next := ""
+	if len(events) > int(limit) {
+		events = events[:limit]
+		last := events[len(events)-1]
+		next = encodeCursor(last.OccurredAt, last.ID)
+	}
+	return events, next, nil
+}
+
+// AdminRotateSigningKey rotates the token signing key (SEC-11).
+func (s *Service) AdminRotateSigningKey(ctx context.Context, meta RequestMeta, actor Actor) (string, error) {
+	kid, err := s.Keys.Rotate(ctx)
+	if err != nil {
+		return "", err
+	}
+	s.audit(ctx, meta, auditEntry{Actor: actor, Action: "signing_key.rotated", TargetType: "signing_key", TargetID: kid})
+	return kid, nil
+}
+
+// CreateAdmin creates the first operator account, or promotes an existing
+// user (`og-auth admin create`). The account is active and verified; the
+// operator must still enrol MFA before the Admin API accepts their session.
+func (s *Service) CreateAdmin(ctx context.Context, rawEmail, pw string) (dbgen.User, error) {
+	email, ok := normalizeEmail(rawEmail)
+	if !ok {
+		return dbgen.User{}, validationError(FieldError{Field: "email", Message: "Enter a valid email address."})
+	}
+	if verr := s.checkNewPassword(ctx, "password", pw); verr != nil {
+		return dbgen.User{}, verr
+	}
+	hash, err := s.Hasher.Hash(ctx, pw)
+	if err != nil {
+		return dbgen.User{}, err
+	}
+	var user dbgen.User
+	err = s.inTx(ctx, func(t *txScope) error {
+		now := s.now()
+		user, err = t.q.GetLiveUserByEmail(ctx, email)
+		if notFound(err) {
+			user, err = t.q.CreateUser(ctx, dbgen.CreateUserParams{
+				ID: newID(), Email: email, Status: statusActive, EmailVerifiedAt: &now,
+				PublicMetadata: []byte("{}"), PrivateMetadata: []byte("{}"), ServerMetadata: []byte("{}"), Now: now,
+			})
+			if err != nil {
+				return fmt.Errorf("service: create user: %w", err)
+			}
+			if _, err := t.q.CreateIdentity(ctx, dbgen.CreateIdentityParams{
+				ID: newID(), UserID: user.ID, Provider: providerPassword, ProviderSubject: user.ID.String(),
+				ProviderEmail: &email, RawProfile: []byte("{}"), Now: now,
+			}); err != nil {
+				return fmt.Errorf("service: create identity: %w", err)
+			}
+		} else if err != nil {
+			return fmt.Errorf("service: look up user: %w", err)
+		} else if _, err := t.q.MarkUserEmailVerified(ctx, dbgen.MarkUserEmailVerifiedParams{ID: user.ID, Now: &now}); err != nil {
+			return fmt.Errorf("service: verify user: %w", err)
+		}
+		if err := s.storePassword(ctx, t.q, user.ID, hash); err != nil {
+			return err
+		}
+		role := adminRoleOwner
+		if err := t.q.SetUserAdminRole(ctx, dbgen.SetUserAdminRoleParams{ID: user.ID, AdminRole: &role, Now: now}); err != nil {
+			return fmt.Errorf("service: grant admin role: %w", err)
+		}
+		t.onCommit(func(ctx context.Context) {
+			s.audit(ctx, RequestMeta{}, auditEntry{Actor: systemActor, Action: "admin.created", TargetType: "user", TargetID: user.ID.String()})
+		})
+		return nil
+	})
+	return user, err
+}
+
+// EnsureDashboardApp creates or refreshes the built-in app the admin
+// dashboard signs in to, served by this server under /dashboard.
+func (s *Service) EnsureDashboardApp(ctx context.Context) error {
+	issuer := s.Config.Issuer()
+	appURL := issuer + "/dashboard/"
+	origin := issuer
+	if u, err := url.Parse(issuer); err == nil {
+		origin = u.Scheme + "://" + u.Host
+	}
+	_, err := s.q.UpsertApp(ctx, dbgen.UpsertAppParams{
+		ID: DashboardAppID, Name: "Og-Auth Dashboard", Type: "spa",
+		RedirectUris: []string{appURL}, AllowedOrigins: []string{origin},
+		TokenSettings: []byte("{}"), AppUrl: &appURL, Now: s.now(),
+	})
+	if err != nil {
+		return fmt.Errorf("service: ensure dashboard app: %w", err)
+	}
+	return nil
+}
+
+// AllowedOrigins returns every origin any app allows for CORS (SEC-9).
+func (s *Service) AllowedOrigins(ctx context.Context) ([]string, error) {
+	origins, err := s.q.ListAllowedOrigins(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("service: list allowed origins: %w", err)
+	}
+	return origins, nil
+}
+
+// PublicApp is what an unauthenticated sign-in screen may know about an app.
+type PublicApp struct {
+	ID        uuid.UUID
+	Name      string
+	Providers []string
+}
+
+// GetPublicApp returns an app's name and enabled social providers.
+func (s *Service) GetPublicApp(ctx context.Context, id uuid.UUID) (*PublicApp, error) {
+	app, err := s.q.GetApp(ctx, id)
+	if notFound(err) || (err == nil && app.Type == "m2m") {
+		return nil, ErrNotFound
+	} else if err != nil {
+		return nil, fmt.Errorf("service: load app: %w", err)
+	}
+	providers, err := s.q.ListOAuthProviders(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("service: list providers: %w", err)
+	}
+	out := &PublicApp{ID: app.ID, Name: app.Name, Providers: []string{}}
+	for _, p := range providers {
+		if p.Enabled {
+			out.Providers = append(out.Providers, p.Type)
+		}
+	}
+	return out, nil
+}

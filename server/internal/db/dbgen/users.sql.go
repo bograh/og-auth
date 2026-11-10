@@ -112,6 +112,56 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 	return i, err
 }
 
+const deleteErasedUsers = `-- name: DeleteErasedUsers :execrows
+DELETE FROM users WHERE deleted_at < $1 AND server_metadata @> '{"og_erase": true}'
+`
+
+// Hard delete, step two (maintenance job).
+func (q *Queries) DeleteErasedUsers(ctx context.Context, before *time.Time) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteErasedUsers, before)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteUserCredentials = `-- name: DeleteUserCredentials :exec
+WITH a AS (DELETE FROM identities WHERE identities.user_id = $1),
+     b AS (DELETE FROM password_credentials WHERE password_credentials.user_id = $1),
+     c AS (DELETE FROM mfa_factors WHERE mfa_factors.user_id = $1)
+DELETE FROM verification_tokens WHERE verification_tokens.user_id = $1
+`
+
+func (q *Queries) DeleteUserCredentials(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteUserCredentials, userID)
+	return err
+}
+
+const eraseUser = `-- name: EraseUser :execrows
+UPDATE users SET
+    email = 'erased+' || id::text || '@invalid.invalid', email_verified_at = NULL,
+    phone = NULL, display_name = NULL, avatar_url = NULL, locale = NULL,
+    public_metadata = '{}', private_metadata = '{}', server_metadata = '{"og_erase": true}',
+    admin_role = NULL, status = 'deleted', deleted_at = COALESCE(deleted_at, $1), updated_at = $1
+WHERE id = $2
+`
+
+type EraseUserParams struct {
+	Now time.Time
+	ID  uuid.UUID
+}
+
+// Hard delete, step one: strip everything personal straight away. The row
+// itself stays (already revoked, marked for erasure) until its access tokens
+// have expired, so the revocation snapshot can still be built from it.
+func (q *Queries) EraseUser(ctx context.Context, arg EraseUserParams) (int64, error) {
+	result, err := q.db.Exec(ctx, eraseUser, arg.Now, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getIdentityByProviderSubject = `-- name: GetIdentityByProviderSubject :one
 SELECT id, user_id, provider, provider_subject, provider_email, raw_profile, created_at, updated_at FROM identities WHERE provider = $1 AND provider_subject = $2
 `

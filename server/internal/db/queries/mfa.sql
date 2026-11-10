@@ -22,7 +22,7 @@ FOR UPDATE;
 SELECT count(*) FROM mfa_factors WHERE user_id = @user_id AND type = 'totp' AND verified_at IS NOT NULL;
 
 -- name: MarkMfaFactorVerified :one
-UPDATE mfa_factors SET verified_at = @now, last_used_at = @now
+UPDATE mfa_factors SET verified_at = @now
 WHERE id = @id AND verified_at IS NULL
 RETURNING *;
 

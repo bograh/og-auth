@@ -194,6 +194,11 @@ func (w *maintenanceWorker) Work(ctx context.Context, _ *river.Job[MaintenanceAr
 		errs = append(errs, fmt.Errorf("delete expired verification tokens: %w", err))
 	}
 
+	// Finish hard deletes once the erased users' access tokens have expired.
+	if _, err := q.DeleteErasedUsers(ctx, ptr(now.Add(-2*time.Hour))); err != nil {
+		errs = append(errs, fmt.Errorf("delete erased users: %w", err))
+	}
+
 	if w.deps.Keys != nil && w.deps.KeyInterval > 0 {
 		rotated, err := w.deps.Keys.RotateIfDue(ctx, w.deps.KeyInterval)
 		if err != nil {
@@ -206,3 +211,5 @@ func (w *maintenanceWorker) Work(ctx context.Context, _ *river.Job[MaintenanceAr
 		slog.Int64("sessions_deleted", sessions), slog.Int64("tokens_deleted", tokens))
 	return errors.Join(errs...)
 }
+
+func ptr[T any](v T) *T { return &v }

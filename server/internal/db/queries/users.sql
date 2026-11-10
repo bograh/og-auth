@@ -90,3 +90,24 @@ SET hash = EXCLUDED.hash, algorithm = EXCLUDED.algorithm, params = EXCLUDED.para
 
 -- name: GetPasswordCredential :one
 SELECT * FROM password_credentials WHERE user_id = @user_id;
+
+-- name: EraseUser :execrows
+-- Hard delete, step one: strip everything personal straight away. The row
+-- itself stays (already revoked, marked for erasure) until its access tokens
+-- have expired, so the revocation snapshot can still be built from it.
+UPDATE users SET
+    email = 'erased+' || id::text || '@invalid.invalid', email_verified_at = NULL,
+    phone = NULL, display_name = NULL, avatar_url = NULL, locale = NULL,
+    public_metadata = '{}', private_metadata = '{}', server_metadata = '{"og_erase": true}',
+    admin_role = NULL, status = 'deleted', deleted_at = COALESCE(deleted_at, @now), updated_at = @now
+WHERE id = @id;
+
+-- name: DeleteUserCredentials :exec
+WITH a AS (DELETE FROM identities WHERE identities.user_id = @user_id),
+     b AS (DELETE FROM password_credentials WHERE password_credentials.user_id = @user_id),
+     c AS (DELETE FROM mfa_factors WHERE mfa_factors.user_id = @user_id)
+DELETE FROM verification_tokens WHERE verification_tokens.user_id = @user_id;
+
+-- name: DeleteErasedUsers :execrows
+-- Hard delete, step two (maintenance job).
+DELETE FROM users WHERE deleted_at < @before AND server_metadata @> '{"og_erase": true}';
