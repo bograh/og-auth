@@ -59,6 +59,162 @@ Severity:
 - **Next steps:** Engage an external tester against a staging deployment
   built from the v1.0 release candidate. Fix and retest findings before GA.
 
+### GAP-005: Passkeys not tested in a real browser
+
+- **Severity:** Medium
+- **PRD:** AUTH-4, SDK-JS-4.
+- **Status:** The server ceremony is tested end to end with a software
+  authenticator written in Go (registration, sign-in, second factor,
+  replay, clone detection, wrong origin). The browser half is covered by
+  unit tests of the encoding helpers only. No test runs
+  `navigator.credentials` in a browser.
+- **Next steps:** Add a Playwright test using Chromium's virtual
+  authenticator (CDP `WebAuthn.addVirtualAuthenticator`) against the
+  example app: register, sign out, sign in with the passkey.
+
+### GAP-006: No MFA enforcement policies
+
+- **Severity:** Medium
+- **PRD:** AUTH-11 (optional, required for all, required per role or org).
+- **Status:** Two-step verification is optional for end users. Only
+  dashboard operators must have it.
+- **Next steps:** Add `mfa.policy` (`optional` / `required`) at app level,
+  plus `requires_mfa` on roles and organizations. Users caught by a policy
+  without a second factor get a restricted session that can only enrol one.
+  Enforce it at sign-in and at refresh after a role change.
+
+### GAP-007: No hosted sign-in pages
+
+- **Severity:** Medium
+- **PRD:** UI-3; open question 5.
+- **Status:** Non-React apps have to build their own forms against the API.
+- **Next steps:** Decide open question 5 first (server-rendered templates
+  or a prebuilt bundle of the React components). Then serve `/login`,
+  `/signup` and `/reset`, using the app's branding and a redirect-URI
+  allowlist.
+
+### GAP-008: No generic OIDC, Microsoft or Apple sign-in
+
+- **Severity:** Medium
+- **PRD:** AUTH-7, AUTH-6.
+- **Status:** Only Google and GitHub are built in.
+- **Next steps:** Add an OIDC provider type configured by discovery URL,
+  validating the ID token (issuer, audience, nonce, signature through the
+  provider's JWKS). Microsoft and Apple then become presets. Apple also
+  needs a client secret signed as a JWT, and its name is only sent on the
+  first sign-in.
+
+### GAP-009: No client credentials grant
+
+- **Severity:** Medium
+- **PRD:** M2M-2.
+- **Status:** Service-to-service calls use Admin API keys. There is no
+  OAuth 2.0 client credentials flow for scoped service tokens.
+- **Next steps:** Add machine clients (an ID plus a hashed secret, with
+  allowed scopes and audience) and `POST /oauth/token` with
+  `grant_type=client_credentials`. Issue short-lived JWTs with no `sid`,
+  verified by the same SDK verifier.
+
+### GAP-010: No custom claims hook
+
+- **Severity:** Low
+- **PRD:** SES-9.
+- **Status:** Tokens carry the fixed claims only. Public metadata, roles
+  and organization cover most cases.
+- **Next steps:** Add a per-app signed HTTPS hook, called at sign-in and
+  refresh with a strict timeout and an SSRF-safe client (reuse
+  `internal/webhook`). Merge its result into a namespaced claim, with a
+  size cap. Decide whether a failing hook blocks sign-in or skips the
+  claims.
+
+### GAP-011: Email goes through SMTP only
+
+- **Severity:** Low
+- **PRD:** NTF-1 (SES, SendGrid, Resend, Postmark at P1).
+- **Status:** All of these providers offer SMTP, which works today, but
+  their HTTP APIs are not supported.
+- **Next steps:** Add a `mail.Sender` implementation for each HTTP API,
+  selected by `email.provider`.
+
+### GAP-012: Impersonation has no dashboard button
+
+- **Severity:** Low
+- **PRD:** ADM / DASH (support tooling).
+- **Status:** `POST /v1/admin/users/{id}/impersonate` works and is audited,
+  but only through the API.
+- **Next steps:** Add a "Start support session" action on the user page,
+  gated on the `users:impersonate` scope. It should ask for a reason and a
+  duration, then open the target app with the issued session.
+
+### GAP-013: Fastify middleware untested
+
+- **Severity:** Low
+- **PRD:** SDK-NODE.
+- **Status:** `fastifyAuth` shares its core with the tested Express and Hono
+  middleware, but has no test of its own.
+- **Next steps:** Add a test using `fastify.inject()`. Fastify would be a
+  dev dependency only.
+
+### GAP-014: Import is JSON only and synchronous
+
+- **Severity:** Low
+- **PRD:** ADM bulk import (CSV/JSON).
+- **Status:** `POST /v1/admin/users/import` takes up to 1,000 users as JSON
+  and finishes inside the request. There is no CSV import, and no progress
+  tracking for larger migrations.
+- **Next steps:** Accept CSV, and run large imports as a River job with a
+  status endpoint and a per-row error report.
+
+### GAP-015: No OpenTelemetry traces
+
+- **Severity:** Medium
+- **PRD:** §5 (observability), §9.4.2.
+- **Status:** Structured logs and Prometheus metrics exist, but there are
+  no traces.
+- **Next steps:** Use otelhttp in the router, the pgx tracer and the
+  go-redis OTel hook, with spans around River jobs. Export over OTLP when
+  `otel.endpoint` is set. Spans must never carry tokens, cookies or
+  request bodies.
+
+### GAP-016: No documentation site
+
+- **Severity:** Low
+- **PRD:** §5 (Docusaurus or Mintlify-style site).
+- **Status:** The documentation is Markdown in `docs/`, readable on GitHub.
+  The API reference is the OpenAPI file.
+- **Next steps:** Build a Docusaurus site from `docs/`, with the API
+  reference rendered from `api/openapi.yaml`, and deploy it from CI.
+
+### GAP-017: No multi-arch images and no Terraform example
+
+- **Severity:** Medium
+- **PRD:** §10.3 deliverables.
+- **Status:** CI builds an amd64 image but publishes nothing. There is no
+  Terraform example for AWS.
+- **Next steps:** Add a release workflow (on tags) that publishes signed,
+  multi-arch (amd64/arm64) images with an SBOM. Add
+  `deploy/terraform/aws` (RDS, ElastiCache, EKS plus the Helm chart).
+
+### GAP-018: Performance targets not measured
+
+- **Severity:** Medium
+- **PRD:** §9.1.
+- **Status:** No load test has been run. Only micro-benchmarks exist (see
+  GAP-001).
+- **Next steps:** Write k6 scenarios for sign-in, refresh and JWKS. Run
+  them against the reference deployment and record the results in the
+  docs. Password hashing will dominate sign-in, so report it separately.
+
+### GAP-019: Next.js tested against mocks only
+
+- **Severity:** Low
+- **PRD:** SDK-NEXT.
+- **Status:** `@og-auth/nextjs` unit tests mock `next/headers`. No real
+  Next.js app is built or run in CI.
+- **Next steps:** Add `examples/nextjs`. Then add a CI job that builds it
+  and runs Playwright through sign-in, a protected server component, the
+  middleware redirect, and a cross-origin POST refused by `withAuth`.
+
 ## Closed
 
 _None yet._

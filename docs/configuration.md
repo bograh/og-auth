@@ -91,3 +91,15 @@ Templates can use `{{.AppName}}`, `{{.Link}}`, `{{.Token}}`,
 Set `security.trusted_proxies` to the proxies' CIDRs. Otherwise
 `X-Forwarded-For` is ignored, and every request appears to come from the
 proxy, so all users share one rate-limit bucket.
+
+## Phase 2 settings
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `server.metrics_addr` | `:9090` | Prometheus `/metrics` listener; keep it internal. Empty disables it |
+| `security.auto_link_verified_email` | `true` | Link a social sign-in to an existing account with the same address, when both sides have verified it |
+| `security.new_device_alerts` | `true` | Email users after a sign-in from a new device and network |
+| `security.webhook_allow_private` | `false` | Let webhooks reach internal addresses (development only; refused in production) |
+| `audit.retention` | `8760h` | How long audit events are kept; `0` keeps them forever |
+| `webauthn.rp_id` | public URL host | Passkey relying-party ID: a domain shared by the server and your apps (e.g. `example.com`) |
+| `webauthn.rp_name` | `Og-Auth` | Name the browser shows when creating a passkey |

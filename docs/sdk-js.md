@@ -13,13 +13,35 @@
 |---|---|
 | `<SignIn>` | Password sign-in, two-step codes and recovery codes, social buttons, forgot password, and the reset form opened from the email link |
 | `<SignUp>` | Registration, then "check your email" with resend |
-| `<UserButton>` | Avatar menu with sign-out |
+| `<UserButton>` | Avatar menu with sign-out, and an optional "Manage account" item |
+| `<UserProfile>` | The account page: profile, email, password, two-step (authenticator apps, passkeys, recovery codes), linked accounts, devices, data download, account deletion. Asks for the password again when the server wants fresh authentication |
+| `<SessionList>` | Signed-in devices, each with sign-out |
+| `<MfaSetup>` | Authenticator-app setup on its own |
+| `<OrganizationSwitcher>` | Choose the active organization |
 | `<SignedIn>`, `<SignedOut>` | Render by auth state. Neither renders while the session is being restored, so the wrong UI never flashes |
 | `<RequireRole role="…">` | Hides UI from users without the role. This is not access control: your API must check the role too |
 | `<RedirectToSignIn url="…">` | Sends signed-out visitors to your sign-in page |
 | `useSession()` | `isSignedIn`, `session`, `getToken()`, `fetch`, `signOut()` |
 | `useUser()` | The profile, `update()` and `reload()` |
 | `useSignIn()`, `useSignUp()` | The same flows, headless, for your own forms |
+| `useSessions()` | Devices, `revoke()`, `revokeOthers()` |
+| `useOrganization()` | `orgId`, `organizations`, `switchTo()` |
+
+`<SignIn>` also offers "Email me a sign-in link" (magic links) and "Sign
+in with a passkey" when the browser supports passkeys. It handles a passkey
+as the second step, too. Turn these off with `magicLink={false}` and
+`passkeys={false}`.
+
+### Translation
+
+Pass `localization` to the provider to replace any of the components'
+text. Keys you leave out stay English. `en` is exported as the full list.
+
+```tsx
+<OgAuthProvider localization={{ signInTitle: "Connexion", signIn: "Se connecter" }} …>
+```
+
+Every component is checked with axe-core for WCAG 2.1 A/AA issues.
 
 ### Theming
 
@@ -56,3 +78,10 @@ const res = await auth.fetch("/api/orders"); // token attached, one retry after 
   consumes them and removes them from the address bar.
 - **Server-side rendering.** Importing either package touches no browser
   globals, so both are safe during server-side rendering.
+- **Passkeys (SDK-JS-4).** `signInWithPasskey()`, `registerPasskey()` and
+  `verifyMfaWithPasskey()` run the WebAuthn ceremony and handle the binary
+  encoding.
+- **Account management.** The client also covers `requestMagicLink()`,
+  `reauthenticate()`, `listIdentities()` / `linkIdentity()` /
+  `unlinkIdentity()`, `listOrganizations()` / `switchOrganization()`,
+  `acceptInvitation()` and `exportMyData()`.

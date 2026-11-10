@@ -56,12 +56,58 @@ r.With(ogauth.RequirePermission("billing:write")).Post("/invoices", h)
 r.With(ogauth.RequireMFA()).Post("/payouts", h)
 ```
 
+## Other frameworks
+
+Adapters live in their own modules, so the core SDK keeps zero
+dependencies:
+
+```go
+import ginogauth "github.com/og-auth/og-auth-go/gin"     // r.Use(ginogauth.Middleware(v)); ginogauth.Claims(c)
+import echoogauth "github.com/og-auth/og-auth-go/echo"   // e.Use(echoogauth.Middleware(v))
+import fiberogauth "github.com/og-auth/og-auth-go/fiber" // app.Use(fiberogauth.Middleware(v)) (Fiber v3)
+```
+
+Each adapter provides `RequireRole`, `RequirePermission` and `RequireMFA`.
+
+## More guards and claims
+
+| Guard | Allows |
+|---|---|
+| `RequireRecentAuth(5*time.Minute)` | Sessions that authenticated recently (step-up). On refusal, the client calls `POST /v1/me/reauthenticate` and retries |
+| `RequireOrg()` | Tokens acting for an organization |
+| `RejectImpersonation()` | Anything except support sessions |
+
+Claims also carry `ACR` (`aal2` after a second factor), `OrgID`, `Roles`,
+`Permissions` and `ActorID` (set when an operator is impersonating; see
+`Claims.Impersonated()`).
+
+In strict mode, the emergency kill switch and signing-key revocations are
+enforced too.
+
+## Testing your handlers
+
+`ogauthtest.NewServer(t)` is a fake Og-Auth. It publishes keys and mints
+tokens with any claims you like:
+
+```go
+srv := ogauthtest.NewServer(t)
+h := srv.Verifier(t).Middleware()(myHandler)
+req.Header.Set("Authorization", "Bearer "+srv.Token(ogauthtest.Claims{Roles: []string{"admin"}}))
+```
+
+## Webhooks
+
+`ogauth.ParseWebhook(r, secret)` verifies the signature and timestamp, then
+decodes the event. See [webhooks.md](webhooks.md).
+
 ## Admin API client
 
 ```go
 admin, _ := ogauth.NewAdminClient("https://auth.example.com", os.Getenv("OGAUTH_API_KEY"))
 u, err := admin.Users.Create(ctx, ogauth.CreateUserParams{Email: "ama@example.com", EmailVerified: true})
 err = admin.Sessions.RevokeAllForUser(ctx, u.ID)
+org, err := admin.Orgs.Create(ctx, "Acme", "acme", nil)
+res, err := admin.Introspect(ctx, token) // exact, but a network call
 ```
 
 Network errors, `429` and `5xx` are retried with backoff. Create calls send

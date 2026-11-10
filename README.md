@@ -5,7 +5,7 @@ binary backed by PostgreSQL and Redis, with first-party Go, TypeScript and React
 SDKs and a React admin dashboard. Sessions are first-class — every session is
 visible, attributable to a device, and revocable within seconds.
 
-> **Status:** MVP (Phase 1). Not yet security-reviewed or recommended for production.
+> **Status:** v1.0 release candidate (Phase 2). Awaiting an external penetration test before general availability; see [docs/gaps.md](docs/gaps.md).
 
 See [PRD.md](PRD.md) for the full product requirements.
 
@@ -18,9 +18,12 @@ See [PRD.md](PRD.md) for the full product requirements.
 | `sdks/go/` | Go SDK (`github.com/og-auth/og-auth-go`) |
 | `sdks/js/` | Framework-agnostic browser SDK (`@og-auth/js`) |
 | `sdks/react/` | React SDK (`@og-auth/react`) |
+| `sdks/node/` | Node.js and edge SDK (`@og-auth/node`) |
+| `sdks/nextjs/` | Next.js App Router support (`@og-auth/nextjs`) |
 | `dashboard/` | React admin dashboard |
 | `examples/` | Runnable example apps |
 | `e2e/` | Black-box product test: the real binary, SMTP and the Go SDK |
+| `deploy/` | Helm chart |
 | `docs/` | Documentation |
 
 ## Quick start

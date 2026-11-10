@@ -6,8 +6,14 @@ later; the site generator is still to be chosen.
 | Document | Contents |
 |---|---|
 | [Quickstart](quickstart.md) | From `docker compose up` to a protected Go API and a React sign-in page |
-| [Go SDK](sdk-go.md) | Token verification, strict mode, middleware, Admin API client |
-| [JavaScript and React SDKs](sdk-js.md) | Components, hooks, token handling |
+| [Go SDK](sdk-go.md) | Token verification, strict mode, middleware (net/http, chi, gin, echo, fiber), Admin API client |
+| [JavaScript and React SDKs](sdk-js.md) | Components, hooks, token handling, passkeys, localization |
+| [Node.js SDK](sdk-node.md) | Verification for Express, Fastify, Hono and edge runtimes |
+| [Next.js](nextjs.md) | Server components, route handlers and middleware |
+| [Organizations and roles](organizations.md) | Multi-tenancy, RBAC, token claims, invitations |
+| [Webhooks](webhooks.md) | Events, signatures, delivery guarantees |
+| [Kubernetes](kubernetes.md) | The Helm chart |
+| [Operations](operations.md) | Operator roles, account actions, emergencies, metrics, import/export |
 | [Known gaps](gaps.md) | Where the build falls short of the PRD, and what to do about it |
 | [Configuration](configuration.md) | Config file, environment overrides, master key |
 | [`api/openapi.yaml`](../api/openapi.yaml) | API reference (OpenAPI 3.1) |
