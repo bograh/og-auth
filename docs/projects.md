@@ -1,0 +1,108 @@
+# Projects (multi-project tenancy)
+
+One Og-Auth deployment can host several **projects**. Each is a separate
+user pool, suited to agencies and platforms that run sign-in for several
+products or customers.
+
+## What a project owns
+
+Everything except the deployment itself:
+
+- users and their credentials, sessions and devices;
+- apps;
+- organizations, roles and permissions;
+- social sign-in settings;
+- webhooks;
+- email templates;
+- API keys;
+- audit entries.
+
+An email address is unique per project, so `ama@example.com` can have an
+unrelated account in each one.
+
+These are shared by all projects:
+
+- **Issuer, signing keys and JWKS.** A token's `aud` (the app ID) ties it to
+  one app, and so to one project. Tokens also carry the project as `pid`.
+- **Configuration.** Password policy, rate limits, session lifetimes and
+  email sending.
+- **Operators.** Dashboard operators belong to the deployment and can work
+  in any project.
+
+Every existing deployment has a `default` project, which holds everything
+created before projects existed. It also holds the operators and the
+dashboard app, so it can't be deleted.
+
+## Which project a request acts in
+
+| Caller | Project |
+|---|---|
+| Public endpoints (sign-up, sign-in, magic links, social, passkeys) | The project of the `app_id`. No change for client code. |
+| Signed-in users (`/v1/me/*`) | The project of their session |
+| API keys | The key's own project. Naming another project is refused (`project_forbidden`). |
+| Operators (dashboard) | The project picked in the header (the `Og-Auth-Project` header, by ID or slug), else `default` |
+| Default-project API key with `projects:manage` | Any project named by `Og-Auth-Project` |
+
+```go
+admin, _ := ogauth.NewAdminClient(issuer, os.Getenv("OGAUTH_API_KEY"))
+acme := admin.ForProject("acme")       // or ogauth.WithProject("acme")
+u, err := acme.Users.Get(ctx, userID)
+```
+
+```ts
+const acme = new AdminClient({ issuer, apiKey }).forProject("acme");
+```
+
+## Managing projects
+
+In the dashboard, **Projects** is visible to owners and admins. It
+creates, renames and deletes projects, and the switcher in the header
+moves between them.
+
+The Admin API equivalents:
+
+| Endpoint | Does |
+|---|---|
+| `POST /v1/admin/projects` `{slug, name}` | Creates an empty project. The slug is permanent. |
+| `GET /v1/admin/projects` | Lists projects |
+| `PATCH /v1/admin/projects/{id}` `{name}` | Renames a project |
+| `DELETE /v1/admin/projects/{id}` | Deletes the project and everything in it. Its users are signed out at once. |
+
+To provision a new customer from code:
+
+1. Use a default-project key with `projects:manage` to create the project.
+2. With the same key and `Og-Auth-Project: <slug>`, create the project's
+   app and its own API key.
+3. Hand the customer that key. It only works in their project.
+
+## Isolation guarantees
+
+- **Queries.** Every lookup by ID or email is filtered by project. Asking
+  for another project's user, session, app or webhook gets "not found",
+  exactly as for something that doesn't exist.
+- **The database.** It refuses rows that link two projects: a session
+  joining one project's user to another project's app, or a membership,
+  role grant or invitation across projects.
+- **Fail-closed code.** Code that needs a project and doesn't have one
+  stops with an error instead of falling back to a default.
+- **Emergency controls.** The revocation feed, the kill switch and
+  webhooks are all per project. A project's strict-mode SDKs only see its
+  own revocations, plus the instance-wide ones.
+- **Deployment-level scopes.** `signing_keys:rotate`, `operators:write` and
+  `projects:manage` are only accepted from keys in the default project.
+
+## Emergencies
+
+| Scope | How | Who |
+|---|---|---|
+| One project | Security → "Sign everyone out" | Anyone with `sessions:write` in that project |
+| Every project | The same, with "Every project at once" (`{"instance": true}`) | Owners only, from the dashboard |
+
+Signing-key revocation always affects every project, because the keys are
+shared.
+
+## Audit log
+
+Each project's actions are in its own audit log. Deployment-level events
+are listed with `GET /v1/admin/audit-events?instance=true`, for owners and
+admins: projects created and deleted, signing keys, operator roles.

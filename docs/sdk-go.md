@@ -108,6 +108,7 @@ u, err := admin.Users.Create(ctx, ogauth.CreateUserParams{Email: "ama@example.co
 err = admin.Sessions.RevokeAllForUser(ctx, u.ID)
 org, err := admin.Orgs.Create(ctx, "Acme", "acme", nil)
 res, err := admin.Introspect(ctx, token) // exact, but a network call
+acme := admin.ForProject("acme")           // act in another project (projects:manage)
 ```
 
 Network errors, `429` and `5xx` are retried with backoff. Create calls send

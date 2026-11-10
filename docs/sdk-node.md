@@ -45,6 +45,7 @@ Strict mode behaves like the Go SDK's:
 const admin = new AdminClient({ issuer, apiKey });
 await admin.users.create({ email: "ama@example.com", email_verified: true });
 await admin.sessions.revokeAllForUser(userId);
+await admin.forProject("acme").users.get(userId); // another project (projects:manage)
 ```
 
 Calls are retried on network errors, 429 and 5xx. POSTs carry one

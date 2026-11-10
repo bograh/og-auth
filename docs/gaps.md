@@ -215,6 +215,80 @@ Severity:
   and runs Playwright through sign-in, a protected server component, the
   middleware redirect, and a cross-origin POST refused by `withAuth`.
 
+### GAP-020: Operators cannot be limited to one project
+
+- **Severity:** Medium
+- **PRD:** §11 Phase 3 (multi-project tenancy), DASH-11.
+- **Status:** Operators belong to the deployment and can work in every
+  project. Only API keys can be confined to one project, so an agency
+  cannot give a customer dashboard access to just that customer's
+  project.
+- **Next steps:** Add `project_operators (project_id, user_id, role)`.
+  `AuthenticateAdmin` would then return the projects an operator may
+  enter, and `ScopeAdmin` would refuse the others. In the dashboard, the
+  switcher would list only those projects.
+
+### GAP-021: Settings are per deployment, not per project
+
+- **Severity:** Low
+- **PRD:** §11 Phase 3 (multi-project tenancy).
+- **Status:** These are set in the configuration file and apply to every
+  project:
+  - password policy;
+  - rate limits;
+  - session lifetimes;
+  - MFA settings;
+  - the email sender address and provider;
+  - WebAuthn relying-party ID.
+
+  Apps already carry their own branding and token lifetimes, and email
+  templates are per project.
+- **Next steps:** Add a `projects.settings` JSON column, overlaid on the
+  file configuration for the fields that make sense per project (sender
+  address, password policy, lifetimes). Each overridable field should be
+  explicitly listed and validated.
+
+### GAP-022: Shared issuer and signing keys across projects
+
+- **Severity:** Low (a design choice, recorded for review)
+- **PRD:** §11 Phase 3 (multi-project tenancy).
+- **Status:** All projects share one issuer URL, one JWKS and the same
+  signing keys. Tokens are kept apart by `aud` (each app belongs to one
+  project), and they also carry `pid`. As a consequence, revoking or
+  rotating a key affects every project. Some customers may also want a
+  per-tenant issuer for compliance.
+- **Next steps:** If needed, add per-project issuers
+  (`/p/{slug}/.well-known/...`) with their own key rings. This matters for
+  the OIDC provider mode (milestone 2), whose discovery document names one
+  issuer.
+
+### GAP-023: Project-ID column defaults still in place
+
+- **Severity:** Low (planned follow-up)
+- **PRD:** §9.3.4 (expand/contract migrations).
+- **Status:** Migration 00012 gave every `project_id` column a default of
+  the default project, so pods of the previous release keep working
+  during a rolling upgrade. Current code always sets the column, and
+  `internal/db/tenancy_test.go` checks every INSERT. The defaults could
+  still hide a mistake in a query written outside sqlc.
+- **Next steps:** In the release after the one that ships 00012, add a
+  migration that drops the defaults.
+
+### GAP-024: No native mobile SDKs
+
+- **Severity:** Medium
+- **PRD:** §11 Phase 3; §7.4 (iOS, Android, Flutter).
+- **Status:** Deliberately deferred on 2026-11-10. Mobile apps use the
+  REST API with native token mode: tokens come back in the response body,
+  and the app stores the refresh token in the Keychain or Keystore.
+  Social sign-in for native apps also needs GAP-003.
+- **Next steps:**
+  1. Fix GAP-003 first.
+  2. Build Kotlin (Custom Tabs, Keystore) and Flutter packages, which can
+     be built and tested on Linux CI.
+  3. Swift (ASWebAuthenticationSession, Keychain) needs macOS runners,
+     which cost 10x the Linux rate on private repositories.
+
 ## Closed
 
 _None yet._

@@ -49,6 +49,8 @@ Impersonation:
   revokes every session and records an instant before which no token is
   valid. Strict-mode SDKs enforce that instant immediately. People can
   sign in again straight away, and API keys keep working.
+  - It applies to the current project. Owners can also sign out every
+    project at once; see [projects.md](projects.md).
 
 ## Metrics
 

@@ -10,6 +10,7 @@ later; the site generator is still to be chosen.
 | [JavaScript and React SDKs](sdk-js.md) | Components, hooks, token handling, passkeys, localization |
 | [Node.js SDK](sdk-node.md) | Verification for Express, Fastify, Hono and edge runtimes |
 | [Next.js](nextjs.md) | Server components, route handlers and middleware |
+| [Projects](projects.md) | Several isolated user pools in one deployment |
 | [Organizations and roles](organizations.md) | Multi-tenancy, RBAC, token claims, invitations |
 | [Webhooks](webhooks.md) | Events, signatures, delivery guarantees |
 | [Kubernetes](kubernetes.md) | The Helm chart |
