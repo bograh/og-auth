@@ -21,7 +21,7 @@ func appUUID(s string) (uuid.UUID, error) { return uuid.Parse(s) }
 // apiKey creates an API key with the given scopes and returns the secret.
 func (e *env) apiKey(scopes ...string) string {
 	e.t.Helper()
-	_, key, err := e.svc.AdminCreateAPIKey(context.Background(), service.RequestMeta{}, service.Actor{Type: "system"}, "test "+uniqueEmail("k"), scopes, nil)
+	_, key, err := e.svc.AdminCreateAPIKey(e.ctx(), service.RequestMeta{}, service.Actor{Type: "system"}, "test "+uniqueEmail("k"), scopes, nil)
 	if err != nil {
 		e.t.Fatalf("create api key: %v", err)
 	}

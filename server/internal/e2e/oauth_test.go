@@ -1,7 +1,6 @@
 package e2e
 
 import (
-	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -172,7 +171,7 @@ const spaCallback = "https://app.example.com/callback"
 func (e *env) enableProvider(providerType string) {
 	e.t.Helper()
 	enabled, cid, secret := true, "idp-client-id", "idp-client-secret"
-	if _, err := e.svc.AdminCreateProvider(context.Background(), service.RequestMeta{}, service.Actor{Type: "system"},
+	if _, err := e.svc.AdminCreateProvider(e.ctx(), service.RequestMeta{}, service.Actor{Type: "system"},
 		service.ProviderInput{Type: &providerType, ClientID: &cid, ClientSecret: &secret, Enabled: &enabled}); err != nil {
 		// Providers are global and the database is shared between tests.
 		if se, ok := err.(*service.Error); !ok || se.Code != "provider_exists" { //nolint:errorlint // test helper

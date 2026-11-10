@@ -110,6 +110,8 @@ type env struct {
 	logs   *syncBuffer
 	cfg    *config.Config
 	offset atomic.Int64 // clock skew applied to the server, in nanoseconds
+	// inProject, when set, is the project newApp, apiKey and friends act in.
+	inProject uuid.UUID
 }
 
 func (e *env) now() time.Time          { return time.Now().Add(time.Duration(e.offset.Load())) }
@@ -173,12 +175,26 @@ func newEnv(t *testing.T, mutate ...func(*config.Config)) *env {
 	return e
 }
 
+// ctx is a context scoped to the project the env's helpers act in (the
+// default project unless a test switched it).
+func (e *env) ctx() context.Context {
+	return service.WithProject(context.Background(), e.project())
+}
+
+// project returns the project the env's helpers act in.
+func (e *env) project() uuid.UUID {
+	if e.inProject != uuid.Nil {
+		return e.inProject
+	}
+	return service.DefaultProjectID
+}
+
 // newApp registers an app of the given type and returns its ID.
 func (e *env) newApp(appType string, origins ...string) uuid.UUID {
 	e.t.Helper()
 	name, appURL := "Acme "+appType, "https://app.example.com/welcome"
 	urlPtr := &appURL
-	a, err := e.svc.AdminCreateApp(context.Background(), service.RequestMeta{}, service.Actor{Type: "system"}, service.AppInput{
+	a, err := e.svc.AdminCreateApp(e.ctx(), service.RequestMeta{}, service.Actor{Type: "system"}, service.AppInput{
 		Name: &name, Type: &appType, AllowedOrigins: origins, AppURL: &urlPtr,
 		RedirectURIs: []string{"https://app.example.com/callback"},
 	})
