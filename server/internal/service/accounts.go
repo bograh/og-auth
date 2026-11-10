@@ -126,6 +126,12 @@ func (s *Service) SignUp(ctx context.Context, meta RequestMeta, in SignUpInput) 
 	if err != nil {
 		return err
 	}
+	// EVT-5. Asked for every well-formed sign-up, existing address or not,
+	// so a refusal reveals nothing about which addresses have accounts.
+	publicMetadata, err := s.preSignUp(ctx, app, "password", email, meta)
+	if err != nil {
+		return err
+	}
 
 	err = s.inTx(ctx, func(t *txScope) error {
 		existing, err := t.q.GetLiveUserByEmail(ctx, dbgen.GetLiveUserByEmailParams{Email: email, ProjectID: mustProject(ctx)})
@@ -152,7 +158,7 @@ func (s *Service) SignUp(ctx context.Context, meta RequestMeta, in SignUpInput) 
 		user, err := t.q.CreateUser(ctx, dbgen.CreateUserParams{ProjectID: mustProject(ctx),
 			ID: newID(), Email: email, Status: "unverified",
 			DisplayName: strPtr(in.DisplayName), Locale: strPtr(in.Locale),
-			PublicMetadata: []byte("{}"), PrivateMetadata: []byte("{}"), ServerMetadata: []byte("{}"), Now: s.now(),
+			PublicMetadata: publicMetadata, PrivateMetadata: []byte("{}"), ServerMetadata: []byte("{}"), Now: s.now(),
 		})
 		if err != nil {
 			return fmt.Errorf("service: create user: %w", err)

@@ -177,11 +177,16 @@ func (s *Service) signAccess(ctx context.Context, t *txScope, user dbgen.User, a
 	if slices.Contains(session.Amr, amrMFA) {
 		acr = "aal2"
 	}
+	// SES-9: the customer's pre_token hook may add claims.
+	custom, err := s.preTokenClaims(ctx, user, app, session, roles, perms)
+	if err != nil {
+		return "", 0, err
+	}
 	access, err := s.Tokens.Issue(ctx, accesstoken.Claims{
 		Subject: user.ID, Audience: app.ID, SessionID: session.ID,
 		IssuedAt: issuedAt, ExpiresAt: accessExpires, AuthTime: session.AuthTime, AMR: session.Amr,
 		ACR: acr, OrgID: session.OrgID, Roles: roles, Permissions: perms, ActorID: session.ImpersonatorID,
-		ProjectID: session.ProjectID, Scope: strings.Join(session.Scopes, " "),
+		ProjectID: session.ProjectID, Scope: strings.Join(session.Scopes, " "), Custom: custom,
 	})
 	if err != nil {
 		return "", 0, err

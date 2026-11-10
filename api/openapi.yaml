@@ -2646,6 +2646,73 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /v1/admin/hooks:
+    get:
+      tags: [admin-webhooks]
+      operationId: adminListHooks
+      summary: List synchronous hooks
+      description: Scope `webhooks:read`.
+      security: *adminSecurity
+      responses:
+        "200":
+          description: The project's hooks, without secrets.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HookList" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/admin/hooks/{kind}:
+    parameters:
+      - name: kind
+        in: path
+        required: true
+        schema: { type: string, enum: [pre_sign_up, pre_token] }
+    put:
+      tags: [admin-webhooks]
+      operationId: adminSetHook
+      summary: Configure a hook
+      description: |
+        Og-Auth POSTs signed JSON (verify like a webhook) and waits up to
+        `timeout_ms`. `pre_sign_up` answers `{"allow": bool, "reason"?,
+        "public_metadata"?}`; `pre_token` answers `{"claims": {...}}`
+        (reserved names refused, 4 KiB max). With `fail_open`, a failed
+        hook is skipped; otherwise the sign-up or token is refused. A new
+        hook, or `rotate_secret`, returns the signing secret once.
+        Scope `webhooks:write`.
+      security: *adminSecurity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/HookInput" }
+      responses:
+        "200":
+          description: The hook, and its secret when new.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [hook]
+                properties:
+                  hook: { $ref: "#/components/schemas/Hook" }
+                  secret: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+    delete:
+      tags: [admin-webhooks]
+      operationId: adminDeleteHook
+      summary: Remove a hook
+      security: *adminSecurity
+      responses:
+        "204": { description: Removed. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /v1/admin/projects:
     get:
       tags: [admin-projects]
@@ -4294,6 +4361,30 @@ components:
         metadata_url: { type: string }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    Hook:
+      type: object
+      required: [kind, url, timeout_ms, fail_open, enabled, updated_at]
+      properties:
+        kind: { type: string, enum: [pre_sign_up, pre_token] }
+        url: { type: string }
+        timeout_ms: { type: integer }
+        fail_open: { type: boolean }
+        enabled: { type: boolean }
+        updated_at: { type: string, format: date-time }
+    HookList:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/Hook" } }
+    HookInput:
+      type: object
+      required: [url]
+      properties:
+        url: { type: string, description: https in production. }
+        timeout_ms: { type: integer, minimum: 100, maximum: 5000, description: Default 2000. }
+        fail_open: { type: boolean, description: Default false (refuse when the hook fails). }
+        enabled: { type: boolean }
+        rotate_secret: { type: boolean }
     ScimUser:
       type: object
       additionalProperties: true

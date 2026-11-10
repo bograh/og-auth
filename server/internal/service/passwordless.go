@@ -111,9 +111,13 @@ func (s *Service) SignInMagicLink(ctx context.Context, meta RequestMeta, appID u
 			case !notFound(err):
 				return fmt.Errorf("service: look up user: %w", err)
 			default:
+				md, err := s.preSignUp(ctx, app, "magic_link", *vt.Email, meta)
+				if err != nil {
+					return err
+				}
 				user, err = t.q.CreateUser(ctx, dbgen.CreateUserParams{ProjectID: mustProject(ctx),
 					ID: newID(), Email: *vt.Email, EmailVerifiedAt: &now, Status: statusActive,
-					PublicMetadata: []byte("{}"), PrivateMetadata: []byte("{}"), ServerMetadata: []byte("{}"), Now: now,
+					PublicMetadata: md, PrivateMetadata: []byte("{}"), ServerMetadata: []byte("{}"), Now: now,
 				})
 				if err != nil {
 					return fmt.Errorf("service: create user: %w", err)

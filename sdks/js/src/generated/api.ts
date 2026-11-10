@@ -2151,6 +2151,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/hooks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List synchronous hooks
+         * @description Scope `webhooks:read`.
+         */
+        get: operations["adminListHooks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/hooks/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: "pre_sign_up" | "pre_token";
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Configure a hook
+         * @description Og-Auth POSTs signed JSON (verify like a webhook) and waits up to
+         *     `timeout_ms`. `pre_sign_up` answers `{"allow": bool, "reason"?,
+         *     "public_metadata"?}`; `pre_token` answers `{"claims": {...}}`
+         *     (reserved names refused, 4 KiB max). With `fail_open`, a failed
+         *     hook is skipped; otherwise the sign-up or token is refused. A new
+         *     hook, or `rotate_secret`, returns the signing secret once.
+         *     Scope `webhooks:write`.
+         */
+        put: operations["adminSetHook"];
+        post?: never;
+        /** Remove a hook */
+        delete: operations["adminDeleteHook"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/projects": {
         parameters: {
             query?: never;
@@ -3222,6 +3271,29 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        Hook: {
+            /** @enum {string} */
+            kind: "pre_sign_up" | "pre_token";
+            url: string;
+            timeout_ms: number;
+            fail_open: boolean;
+            enabled: boolean;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        HookList: {
+            data: components["schemas"]["Hook"][];
+        };
+        HookInput: {
+            /** @description https in production. */
+            url: string;
+            /** @description Default 2000. */
+            timeout_ms?: number;
+            /** @description Default false (refuse when the hook fails). */
+            fail_open?: boolean;
+            enabled?: boolean;
+            rotate_secret?: boolean;
         };
         /** @description RFC 7643 §4.1 User. Og-Auth manages userName (the email), name, displayName, externalId and active. */
         ScimUser: {
@@ -6968,6 +7040,84 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Disabled. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    adminListHooks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The project's hooks, without secrets. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HookList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    adminSetHook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: "pre_sign_up" | "pre_token";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HookInput"];
+            };
+        };
+        responses: {
+            /** @description The hook, and its secret when new. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        hook: components["schemas"]["Hook"];
+                        secret?: string;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    adminDeleteHook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                kind: "pre_sign_up" | "pre_token";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed. */
             204: {
                 headers: {
                     [name: string]: unknown;

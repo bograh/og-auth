@@ -285,6 +285,24 @@ func (e HealthStatus) Valid() bool {
 	}
 }
 
+// Defines values for HookKind.
+const (
+	PreSignUp HookKind = "pre_sign_up"
+	PreToken  HookKind = "pre_token"
+)
+
+// Valid indicates whether the value is a known member of the HookKind enum.
+func (e HookKind) Valid() bool {
+	switch e {
+	case PreSignUp:
+		return true
+	case PreToken:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ImportUserPasswordHashAlgorithm.
 const (
 	Argon2id ImportUserPasswordHashAlgorithm = "argon2id"
@@ -1094,6 +1112,39 @@ type Health struct {
 
 // HealthStatus defines model for Health.Status.
 type HealthStatus string
+
+// Hook defines model for Hook.
+type Hook struct {
+	Enabled   bool      `json:"enabled"`
+	FailOpen  bool      `json:"fail_open"`
+	Kind      HookKind  `json:"kind"`
+	TimeoutMs int       `json:"timeout_ms"`
+	UpdatedAt time.Time `json:"updated_at"`
+	Url       string    `json:"url"`
+}
+
+// HookKind defines model for Hook.Kind.
+type HookKind string
+
+// HookInput defines model for HookInput.
+type HookInput struct {
+	Enabled *bool `json:"enabled,omitempty"`
+
+	// FailOpen Default false (refuse when the hook fails).
+	FailOpen     *bool `json:"fail_open,omitempty"`
+	RotateSecret *bool `json:"rotate_secret,omitempty"`
+
+	// TimeoutMs Default 2000.
+	TimeoutMs *int `json:"timeout_ms,omitempty"`
+
+	// Url https in production.
+	Url string `json:"url"`
+}
+
+// HookList defines model for HookList.
+type HookList struct {
+	Data []Hook `json:"data"`
+}
 
 // Identity defines model for Identity.
 type Identity struct {
@@ -2293,6 +2344,9 @@ type AdminSetEmailTemplateJSONRequestBody = EmailTemplateInput
 // AdminPreviewEmailTemplateJSONRequestBody defines body for AdminPreviewEmailTemplate for application/json ContentType.
 type AdminPreviewEmailTemplateJSONRequestBody = EmailTemplateInput
 
+// AdminSetHookJSONRequestBody defines body for AdminSetHook for application/json ContentType.
+type AdminSetHookJSONRequestBody = HookInput
+
 // AdminIntrospectJSONRequestBody defines body for AdminIntrospect for application/json ContentType.
 type AdminIntrospectJSONRequestBody = IntrospectRequest
 
@@ -3192,6 +3246,15 @@ type ServerInterface interface {
 	// AdminPreviewEmailTemplate Preview a template
 	// (POST /v1/admin/email-templates/{kind}/preview)
 	AdminPreviewEmailTemplate(w http.ResponseWriter, r *http.Request, kind TemplateKind)
+	// AdminListHooks List synchronous hooks
+	// (GET /v1/admin/hooks)
+	AdminListHooks(w http.ResponseWriter, r *http.Request)
+	// AdminDeleteHook Remove a hook
+	// (DELETE /v1/admin/hooks/{kind})
+	AdminDeleteHook(w http.ResponseWriter, r *http.Request, kind string)
+	// AdminSetHook Configure a hook
+	// (PUT /v1/admin/hooks/{kind})
+	AdminSetHook(w http.ResponseWriter, r *http.Request, kind string)
 	// AdminIntrospect Token introspection (RFC 7662)
 	// (POST /v1/admin/introspect)
 	AdminIntrospect(w http.ResponseWriter, r *http.Request)
@@ -3765,6 +3828,24 @@ func (_ Unimplemented) AdminSetEmailTemplate(w http.ResponseWriter, r *http.Requ
 // AdminPreviewEmailTemplate Preview a template
 // (POST /v1/admin/email-templates/{kind}/preview)
 func (_ Unimplemented) AdminPreviewEmailTemplate(w http.ResponseWriter, r *http.Request, kind TemplateKind) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminListHooks List synchronous hooks
+// (GET /v1/admin/hooks)
+func (_ Unimplemented) AdminListHooks(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminDeleteHook Remove a hook
+// (DELETE /v1/admin/hooks/{kind})
+func (_ Unimplemented) AdminDeleteHook(w http.ResponseWriter, r *http.Request, kind string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminSetHook Configure a hook
+// (PUT /v1/admin/hooks/{kind})
+func (_ Unimplemented) AdminSetHook(w http.ResponseWriter, r *http.Request, kind string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -5520,6 +5601,72 @@ func (siw *ServerInterfaceWrapper) AdminPreviewEmailTemplate(w http.ResponseWrit
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AdminPreviewEmailTemplate(w, r, kind)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminListHooks operation middleware
+func (siw *ServerInterfaceWrapper) AdminListHooks(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminListHooks(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminDeleteHook operation middleware
+func (siw *ServerInterfaceWrapper) AdminDeleteHook(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "kind" -------------
+	var kind string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "kind", chi.URLParam(r, "kind"), &kind, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "kind", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminDeleteHook(w, r, kind)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminSetHook operation middleware
+func (siw *ServerInterfaceWrapper) AdminSetHook(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "kind" -------------
+	var kind string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "kind", chi.URLParam(r, "kind"), &kind, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "kind", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminSetHook(w, r, kind)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -8825,6 +8972,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/admin/sso/connections/{connection_id}/scim-token", wrapper.AdminIssueSCIMToken)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/admin/hooks", wrapper.AdminListHooks)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/v1/admin/hooks/{kind}", wrapper.AdminDeleteHook)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/v1/admin/hooks/{kind}", wrapper.AdminSetHook)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/admin/projects", wrapper.AdminListProjects)

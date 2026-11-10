@@ -75,6 +75,9 @@ type Service struct {
 	q    *dbgen.Queries
 	bg   sync.WaitGroup
 	oidc oidcCache
+
+	hookOnce   sync.Once
+	hookClient *http.Client
 }
 
 // New returns a Service.

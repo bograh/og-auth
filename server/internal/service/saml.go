@@ -283,7 +283,7 @@ func (s *Service) CompleteSSO(ctx context.Context, meta RequestMeta, connectionI
 		strings.TrimSpace(info.Values.Get("givenName")+" "+info.Values.Get("surname")),
 		info.Values.Get("http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name"))
 
-	user, failure, err := s.resolveSAMLUser(ctx, meta, conn, nameID, email, name)
+	user, failure, err := s.resolveSAMLUser(ctx, meta, app, conn, nameID, email, name)
 	if err != nil {
 		return nil, err
 	}
@@ -329,7 +329,7 @@ func (s *Service) connectionDomains(ctx context.Context, conn dbgen.SamlConnecti
 // address is linked. If Og-Auth never verified that account's address,
 // whoever registered it may not own it: its password is removed before
 // linking (account pre-hijacking), as for magic links.
-func (s *Service) resolveSAMLUser(ctx context.Context, meta RequestMeta, conn dbgen.SamlConnection, nameID, email, name string) (dbgen.User, string, error) {
+func (s *Service) resolveSAMLUser(ctx context.Context, meta RequestMeta, app dbgen.App, conn dbgen.SamlConnection, nameID, email, name string) (dbgen.User, string, error) {
 	provider := samlProviderPrefix + conn.ID.String()
 	project := conn.ProjectID
 	var user dbgen.User
@@ -356,9 +356,18 @@ func (s *Service) resolveSAMLUser(ctx context.Context, meta RequestMeta, conn db
 					}
 				}
 			case notFound(err):
+				md, err := s.preSignUp(ctx, app, "saml", email, meta)
+				if err != nil {
+					var se *Error
+					if errors.As(err, &se) && se.Code == "sign_up_denied" {
+						failure = "sign_up_denied"
+						return nil
+					}
+					return err
+				}
 				user, err = t.q.CreateUser(ctx, dbgen.CreateUserParams{ProjectID: project,
 					ID: newID(), Email: email, EmailVerifiedAt: &now, Status: statusActive, DisplayName: strPtr(name),
-					PublicMetadata: []byte("{}"), PrivateMetadata: []byte("{}"), ServerMetadata: []byte("{}"), Now: now,
+					PublicMetadata: md, PrivateMetadata: []byte("{}"), ServerMetadata: []byte("{}"), Now: now,
 				})
 				if err != nil {
 					return fmt.Errorf("service: create user: %w", err)

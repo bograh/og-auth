@@ -298,7 +298,7 @@ func (s *Service) CompleteOAuth(ctx context.Context, meta RequestMeta, providerT
 		}
 		return &OAuthResult{RedirectURL: redirectWith(st, map[string]string{"og_action": "identity_linked"})}, nil
 	}
-	user, failure, err := s.resolveSocialUser(ctx, meta, providerType, profile)
+	user, failure, err := s.resolveSocialUser(ctx, meta, app, providerType, profile)
 	if err != nil {
 		return nil, err
 	}
@@ -417,7 +417,7 @@ func (s *Service) githubProfile(ctx context.Context, _ *oauth2.Config, token *oa
 // resolveSocialUser finds or creates the user for a verified social
 // profile. It returns a failure code instead of a user when sign-in must be
 // refused.
-func (s *Service) resolveSocialUser(ctx context.Context, meta RequestMeta, providerType string, profile *socialProfile) (dbgen.User, string, error) {
+func (s *Service) resolveSocialUser(ctx context.Context, meta RequestMeta, app dbgen.App, providerType string, profile *socialProfile) (dbgen.User, string, error) {
 	email, ok := normalizeEmail(profile.Email)
 	if !ok {
 		return dbgen.User{}, "email_not_verified", nil
@@ -462,10 +462,19 @@ func (s *Service) resolveSocialUser(ctx context.Context, meta RequestMeta, provi
 		}
 
 		now := s.now()
+		md, err := s.preSignUp(ctx, app, providerType, email, meta)
+		if err != nil {
+			var se *Error
+			if errors.As(err, &se) && se.Code == "sign_up_denied" {
+				failure = "sign_up_denied"
+				return nil
+			}
+			return err
+		}
 		user, err = t.q.CreateUser(ctx, dbgen.CreateUserParams{ProjectID: mustProject(ctx),
 			ID: newID(), Email: email, EmailVerifiedAt: &now, Status: statusActive,
 			DisplayName: strPtr(truncate(profile.Name, 200)), AvatarUrl: strPtr(truncate(profile.AvatarURL, 2048)),
-			PublicMetadata: []byte("{}"), PrivateMetadata: []byte("{}"), ServerMetadata: []byte("{}"), Now: now,
+			PublicMetadata: md, PrivateMetadata: []byte("{}"), ServerMetadata: []byte("{}"), Now: now,
 		})
 		if err != nil {
 			return fmt.Errorf("service: create user: %w", err)
