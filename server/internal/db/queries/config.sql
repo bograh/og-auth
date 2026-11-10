@@ -231,3 +231,43 @@ SELECT count(*) FROM users
 WHERE project_id = @project_id AND deleted_at IS NULL
   AND split_part(email::text, '@', 2) = ANY (@domains::text[])
   AND (sqlc.narg('email')::text IS NULL OR email = sqlc.narg('email'));
+
+-- name: CreateAuditSink :one
+INSERT INTO audit_sinks (id, project_id, name, kind, config, secret_encrypted, enabled, cursor_occurred_at, created_at, updated_at)
+VALUES (@id, @project_id, @name, @kind, @config, @secret_encrypted, @enabled, sqlc.narg('cursor_occurred_at'), @now, @now)
+RETURNING *;
+
+-- name: ListAuditSinks :many
+SELECT * FROM audit_sinks WHERE project_id = @project_id ORDER BY created_at;
+
+-- name: GetAuditSink :one
+SELECT * FROM audit_sinks WHERE id = @id AND project_id = @project_id;
+
+-- name: SetAuditSinkEnabled :one
+UPDATE audit_sinks SET enabled = @enabled, updated_at = @now WHERE id = @id AND project_id = @project_id
+RETURNING *;
+
+-- name: DeleteAuditSink :execrows
+DELETE FROM audit_sinks WHERE id = @id AND project_id = @project_id;
+
+-- name: LockDueAuditSinks :many
+-- Export job: enabled sinks, each claimed by one worker at a time.
+SELECT * FROM audit_sinks WHERE enabled ORDER BY id FOR UPDATE SKIP LOCKED;
+
+-- name: AuditEventsForSink :many
+-- The next batch after a sink's cursor. The default project's sinks also
+-- carry instance-level events (no project), the deployment's own record.
+SELECT * FROM audit_events
+WHERE (project_id = @project_id OR (@include_instance::bool AND project_id IS NULL))
+  AND occurred_at < @before
+  AND (sqlc.narg('after_at')::timestamptz IS NULL OR (occurred_at, id) > (sqlc.narg('after_at'), sqlc.narg('after_id')::uuid))
+ORDER BY occurred_at, id
+LIMIT @lim;
+
+-- name: AdvanceAuditSink :exec
+UPDATE audit_sinks SET cursor_occurred_at = @cursor_occurred_at, cursor_id = @cursor_id,
+    last_success_at = @now, last_error = NULL, updated_at = @now
+WHERE id = @id;
+
+-- name: FailAuditSink :exec
+UPDATE audit_sinks SET last_error = @last_error, updated_at = @now WHERE id = @id;

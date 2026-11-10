@@ -12,6 +12,7 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 	tcredis "github.com/testcontainers/testcontainers-go/modules/redis"
+	"github.com/testcontainers/testcontainers-go/wait"
 
 	"github.com/og-auth/og-auth/server/internal/db"
 )
@@ -128,4 +129,36 @@ func Shared(t *testing.T) (postgresURL, redisURL string) {
 		t.Fatalf("start shared containers: %v", sharedStartErr)
 	}
 	return sharedPG, sharedRedis
+}
+
+// s3Image is an S3-compatible store for audit streaming tests. (MinIO no
+// longer publishes public images.) It accepts any credentials.
+const s3Image = "adobe/s3mock:5.2.3"
+
+// S3 starts a throwaway S3-compatible server with bucket and returns its
+// http://host:port endpoint.
+func S3(t *testing.T, bucket string) string {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("integration test: needs Docker (skipped with -short)")
+	}
+	ctx := context.Background()
+	c, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+		ContainerRequest: testcontainers.ContainerRequest{
+			Image:        s3Image,
+			ExposedPorts: []string{"9090/tcp"},
+			Env:          map[string]string{"COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS": bucket},
+			WaitingFor:   wait.ForHTTP("/").WithPort("9090/tcp").WithStatusCodeMatcher(func(int) bool { return true }),
+		},
+		Started: true,
+	})
+	testcontainers.CleanupContainer(t, c)
+	if err != nil {
+		t.Fatalf("start s3: %v", err)
+	}
+	ep, err := c.PortEndpoint(ctx, "9090/tcp", "http")
+	if err != nil {
+		t.Fatalf("s3 endpoint: %v", err)
+	}
+	return ep
 }

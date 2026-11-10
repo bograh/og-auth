@@ -164,6 +164,7 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger, opts Opti
 		Pool: pool, Logger: logger, Sealer: sealer, Sender: sender, Templates: templates,
 		Keys: a.keys, KeyInterval: cfg.Tokens.KeyRotationInterval, Retention: dataRetention,
 		AuditRetention: cfg.Audit.Retention, AllowPrivateWebhooks: cfg.Security.WebhookAllowPrivate,
+		StreamInterval: cfg.Audit.StreamInterval, StreamLag: cfg.Audit.StreamLag,
 	}, work)
 	if err != nil {
 		return fail(err)

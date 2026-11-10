@@ -73,6 +73,8 @@ type Deps struct {
 	// AllowPrivateWebhooks lets webhooks reach private and loopback
 	// addresses. Development only.
 	AllowPrivateWebhooks bool
+	// StreamInterval and StreamLag pace the SIEM export (AUD-4).
+	StreamInterval, StreamLag time.Duration
 }
 
 // Runner owns the River client.
@@ -102,6 +104,7 @@ func New(deps Deps, work bool) (*Runner, error) {
 	river.AddWorker(workers, &maintenanceWorker{deps: deps})
 	river.AddWorker(workers, &dispatchWorker{deps: deps})
 	river.AddWorker(workers, &deliverWorker{deps: deps, client: webhook.NewClient(deps.AllowPrivateWebhooks, deliveryTimeout)})
+	river.AddWorker(workers, &streamWorker{deps: deps, client: webhook.NewClient(deps.AllowPrivateWebhooks, deliveryTimeout)})
 
 	cfg := &river.Config{Workers: workers, Logger: deps.Logger, JobTimeout: time.Minute}
 	if work {
@@ -110,6 +113,8 @@ func New(deps Deps, work bool) (*Runner, error) {
 			river.NewPeriodicJob(river.PeriodicInterval(time.Hour),
 				func() (river.JobArgs, *river.InsertOpts) { return MaintenanceArgs{}, nil },
 				&river.PeriodicJobOpts{RunOnStart: true}),
+			river.NewPeriodicJob(river.PeriodicInterval(max(deps.StreamInterval, time.Second)),
+				func() (river.JobArgs, *river.InsertOpts) { return StreamArgs{}, nil }, nil),
 		}
 	}
 	client, err := river.NewClient(riverpgxv5.New(deps.Pool), cfg)

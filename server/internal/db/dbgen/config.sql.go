@@ -14,6 +14,90 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const advanceAuditSink = `-- name: AdvanceAuditSink :exec
+UPDATE audit_sinks SET cursor_occurred_at = $1, cursor_id = $2,
+    last_success_at = $3, last_error = NULL, updated_at = $3
+WHERE id = $4
+`
+
+type AdvanceAuditSinkParams struct {
+	CursorOccurredAt *time.Time
+	CursorID         *uuid.UUID
+	Now              *time.Time
+	ID               uuid.UUID
+}
+
+func (q *Queries) AdvanceAuditSink(ctx context.Context, arg AdvanceAuditSinkParams) error {
+	_, err := q.db.Exec(ctx, advanceAuditSink,
+		arg.CursorOccurredAt,
+		arg.CursorID,
+		arg.Now,
+		arg.ID,
+	)
+	return err
+}
+
+const auditEventsForSink = `-- name: AuditEventsForSink :many
+SELECT id, occurred_at, actor_type, actor_id, action, target_type, target_id, ip, user_agent, request_id, result, details, project_id FROM audit_events
+WHERE (project_id = $1 OR ($2::bool AND project_id IS NULL))
+  AND occurred_at < $3
+  AND ($4::timestamptz IS NULL OR (occurred_at, id) > ($4, $5::uuid))
+ORDER BY occurred_at, id
+LIMIT $6
+`
+
+type AuditEventsForSinkParams struct {
+	ProjectID       *uuid.UUID
+	IncludeInstance bool
+	Before          time.Time
+	AfterAt         *time.Time
+	AfterID         *uuid.UUID
+	Lim             int32
+}
+
+// The next batch after a sink's cursor. The default project's sinks also
+// carry instance-level events (no project), the deployment's own record.
+func (q *Queries) AuditEventsForSink(ctx context.Context, arg AuditEventsForSinkParams) ([]AuditEvent, error) {
+	rows, err := q.db.Query(ctx, auditEventsForSink,
+		arg.ProjectID,
+		arg.IncludeInstance,
+		arg.Before,
+		arg.AfterAt,
+		arg.AfterID,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AuditEvent{}
+	for rows.Next() {
+		var i AuditEvent
+		if err := rows.Scan(
+			&i.ID,
+			&i.OccurredAt,
+			&i.ActorType,
+			&i.ActorID,
+			&i.Action,
+			&i.TargetType,
+			&i.TargetID,
+			&i.Ip,
+			&i.UserAgent,
+			&i.RequestID,
+			&i.Result,
+			&i.Details,
+			&i.ProjectID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countUsersInDomains = `-- name: CountUsersInDomains :one
 SELECT count(*) FROM users
 WHERE project_id = $1 AND deleted_at IS NULL
@@ -129,6 +213,55 @@ func (q *Queries) CreateApp(ctx context.Context, arg CreateAppParams) (App, erro
 		&i.ProjectID,
 		&i.MaxSessions,
 		&i.SessionLimitPolicy,
+	)
+	return i, err
+}
+
+const createAuditSink = `-- name: CreateAuditSink :one
+INSERT INTO audit_sinks (id, project_id, name, kind, config, secret_encrypted, enabled, cursor_occurred_at, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)
+RETURNING id, project_id, name, kind, config, secret_encrypted, enabled, cursor_occurred_at, cursor_id, last_success_at, last_error, created_at, updated_at
+`
+
+type CreateAuditSinkParams struct {
+	ID               uuid.UUID
+	ProjectID        uuid.UUID
+	Name             string
+	Kind             string
+	Config           []byte
+	SecretEncrypted  []byte
+	Enabled          bool
+	CursorOccurredAt *time.Time
+	Now              time.Time
+}
+
+func (q *Queries) CreateAuditSink(ctx context.Context, arg CreateAuditSinkParams) (AuditSink, error) {
+	row := q.db.QueryRow(ctx, createAuditSink,
+		arg.ID,
+		arg.ProjectID,
+		arg.Name,
+		arg.Kind,
+		arg.Config,
+		arg.SecretEncrypted,
+		arg.Enabled,
+		arg.CursorOccurredAt,
+		arg.Now,
+	)
+	var i AuditSink
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.Name,
+		&i.Kind,
+		&i.Config,
+		&i.SecretEncrypted,
+		&i.Enabled,
+		&i.CursorOccurredAt,
+		&i.CursorID,
+		&i.LastSuccessAt,
+		&i.LastError,
+		&i.CreatedAt,
+		&i.UpdatedAt,
 	)
 	return i, err
 }
@@ -279,6 +412,23 @@ func (q *Queries) DeleteApp(ctx context.Context, arg DeleteAppParams) (int64, er
 	return result.RowsAffected(), nil
 }
 
+const deleteAuditSink = `-- name: DeleteAuditSink :execrows
+DELETE FROM audit_sinks WHERE id = $1 AND project_id = $2
+`
+
+type DeleteAuditSinkParams struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+}
+
+func (q *Queries) DeleteAuditSink(ctx context.Context, arg DeleteAuditSinkParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteAuditSink, arg.ID, arg.ProjectID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteOAuthConsent = `-- name: DeleteOAuthConsent :execrows
 DELETE FROM oauth_consents WHERE user_id = $1 AND app_id = $2
 `
@@ -349,6 +499,21 @@ SELECT audit_events_ensure_partition($1::date)
 
 func (q *Queries) EnsureAuditPartition(ctx context.Context, month pgtype.Date) error {
 	_, err := q.db.Exec(ctx, ensureAuditPartition, month)
+	return err
+}
+
+const failAuditSink = `-- name: FailAuditSink :exec
+UPDATE audit_sinks SET last_error = $1, updated_at = $2 WHERE id = $3
+`
+
+type FailAuditSinkParams struct {
+	LastError *string
+	Now       time.Time
+	ID        uuid.UUID
+}
+
+func (q *Queries) FailAuditSink(ctx context.Context, arg FailAuditSinkParams) error {
+	_, err := q.db.Exec(ctx, failAuditSink, arg.LastError, arg.Now, arg.ID)
 	return err
 }
 
@@ -424,6 +589,36 @@ func (q *Queries) GetApp(ctx context.Context, id uuid.UUID) (App, error) {
 		&i.ProjectID,
 		&i.MaxSessions,
 		&i.SessionLimitPolicy,
+	)
+	return i, err
+}
+
+const getAuditSink = `-- name: GetAuditSink :one
+SELECT id, project_id, name, kind, config, secret_encrypted, enabled, cursor_occurred_at, cursor_id, last_success_at, last_error, created_at, updated_at FROM audit_sinks WHERE id = $1 AND project_id = $2
+`
+
+type GetAuditSinkParams struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+}
+
+func (q *Queries) GetAuditSink(ctx context.Context, arg GetAuditSinkParams) (AuditSink, error) {
+	row := q.db.QueryRow(ctx, getAuditSink, arg.ID, arg.ProjectID)
+	var i AuditSink
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.Name,
+		&i.Kind,
+		&i.Config,
+		&i.SecretEncrypted,
+		&i.Enabled,
+		&i.CursorOccurredAt,
+		&i.CursorID,
+		&i.LastSuccessAt,
+		&i.LastError,
+		&i.CreatedAt,
+		&i.UpdatedAt,
 	)
 	return i, err
 }
@@ -899,6 +1094,44 @@ func (q *Queries) ListAuditEvents(ctx context.Context, arg ListAuditEventsParams
 	return items, nil
 }
 
+const listAuditSinks = `-- name: ListAuditSinks :many
+SELECT id, project_id, name, kind, config, secret_encrypted, enabled, cursor_occurred_at, cursor_id, last_success_at, last_error, created_at, updated_at FROM audit_sinks WHERE project_id = $1 ORDER BY created_at
+`
+
+func (q *Queries) ListAuditSinks(ctx context.Context, projectID uuid.UUID) ([]AuditSink, error) {
+	rows, err := q.db.Query(ctx, listAuditSinks, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AuditSink{}
+	for rows.Next() {
+		var i AuditSink
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.Name,
+			&i.Kind,
+			&i.Config,
+			&i.SecretEncrypted,
+			&i.Enabled,
+			&i.CursorOccurredAt,
+			&i.CursorID,
+			&i.LastSuccessAt,
+			&i.LastError,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOAuthConsents = `-- name: ListOAuthConsents :many
 SELECT c.app_id, c.scopes, c.created_at, c.updated_at, a.name AS app_name
 FROM oauth_consents c JOIN apps a ON a.id = c.app_id
@@ -1135,6 +1368,45 @@ func (q *Queries) ListUsersInDomains(ctx context.Context, arg ListUsersInDomains
 	return items, nil
 }
 
+const lockDueAuditSinks = `-- name: LockDueAuditSinks :many
+SELECT id, project_id, name, kind, config, secret_encrypted, enabled, cursor_occurred_at, cursor_id, last_success_at, last_error, created_at, updated_at FROM audit_sinks WHERE enabled ORDER BY id FOR UPDATE SKIP LOCKED
+`
+
+// Export job: enabled sinks, each claimed by one worker at a time.
+func (q *Queries) LockDueAuditSinks(ctx context.Context) ([]AuditSink, error) {
+	rows, err := q.db.Query(ctx, lockDueAuditSinks)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AuditSink{}
+	for rows.Next() {
+		var i AuditSink
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.Name,
+			&i.Kind,
+			&i.Config,
+			&i.SecretEncrypted,
+			&i.Enabled,
+			&i.CursorOccurredAt,
+			&i.CursorID,
+			&i.LastSuccessAt,
+			&i.LastError,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const revokeApiKey = `-- name: RevokeApiKey :execrows
 UPDATE api_keys SET revoked_at = $1 WHERE id = $2 AND project_id = $3 AND revoked_at IS NULL
 `
@@ -1212,6 +1484,44 @@ func (q *Queries) SetAppClientSecret(ctx context.Context, arg SetAppClientSecret
 		arg.ProjectID,
 	)
 	return err
+}
+
+const setAuditSinkEnabled = `-- name: SetAuditSinkEnabled :one
+UPDATE audit_sinks SET enabled = $1, updated_at = $2 WHERE id = $3 AND project_id = $4
+RETURNING id, project_id, name, kind, config, secret_encrypted, enabled, cursor_occurred_at, cursor_id, last_success_at, last_error, created_at, updated_at
+`
+
+type SetAuditSinkEnabledParams struct {
+	Enabled   bool
+	Now       time.Time
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+}
+
+func (q *Queries) SetAuditSinkEnabled(ctx context.Context, arg SetAuditSinkEnabledParams) (AuditSink, error) {
+	row := q.db.QueryRow(ctx, setAuditSinkEnabled,
+		arg.Enabled,
+		arg.Now,
+		arg.ID,
+		arg.ProjectID,
+	)
+	var i AuditSink
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.Name,
+		&i.Kind,
+		&i.Config,
+		&i.SecretEncrypted,
+		&i.Enabled,
+		&i.CursorOccurredAt,
+		&i.CursorID,
+		&i.LastSuccessAt,
+		&i.LastError,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
 
 const setProjectPortal = `-- name: SetProjectPortal :one

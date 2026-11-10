@@ -100,6 +100,11 @@ type Security struct {
 type Audit struct {
 	// Retention is how long audit events are kept (AUD-3). 0 keeps them forever.
 	Retention time.Duration `yaml:"retention"`
+	// StreamInterval is how often events are sent to SIEM sinks (AUD-4).
+	StreamInterval time.Duration `yaml:"stream_interval"`
+	// StreamLag is how old an event must be before it is sent, so events
+	// committed out of order are never skipped.
+	StreamLag time.Duration `yaml:"stream_lag"`
 }
 
 // WebAuthn configures passkeys (AUTH-9).
@@ -218,7 +223,7 @@ func Default() Config {
 			AutoLinkVerifiedEmail: true,
 			NewDeviceAlerts:       true,
 		},
-		Audit:    Audit{Retention: 365 * 24 * time.Hour},
+		Audit:    Audit{Retention: 365 * 24 * time.Hour, StreamInterval: 30 * time.Second, StreamLag: 30 * time.Second},
 		WebAuthn: WebAuthn{RPName: "Og-Auth"},
 		Worker:   Worker{Enabled: true},
 		Email:    Email{SMTP: SMTP{Port: 587, TLS: "starttls"}},

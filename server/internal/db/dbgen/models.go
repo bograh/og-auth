@@ -71,6 +71,22 @@ type AuditEventsDefault struct {
 	Details    []byte
 }
 
+type AuditSink struct {
+	ID               uuid.UUID
+	ProjectID        uuid.UUID
+	Name             string
+	Kind             string
+	Config           []byte
+	SecretEncrypted  []byte
+	Enabled          bool
+	CursorOccurredAt *time.Time
+	CursorID         *uuid.UUID
+	LastSuccessAt    *time.Time
+	LastError        *string
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+}
+
 type EmailTemplate struct {
 	Kind      string
 	Subject   *string
