@@ -4,9 +4,10 @@ import { Gate } from "./pages/Gate";
 import { ApiKeysPage, AppsPage, ProvidersPage } from "./pages/Config";
 import { OrgDetailPage, OrgsPage, RolesPage } from "./pages/Orgs";
 import { AuditPage, OperatorsPage, SecurityPage, TemplatesPage, WebhookDetailPage, WebhooksPage } from "./pages/Platform";
+import { ProjectsPage, ProjectSwitcher } from "./pages/Projects";
 import { UserDetailPage, UsersPage } from "./pages/Users";
 import { href, useRoute } from "./router";
-import { ScopeProvider, useCan } from "./scopes";
+import { ScopeProvider, useCan, useMe } from "./scopes";
 
 // Each page is shown only to operators who can read what it shows.
 const nav = [
@@ -21,6 +22,8 @@ const nav = [
   { route: "audit", label: "Audit log", scope: "audit:read" },
   { route: "operators", label: "Operators", scope: "users:read" },
   { route: "security", label: "Security", scope: "apps:read" },
+  // Not a scope: owners and admins manage projects.
+  { route: "projects", label: "Projects", scope: "@manage-projects" },
 ];
 
 function Page({ route }: { route: string[] }) {
@@ -47,6 +50,8 @@ function Page({ route }: { route: string[] }) {
       return <ApiKeysPage />;
     case "audit":
       return <AuditPage />;
+    case "projects":
+      return <ProjectsPage />;
     default:
       return (
         <p className="text-sm text-slate-600">
@@ -61,10 +66,12 @@ function Page({ route }: { route: string[] }) {
 
 function Nav({ current }: { current: string }) {
   const can = useCan();
+  const me = useMe();
+  const allowed = (scope: string) => (scope === "@manage-projects" ? (me?.can_manage_projects ?? false) : can(scope));
   return (
     <nav aria-label="Main" className="flex flex-1 gap-1 overflow-x-auto">
       {nav
-        .filter((item) => can(item.scope))
+        .filter((item) => allowed(item.scope))
         .map((item) => (
           <a
             key={item.route}
@@ -92,6 +99,7 @@ export function App() {
               Og-Auth
             </a>
             <Nav current={current} />
+            <ProjectSwitcher />
             <UserButton />
           </div>
         </header>

@@ -4,7 +4,7 @@ import { useState } from "react";
 
 import { adminApi, errorMessage, formatDate } from "../api";
 import { href, navigate } from "../router";
-import { useCan } from "../scopes";
+import { useCan, useMe } from "../scopes";
 import { Badge, Button, Card, cell, ConfirmButton, Copyable, Dialog, Empty, ErrorNote, PageHeader, Table, TextArea, TextField } from "../ui";
 
 interface Webhook {
@@ -310,6 +310,10 @@ export function SecurityPage() {
   const keys = useQuery({ queryKey: ["signing-keys"], queryFn: () => api<{ data: SigningKey[] }>("/signing-keys") });
   const [confirmText, setConfirmText] = useState("");
   const [killed, setKilled] = useState<number | null>(null);
+  const [everyProject, setEveryProject] = useState(false);
+  const me = useMe();
+  const projectName = me?.project?.name ?? "this project";
+  const isOwner = me?.role === "owner";
   const refresh = () => qc.invalidateQueries({ queryKey: ["signing-keys"] });
   return (
     <>
@@ -344,14 +348,22 @@ export function SecurityPage() {
         {can("sessions:write") && (
           <Card title="Emergency: sign everyone out">
             <p className="mb-3 text-sm text-slate-600">
-              Revokes every session for every user and app, and tells strict-mode SDKs to reject all existing tokens. Everyone, you included, has to sign in again. API keys keep working.
+              Revokes every session for every user and app in {everyProject ? "every project" : projectName}, and tells strict-mode SDKs to
+              reject the existing tokens. They all have to sign in again (operators too, when that includes the default project). API keys keep
+              working.
             </p>
+            {isOwner && (
+              <label className="mb-3 flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={everyProject} onChange={(e) => setEveryProject(e.target.checked)} />
+                Every project at once
+              </label>
+            )}
             {killed !== null ? (
               <p role="status" className="text-sm font-medium text-red-700">{killed} sessions revoked.</p>
             ) : (
               <div className="flex flex-wrap items-end gap-3">
                 <TextField label='Type "SIGN EVERYONE OUT" to confirm' value={confirmText} onChange={(e) => setConfirmText(e.target.value)} />
-                <Button variant="danger" disabled={confirmText !== "SIGN EVERYONE OUT"} onClick={() => void api<{ revoked: number }>("/sessions/revoke", { body: { all: true } }).then((r) => setKilled(r.revoked))}>
+                <Button variant="danger" disabled={confirmText !== "SIGN EVERYONE OUT"} onClick={() => void api<{ revoked: number }>("/sessions/revoke", { body: everyProject ? { instance: true } : { all: true } }).then((r) => setKilled(r.revoked))}>
                   Sign everyone out
                 </Button>
               </div>

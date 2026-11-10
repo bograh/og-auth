@@ -1,11 +1,14 @@
 import { OgAuthError, type OgAuthClient, type Schemas } from "@og-auth/js";
 
+import { currentProject } from "./project";
+
 export type AdminUser = Schemas["AdminUser"];
 export type Session = Schemas["Session"];
 export type App = Schemas["App"];
 export type OAuthProvider = Schemas["OAuthProvider"];
 export type ApiKey = Schemas["ApiKey"];
 export type AuditEvent = Schemas["AuditEvent"];
+export type Project = Schemas["Project"];
 
 /** The built-in app the dashboard signs in to (see server: service.DashboardAppID). */
 export const DASHBOARD_APP_ID = "00000000-0000-7000-8000-00000000da5b";
@@ -21,9 +24,14 @@ export function adminApi(client: OgAuthClient) {
   return async function call<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
     let res: Response;
     try {
+      const headers: Record<string, string> = {};
+      if (init.body !== undefined) headers["Content-Type"] = "application/json";
+      const project = currentProject();
+      if (project) headers["Og-Auth-Project"] = project;
       res = await client.fetch(`${client.issuer}/v1/admin${path}`, {
         method: init.method ?? (init.body === undefined ? "GET" : "POST"),
-        ...(init.body === undefined ? {} : { body: JSON.stringify(init.body), headers: { "Content-Type": "application/json" } }),
+        headers,
+        ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
       });
     } catch {
       throw new OgAuthError(0, "network_error", "Can’t reach the server. Check your connection and try again.");
