@@ -22,6 +22,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/pquerna/otp"
 	"github.com/pquerna/otp/totp"
+	"github.com/redis/go-redis/v9"
 
 	"github.com/og-auth/og-auth/server/internal/app"
 	"github.com/og-auth/og-auth/server/internal/config"
@@ -370,4 +371,15 @@ func (e *env) totpCode(secret string, at time.Time) string {
 		e.t.Fatal(err)
 	}
 	return code
+}
+
+func redisClient(t *testing.T, e *env) *redis.Client {
+	t.Helper()
+	opts, err := redis.ParseURL(e.cfg.Redis.URL.Reveal())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rdb := redis.NewClient(opts)
+	t.Cleanup(func() { _ = rdb.Close() })
+	return rdb
 }

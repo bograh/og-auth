@@ -692,3 +692,46 @@ func TestNothingSecretIsLogged(t *testing.T) {
 		t.Errorf("logs contain something token-shaped: %.40s…", m)
 	}
 }
+
+func TestIdempotencyKeys(t *testing.T) {
+	e := newEnv(t)
+	admin := e.adminClient()
+	email := uniqueEmail("idem")
+	key := withHeader("Idempotency-Key", "create-"+email)
+
+	first := admin.expect(201, "POST", "/v1/admin/users", map[string]any{"email": email}, key)
+	// A retry (say, after a client timeout) gets the original answer, not a 409.
+	retry := admin.expect(201, "POST", "/v1/admin/users", map[string]any{"email": email}, key)
+	if string(first.body) != string(retry.body) || retry.header.Get("Idempotent-Replayed") != "true" {
+		t.Fatalf("retry was not replayed:\n%s\n%s", first.body, retry.body)
+	}
+	if found := admin.expect(200, "GET", "/v1/admin/users?q="+email, nil).json(t)["data"].([]any); len(found) != 1 {
+		t.Fatalf("retry created a duplicate: %d users", len(found))
+	}
+	// Without a key the same request is a genuine duplicate.
+	admin.expect(409, "POST", "/v1/admin/users", map[string]any{"email": email})
+	// The same key with a different body is a client bug, not a replay.
+	if res := admin.do("POST", "/v1/admin/users", map[string]any{"email": uniqueEmail("other")}, key); res.status != 422 || res.code(t) != "idempotency_key_reused" {
+		t.Fatalf("key reuse with another body: %d %s", res.status, res.body)
+	}
+
+	// Keys are private to the caller: another key holder is not served the stored response.
+	other := e.adminClient()
+	if res := other.do("POST", "/v1/admin/users", map[string]any{"email": email}, key); res.status != 409 || res.header.Get("Idempotent-Replayed") != "" {
+		t.Fatalf("another caller got a replay: %d", res.status)
+	}
+
+	// A one-time secret in a replayed response is the same secret, and is not readable in Redis.
+	k1 := admin.expect(201, "POST", "/v1/admin/api-keys", map[string]any{"name": "idem", "scopes": []string{"users:read"}}, withHeader("Idempotency-Key", "key-"+email)).json(t)
+	k2 := admin.expect(201, "POST", "/v1/admin/api-keys", map[string]any{"name": "idem", "scopes": []string{"users:read"}}, withHeader("Idempotency-Key", "key-"+email)).json(t)
+	if k1["key"] != k2["key"] {
+		t.Fatal("replayed API key creation returned a different key")
+	}
+	rdb := redisClient(t, e)
+	keys, _ := rdb.Keys(context.Background(), "idem:*").Result()
+	for _, rk := range keys {
+		if v, _ := rdb.Get(context.Background(), rk).Result(); strings.Contains(v, k1["key"].(string)) || strings.Contains(v, email) {
+			t.Fatalf("idempotency record %s stores the response in plaintext", rk)
+		}
+	}
+}

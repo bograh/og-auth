@@ -61,7 +61,11 @@ func (s *Server) AdminListUsers(w http.ResponseWriter, r *http.Request, params a
 }
 
 // AdminCreateUser handles POST /v1/admin/users.
-func (s *Server) AdminCreateUser(w http.ResponseWriter, r *http.Request, _ api.AdminCreateUserParams) {
+func (s *Server) AdminCreateUser(w http.ResponseWriter, r *http.Request, params api.AdminCreateUserParams) {
+	s.idempotent(w, r, params.IdempotencyKey, s.adminCreateUser)
+}
+
+func (s *Server) adminCreateUser(w http.ResponseWriter, r *http.Request) {
 	a, ok := s.admin(w, r, service.ScopeUsersWrite)
 	if !ok {
 		return
@@ -202,7 +206,11 @@ func (s *Server) AdminListApps(w http.ResponseWriter, r *http.Request) {
 }
 
 // AdminCreateApp handles POST /v1/admin/apps.
-func (s *Server) AdminCreateApp(w http.ResponseWriter, r *http.Request, _ api.AdminCreateAppParams) {
+func (s *Server) AdminCreateApp(w http.ResponseWriter, r *http.Request, params api.AdminCreateAppParams) {
+	s.idempotent(w, r, params.IdempotencyKey, s.adminCreateApp)
+}
+
+func (s *Server) adminCreateApp(w http.ResponseWriter, r *http.Request) {
 	a, ok := s.admin(w, r, service.ScopeAppsWrite)
 	if !ok {
 		return
@@ -299,7 +307,11 @@ func (s *Server) AdminListProviders(w http.ResponseWriter, r *http.Request) {
 }
 
 // AdminCreateProvider handles POST /v1/admin/providers.
-func (s *Server) AdminCreateProvider(w http.ResponseWriter, r *http.Request, _ api.AdminCreateProviderParams) {
+func (s *Server) AdminCreateProvider(w http.ResponseWriter, r *http.Request, params api.AdminCreateProviderParams) {
+	s.idempotent(w, r, params.IdempotencyKey, s.adminCreateProvider)
+}
+
+func (s *Server) adminCreateProvider(w http.ResponseWriter, r *http.Request) {
 	a, ok := s.admin(w, r, service.ScopeProvidersWrite)
 	if !ok {
 		return
@@ -388,7 +400,11 @@ func (s *Server) AdminListApiKeys(w http.ResponseWriter, r *http.Request) {
 }
 
 // AdminCreateApiKey handles POST /v1/admin/api-keys.
-func (s *Server) AdminCreateApiKey(w http.ResponseWriter, r *http.Request, _ api.AdminCreateApiKeyParams) {
+func (s *Server) AdminCreateApiKey(w http.ResponseWriter, r *http.Request, params api.AdminCreateApiKeyParams) {
+	s.idempotent(w, r, params.IdempotencyKey, s.adminCreateApiKey)
+}
+
+func (s *Server) adminCreateApiKey(w http.ResponseWriter, r *http.Request) {
 	a, ok := s.admin(w, r, service.ScopeAPIKeysWrite)
 	if !ok {
 		return
