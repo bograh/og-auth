@@ -29,7 +29,7 @@ func TestRoundTrip(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(pt) > 0 && bytes.Contains(sealed, pt) {
+		if len(pt) >= 16 && bytes.Contains(sealed, pt) { // short inputs can occur by chance
 			t.Fatal("ciphertext contains plaintext")
 		}
 		got, err := s.Open(ctx, sealed, []byte("mfa_factors:1"))

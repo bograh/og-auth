@@ -104,8 +104,8 @@ log:
 }
 
 func TestUnknownYAMLKeyRejected(t *testing.T) {
-	path := writeFile(t, "server:\n  adress: ':1'\n")
-	if _, err := load(path, envMap(baseEnv())); err == nil || !strings.Contains(err.Error(), "adress") {
+	path := writeFile(t, "server:\n  bogus_key: ':1'\n")
+	if _, err := load(path, envMap(baseEnv())); err == nil || !strings.Contains(err.Error(), "bogus_key") {
 		t.Fatalf("want unknown-field error, got %v", err)
 	}
 }
@@ -181,7 +181,7 @@ func TestSecretsNeverLeak(t *testing.T) {
 		"%v":   fmt.Sprintf("%v", cfg),
 		"%+v":  fmt.Sprintf("%+v", *cfg),
 		"%#v":  fmt.Sprintf("%#v", *cfg),
-		"%s":   fmt.Sprintf("%s", cfg.Database.URL),
+		"%s":   cfg.Database.URL.String(),
 		"%q":   fmt.Sprintf("%q", cfg.MasterKey),
 		"err":  fmt.Sprint(fmt.Errorf("connect %v: failed", cfg.Database.URL)),
 	}

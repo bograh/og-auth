@@ -24,7 +24,7 @@ func Open(ctx context.Context, url string, maxConns int) (*pgxpool.Pool, error) 
 		return nil, errors.New("db: invalid database URL")
 	}
 	if maxConns > 0 {
-		cfg.MaxConns = int32(min(maxConns, 1<<20)) //nolint:gosec // bounded above
+		cfg.MaxConns = int32(min(maxConns, 1<<20))
 	}
 	cfg.MaxConnIdleTime = 5 * time.Minute
 

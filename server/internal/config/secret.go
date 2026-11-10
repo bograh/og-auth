@@ -17,7 +17,10 @@ func (s Secret) Reveal() string { return string(s) }
 // IsZero reports whether the secret is unset.
 func (s Secret) IsZero() bool { return s == "" }
 
-func (s Secret) String() string   { return s.mask() }
+// String implements fmt.Stringer.
+func (s Secret) String() string { return s.mask() }
+
+// GoString implements fmt.GoStringer, covering the %#v verb.
 func (s Secret) GoString() string { return s.mask() }
 
 // LogValue implements slog.LogValuer.

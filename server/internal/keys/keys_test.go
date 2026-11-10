@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -90,7 +91,7 @@ func TestManager(t *testing.T) {
 
 	t.Run("signer before bootstrap", func(t *testing.T) {
 		m := newManager(t, pool, sealer, AlgEdDSA, &clock{t: time.Now()})
-		if _, err := m.Signer(ctx); err != ErrNoActiveKey {
+		if _, err := m.Signer(ctx); !errors.Is(err, ErrNoActiveKey) {
 			t.Fatalf("want ErrNoActiveKey, got %v", err)
 		}
 	})
@@ -159,7 +160,7 @@ func TestManager(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			parsed, err := jose.ParseSigned(compact, []jose.SignatureAlgorithm{jose.SignatureAlgorithm(alg)})
+			parsed, err := jose.ParseSignedCompact(compact, []jose.SignatureAlgorithm{jose.SignatureAlgorithm(alg)})
 			if err != nil {
 				t.Fatal(err)
 			}

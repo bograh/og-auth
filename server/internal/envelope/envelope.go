@@ -80,7 +80,7 @@ func (s *Sealer) Seal(ctx context.Context, plaintext, aad []byte) ([]byte, error
 	}
 
 	out := make([]byte, 0, 2+len(keyID)+2+len(wrapped)+len(nonce)+len(plaintext)+gcm.Overhead())
-	out = append(out, formatV1, byte(len(keyID)))
+	out = append(out, formatV1, byte(len(keyID))) //nolint:gosec // length checked above
 	out = append(out, keyID...)
 	out = binary.BigEndian.AppendUint16(out, uint16(len(wrapped))) //nolint:gosec // length checked above
 	out = append(out, wrapped...)
