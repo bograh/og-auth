@@ -194,6 +194,7 @@ export class OgAuthClient {
     if (action === "reset_password" && token) return { type: "reset_password", token };
     if (action === "mfa" && token) return { type: "mfa", mfaToken: token };
     if (action === "accept_invitation" && token) return { type: "accept_invitation", token };
+    if (action === "authorize" && token) return { type: "authorize", requestId: token };
     if (action === "identity_linked") return { type: "identity_linked" };
     if (action === "magic_link" && token) {
       try {
@@ -549,6 +550,33 @@ export class OgAuthClient {
 
   acceptInvitation(token: string): Promise<Schemas["Organization"]> {
     return this.request("/v1/me/invitations/accept", { body: { token }, auth: true });
+  }
+
+  /** Describes a third-party app's pending sign-in request (portal apps). */
+  getAuthorizationRequest(requestId: string): Promise<Schemas["AuthorizationRequest"]> {
+    return this.request(`/v1/oauth2/requests/${encodeURIComponent(requestId)}`, { auth: true });
+  }
+
+  /**
+   * Approves or denies a third-party app's request and returns where to
+   * send the browser: back to the app, with a code or `access_denied`.
+   */
+  async decideAuthorization(requestId: string, approve: boolean): Promise<string> {
+    const res = await this.request<{ redirect_to: string }>(`/v1/oauth2/requests/${encodeURIComponent(requestId)}/decision`, {
+      body: { approve },
+      auth: true,
+    });
+    return res.redirect_to;
+  }
+
+  /** Third-party apps the user has signed in to. */
+  async listConnectedApps(): Promise<Schemas["ConnectedApp"][]> {
+    return (await this.request<Schemas["ConnectedAppList"]>("/v1/me/connected-apps", { auth: true })).data;
+  }
+
+  /** Withdraws a third-party app's access and signs it out. */
+  disconnectApp(appId: string): Promise<void> {
+    return this.request(`/v1/me/connected-apps/${encodeURIComponent(appId)}`, { method: "DELETE", auth: true });
   }
 
   /** Everything Og-Auth holds about the user (GDPR). */

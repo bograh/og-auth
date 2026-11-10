@@ -98,6 +98,7 @@ export function UserProfile({ onAccountDeleted, appearance }: UserProfileProps) 
   const [nextPassword, setNextPassword] = useState("");
   const [factors, setFactors] = useState<MfaFactor[]>([]);
   const [identities, setIdentities] = useState<Schemas["Identity"][]>([]);
+  const [connected, setConnected] = useState<Schemas["ConnectedApp"][]>([]);
   const [providers, setProviders] = useState<string[]>([]);
   const [settingUp, setSettingUp] = useState(false);
   const [recovery, setRecovery] = useState<string[] | null>(null);
@@ -105,9 +106,10 @@ export function UserProfile({ onAccountDeleted, appearance }: UserProfileProps) 
   const [deleteText, setDeleteText] = useState("");
 
   const load = useCallback(async () => {
-    const [f, i] = await Promise.all([client.listMfaFactors(), client.listIdentities()]);
+    const [f, i, c] = await Promise.all([client.listMfaFactors(), client.listIdentities(), client.listConnectedApps().catch(() => [])]);
     setFactors(f);
     setIdentities(i);
+    setConnected(c);
   }, [client]);
   useEffect(() => {
     // Fetch on mount; the state updates happen when the requests settle.
@@ -341,6 +343,27 @@ export function UserProfile({ onAccountDeleted, appearance }: UserProfileProps) 
         {tab === "devices" && (
           <div role="tabpanel" id="ogauth-panel-devices" aria-labelledby="ogauth-tab-devices">
             <SessionList />
+            {connected.length > 0 && (
+              <Section title={t.connectedApps}>
+                <ul className="ogauth-stack" style={{ listStyle: "none", margin: 0, padding: 0 }}>
+                  {connected.map((a) => (
+                    <li key={a.app_id} className="ogauth-row">
+                      <span>
+                        <strong>{a.name}</strong>
+                        <br />
+                        <span className="ogauth-hint">{t.connectedAppScopes(a.scopes)}</span>
+                      </span>
+                      <button type="button" className="ogauth-link" onClick={() => void security.run(async () => {
+                        await client.disconnectApp(a.app_id);
+                        await load();
+                      })}>
+                        {t.removeAccess}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </Section>
+            )}
           </div>
         )}
       </div>

@@ -1,12 +1,12 @@
 import { createOgAuth, type OgAuthClient } from "@og-auth/js";
 import { FakeOgAuth } from "@og-auth/js/testing";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import type { ReactNode } from "react";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 
-import { OgAuthProvider, OrganizationSwitcher, SessionList, SignIn, SignUp, UserProfile, type Localization } from "./index";
+import { OAuthConsent, OgAuthProvider, OrganizationSwitcher, SessionList, SignIn, SignUp, UserProfile, type Localization } from "./index";
 
 let server: FakeOgAuth;
 let client: OgAuthClient;
@@ -110,4 +110,49 @@ test("every component can be translated, and stays accessible", async () => {
   // Untranslated keys fall back to English.
   expect(screen.getByRole("button", { name: "Forgot password?" })).toBeInTheDocument();
   await expectAccessible(container);
+});
+
+test("OAuthConsent asks once, then sends the browser back to the app", async () => {
+  window.history.replaceState(null, "", "/?og_action=authorize&og_token=req-1");
+  const navigate = vi.fn<(url: string) => void>();
+  const { container } = render(app(<OAuthConsent navigate={navigate}><p>Portal home</p></OAuthConsent>));
+  const user = userEvent.setup();
+
+  expect(await screen.findByRole("heading", { name: "Acme Forum wants to sign you in" })).toBeInTheDocument();
+  const list = screen.getByRole("list", { name: "What this allows" });
+  expect(list).toHaveTextContent("Confirm who you are");
+  expect(list).toHaveTextContent("See your email address");
+  await expectAccessible(container);
+  await user.click(screen.getByRole("button", { name: "Allow" }));
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith("https://rp.example.com/cb?code=c-1&state=s"));
+  expect(server.decisions).toEqual([true]);
+});
+
+test("OAuthConsent skips the question when consent was already given", async () => {
+  server.authorization = { ...server.authorization, consent_required: false, new_scopes: [] };
+  window.history.replaceState(null, "", "/?og_action=authorize&og_token=req-1");
+  const navigate = vi.fn<(url: string) => void>();
+  render(app(<OAuthConsent navigate={navigate}><p>Portal home</p></OAuthConsent>));
+  await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1));
+  expect(server.decisions).toEqual([true]);
+  expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
+});
+
+test("OAuthConsent signs the user in first, and renders its children when idle", async () => {
+  server.cookie = false;
+  window.history.replaceState(null, "", "/?og_action=authorize&og_token=req-1");
+  const navigate = vi.fn<(url: string) => void>();
+  render(app(<OAuthConsent navigate={navigate}><p>Portal home</p></OAuthConsent>));
+  const user = userEvent.setup();
+  expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
+  await user.type(screen.getByLabelText("Email"), server.user.email);
+  await user.type(screen.getByLabelText("Password"), server.password);
+  await user.click(screen.getByRole("button", { name: "Sign in" }));
+  await user.click(await screen.findByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith("https://rp.example.com/cb?error=access_denied"));
+
+  cleanup();
+  window.history.replaceState(null, "", "/");
+  render(app(<OAuthConsent navigate={navigate}><p>Portal home</p></OAuthConsent>));
+  expect(await screen.findByText("Portal home")).toBeInTheDocument();
 });

@@ -43,6 +43,9 @@ test("invitation and linking links become pending actions", async () => {
   expect(await make().start()).toEqual({ type: "accept_invitation", token: "inv-1" });
   window.history.replaceState(null, "", "/?og_action=identity_linked");
   expect(await make().start()).toEqual({ type: "identity_linked" });
+  window.history.replaceState(null, "", "/?og_action=authorize&og_token=req-1");
+  expect(await make().start()).toEqual({ type: "authorize", requestId: "req-1" });
+  expect(window.location.search).toBe(""); // the request ID does not linger in the address bar
 });
 
 test("sessionCookie mirrors only the access token, and clears on sign-out", async () => {

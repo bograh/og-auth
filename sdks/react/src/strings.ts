@@ -100,6 +100,23 @@ export const en = {
   signOutDevice: "Sign out",
   signOutOthers: "Sign out all other devices",
   noOtherDevices: "You’re not signed in anywhere else.",
+  // Third-party apps (OIDC provider)
+  connectedApps: "Connected apps",
+  connectedAppScopes: (scopes: string[]) =>
+    scopes.includes("email") ? "Can see your email address" : scopes.includes("profile") ? "Can see your name" : "Can confirm who you are",
+  removeAccess: "Remove access",
+  consentTitle: (app: string) => `${app} wants to sign you in`,
+  consentIntro: (app: string) => `Allowing this lets ${app}:`,
+  consentPermissions: "What this allows",
+  consentLoading: "Loading…",
+  consentReauth: (app: string) => `${app} asks you to sign in again before continuing.`,
+  signInAgain: "Sign in again",
+  scopeOpenid: "Confirm who you are",
+  scopeEmail: "See your email address",
+  scopeProfile: "See your name and profile picture",
+  scopeOffline: "Stay signed in while you’re away",
+  allow: "Allow",
+  deny: "Cancel",
   // Organizations
   personalAccount: "Personal account",
   switchOrganization: "Switch organization",

@@ -38,6 +38,14 @@ export class FakeOgAuth {
   factors: Record<string, unknown>[] = [];
   orgs: { organization: { id: string; name: string; slug: string }; role: string }[] = [];
   requireReauth = false;
+  /** The pending third-party sign-in request "req-1" (OIDC portal). */
+  authorization = {
+    client_id: "rp-1", client_name: "Acme Forum", scopes: ["openid", "email"], new_scopes: ["openid", "email"],
+    consent_required: true, reauthentication_required: false,
+  };
+  /** Decisions made on req-1, in order. */
+  decisions: boolean[] = [];
+  connectedApps: { app_id: string; name: string; scopes: string[]; granted_at: string }[] = [];
   otherSessions: Record<string, unknown>[] = [
     { id: "sess-2", current: false, device_label: "Safari on iOS", ip: "203.0.113.9", last_active_at: new Date(Date.now() - 3 * 3600_000).toISOString() },
   ];
@@ -185,6 +193,19 @@ export class FakeOgAuth {
         return this.tokens();
       case "DELETE /v1/me/sessions/sess-2":
         this.otherSessions = [];
+        return new Response(null, { status: 204 });
+      case "GET /v1/oauth2/requests/req-1":
+        return authed ? json(200, this.authorization) : problem(401, "unauthenticated", "");
+      case "POST /v1/oauth2/requests/req-1/decision": {
+        if (!authed) return problem(401, "unauthenticated", "");
+        const approve = body?.["approve"] === true;
+        this.decisions.push(approve);
+        return json(200, { redirect_to: approve ? "https://rp.example.com/cb?code=c-1&state=s" : "https://rp.example.com/cb?error=access_denied" });
+      }
+      case "GET /v1/me/connected-apps":
+        return authed ? json(200, { data: this.connectedApps }) : problem(401, "unauthenticated", "");
+      case "DELETE /v1/me/connected-apps/rp-1":
+        this.connectedApps = [];
         return new Response(null, { status: 204 });
       case "GET /api/orders": // the app's own API
         return authed ? json(200, { orders: [] }) : new Response(null, { status: 401 });

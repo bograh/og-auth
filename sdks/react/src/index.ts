@@ -25,6 +25,8 @@ export type { UserProfileProps } from "./components/UserProfile";
 export { SessionList } from "./components/SessionList";
 export { MfaSetup } from "./components/MfaSetup";
 export { OrganizationSwitcher } from "./components/OrganizationSwitcher";
+export { OAuthConsent } from "./components/OAuthConsent";
+export type { OAuthConsentProps } from "./components/OAuthConsent";
 export type { Appearance } from "./styles";
 export { en } from "./strings";
 export type { Localization, Strings } from "./strings";
