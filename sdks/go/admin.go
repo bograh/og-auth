@@ -31,6 +31,7 @@ type AdminClient struct {
 	Users    *UsersService
 	Sessions *SessionsService
 	APIKeys  *APIKeysService
+	Orgs     *OrgsService
 }
 
 // AdminOption customises an AdminClient.
@@ -58,7 +59,7 @@ func NewAdminClient(issuer, apiKey string, opts ...AdminOption) (*AdminClient, e
 	for _, o := range opts {
 		o(a)
 	}
-	a.Users, a.Sessions, a.APIKeys = &UsersService{a}, &SessionsService{a}, &APIKeysService{a}
+	a.Users, a.Sessions, a.APIKeys, a.Orgs = &UsersService{a}, &SessionsService{a}, &APIKeysService{a}, &OrgsService{a}
 	return a, nil
 }
 
@@ -403,4 +404,108 @@ func (s *APIKeysService) List(ctx context.Context) ([]APIKey, error) {
 // Revoke revokes an API key.
 func (s *APIKeysService) Revoke(ctx context.Context, id string) error {
 	return s.c.do(ctx, http.MethodDelete, "/v1/admin/api-keys/"+url.PathEscape(id), nil, nil, nil)
+}
+
+// ResetMFA removes a user's authenticator apps, passkeys and recovery codes.
+func (s *UsersService) ResetMFA(ctx context.Context, id string) error {
+	return s.c.do(ctx, http.MethodPost, "/v1/admin/users/"+url.PathEscape(id)+"/reset-mfa", nil, nil, nil)
+}
+
+// ForcePasswordReset removes the password and emails a reset link that
+// opens appID's App URL.
+func (s *UsersService) ForcePasswordReset(ctx context.Context, id, appID string) error {
+	return s.c.do(ctx, http.MethodPost, "/v1/admin/users/"+url.PathEscape(id)+"/force-reset", nil, map[string]string{"app_id": appID}, nil)
+}
+
+// Introspection is the RFC 7662 answer for a token.
+type Introspection struct {
+	Active    bool     `json:"active"`
+	TokenType string   `json:"token_type"`
+	Subject   string   `json:"sub"`
+	ClientID  string   `json:"client_id"`
+	SessionID string   `json:"sid"`
+	ExpiresAt int64    `json:"exp"`
+	OrgID     string   `json:"org_id"`
+	Roles     []string `json:"roles"`
+	Perms     []string `json:"perms"`
+}
+
+// Introspect asks Og-Auth whether a token is valid right now (REV-7). It
+// reflects revocation exactly but costs a network call; prefer a Verifier.
+func (a *AdminClient) Introspect(ctx context.Context, token string) (*Introspection, error) {
+	var out Introspection
+	return &out, a.do(ctx, http.MethodPost, "/v1/admin/introspect", nil, map[string]string{"token": token}, &out)
+}
+
+// Organization is a tenant (USR-10).
+type Organization struct {
+	ID        string         `json:"id"`
+	Name      string         `json:"name"`
+	Slug      string         `json:"slug"`
+	Metadata  map[string]any `json:"metadata"`
+	CreatedAt time.Time      `json:"created_at"`
+}
+
+// Member is a user's membership of an organization.
+type Member struct {
+	UserID      string    `json:"user_id"`
+	Email       string    `json:"email"`
+	DisplayName *string   `json:"display_name,omitempty"`
+	Role        string    `json:"role"`
+	Status      string    `json:"status"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+// OrgsService manages organizations and their members.
+type OrgsService struct{ c *AdminClient }
+
+// Create creates an organization.
+func (s *OrgsService) Create(ctx context.Context, name, slug string, metadata map[string]any) (*Organization, error) {
+	body := map[string]any{"name": name, "slug": slug}
+	if metadata != nil {
+		body["metadata"] = metadata
+	}
+	var out Organization
+	return &out, s.c.do(ctx, http.MethodPost, "/v1/admin/orgs", nil, body, &out)
+}
+
+// Get returns an organization.
+func (s *OrgsService) Get(ctx context.Context, id string) (*Organization, error) {
+	var out Organization
+	return &out, s.c.do(ctx, http.MethodGet, "/v1/admin/orgs/"+url.PathEscape(id), nil, nil, &out)
+}
+
+// List returns organizations, optionally filtered by slug prefix or name.
+func (s *OrgsService) List(ctx context.Context, query string) ([]Organization, error) {
+	q := url.Values{}
+	if query != "" {
+		q.Set("q", query)
+	}
+	var out struct {
+		Data []Organization `json:"data"`
+	}
+	return out.Data, s.c.do(ctx, http.MethodGet, "/v1/admin/orgs", q, nil, &out)
+}
+
+// Delete deletes an organization and revokes the sessions acting for it.
+func (s *OrgsService) Delete(ctx context.Context, id string) error {
+	return s.c.do(ctx, http.MethodDelete, "/v1/admin/orgs/"+url.PathEscape(id), nil, nil, nil)
+}
+
+// SetMember adds a user to the organization with role, or changes their role.
+func (s *OrgsService) SetMember(ctx context.Context, orgID, userID, role string) error {
+	return s.c.do(ctx, http.MethodPut, "/v1/admin/orgs/"+url.PathEscape(orgID)+"/members/"+url.PathEscape(userID), nil, map[string]string{"role": role}, nil)
+}
+
+// RemoveMember removes a user and ends their sessions acting for the organization.
+func (s *OrgsService) RemoveMember(ctx context.Context, orgID, userID string) error {
+	return s.c.do(ctx, http.MethodDelete, "/v1/admin/orgs/"+url.PathEscape(orgID)+"/members/"+url.PathEscape(userID), nil, nil, nil)
+}
+
+// Members lists an organization's members.
+func (s *OrgsService) Members(ctx context.Context, orgID string) ([]Member, error) {
+	var out struct {
+		Data []Member `json:"data"`
+	}
+	return out.Data, s.c.do(ctx, http.MethodGet, "/v1/admin/orgs/"+url.PathEscape(orgID)+"/members", nil, nil, &out)
 }

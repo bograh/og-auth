@@ -4,5 +4,8 @@ use (
 	./e2e
 	./examples/go-react/api
 	./sdks/go
+	./sdks/go/echo
+	./sdks/go/fiber
+	./sdks/go/gin
 	./server
 )

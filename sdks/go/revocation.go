@@ -37,11 +37,14 @@ type revocations struct {
 	// sessions maps a revoked session ID to when the entry can be dropped.
 	sessions map[string]time.Time
 	// users maps a user ID to the instant before which their tokens are invalid.
-	users     map[string]time.Time
-	lastSync  time.Time
-	lastEvent string
-	retention time.Duration
-	asOf      time.Time
+	users map[string]time.Time
+	// globalValidAfter is the kill switch: no token issued before it is valid.
+	globalValidAfter time.Time
+	keys             *keySet
+	lastSync         time.Time
+	lastEvent        string
+	retention        time.Duration
+	asOf             time.Time
 }
 
 func newRevocations(cfg Config, log *slog.Logger) *revocations {
@@ -59,6 +62,9 @@ func (r *revocations) check(c *Claims, now time.Time) error {
 		return ErrRevoked
 	}
 	if validAfter, ok := r.users[c.Subject]; ok && c.IssuedAt.Before(validAfter) {
+		return ErrRevoked
+	}
+	if c.IssuedAt.Before(r.globalValidAfter) {
 		return ErrRevoked
 	}
 	// Not listed. That only means "not revoked" if the list is current.
@@ -152,6 +158,8 @@ func (r *revocations) sync(ctx context.Context) error {
 		AccessTokenTTL int                 `json:"access_token_ttl"`
 		Sessions       []sessionRevocation `json:"sessions"`
 		Users          []userRevocation    `json:"users"`
+		Global         *time.Time          `json:"global_valid_after"`
+		RevokedKeys    []string            `json:"revoked_keys"`
 	}
 	if err := json.NewDecoder(io.LimitReader(res.Body, 64<<20)).Decode(&snap); err != nil {
 		return fmt.Errorf("decode revocation snapshot: %w", err)
@@ -167,6 +175,12 @@ func (r *revocations) sync(ctx context.Context) error {
 	}
 	for _, u := range snap.Users {
 		r.addUser(u.UserID, u.TokensValidAfter)
+	}
+	if snap.Global != nil {
+		r.setGlobal(*snap.Global)
+	}
+	for _, kid := range snap.RevokedKeys {
+		r.revokeKey(kid)
 	}
 	r.touch()
 	return nil
@@ -297,5 +311,33 @@ func (r *revocations) apply(event, data string) {
 		if json.Unmarshal([]byte(data), &u) == nil && u.UserID != "" {
 			r.addUser(u.UserID, u.TokensValidAfter)
 		}
+	case "global_revoked":
+		var g struct {
+			ValidAfter time.Time `json:"valid_after"`
+		}
+		if json.Unmarshal([]byte(data), &g) == nil {
+			r.setGlobal(g.ValidAfter)
+		}
+	case "key_revoked":
+		var k struct {
+			Kid string `json:"kid"`
+		}
+		if json.Unmarshal([]byte(data), &k) == nil && k.Kid != "" {
+			r.revokeKey(k.Kid)
+		}
+	}
+}
+
+func (r *revocations) setGlobal(t time.Time) {
+	r.mu.Lock()
+	if t.After(r.globalValidAfter) {
+		r.globalValidAfter = t
+	}
+	r.mu.Unlock()
+}
+
+func (r *revocations) revokeKey(kid string) {
+	if r.keys != nil {
+		r.keys.revoke(kid)
 	}
 }

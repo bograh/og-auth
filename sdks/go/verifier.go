@@ -86,11 +86,22 @@ type Claims struct {
 	// AuthTime is when the user last actively authenticated.
 	AuthTime time.Time
 	// AMR lists the authentication methods used, e.g. "pwd", "otp", "mfa".
-	AMR         []string
+	AMR []string
+	// ACR is the assurance level: "aal2" after a second factor, else "aal1".
+	ACR         string
 	Roles       []string
 	Permissions []string
-	OrgID       string
+	// OrgID is the session's active organization, or "".
+	OrgID string
+	// ActorID is set when an operator is impersonating the user (support):
+	// the operator's user ID. Consider refusing sensitive actions.
+	ActorID string
+
+	kid string
 }
+
+// Impersonated reports whether an operator is acting as the user.
+func (c *Claims) Impersonated() bool { return c.ActorID != "" }
 
 // HasMFA reports whether the session was authenticated with a second factor.
 func (c *Claims) HasMFA() bool { return slices.Contains(c.AMR, "mfa") }
@@ -162,6 +173,7 @@ func NewVerifier(ctx context.Context, cfg Config) (*Verifier, error) {
 	v.cancel = cancel
 	if cfg.Strict {
 		v.rev = newRevocations(cfg, v.log)
+		v.rev.keys = v.keys
 		if err := v.rev.sync(ctx); err != nil && !cfg.FailOpen {
 			cancel()
 			return nil, fmt.Errorf("ogauth: initial revocation sync: %w", err)
@@ -201,6 +213,10 @@ type tokenClaims struct {
 	Roles    []string        `json:"roles"`
 	Perms    []string        `json:"perms"`
 	OrgID    string          `json:"org_id"`
+	ACR      string          `json:"acr"`
+	Act      *struct {
+		Sub string `json:"sub"`
+	} `json:"act"`
 }
 
 func unix(f float64) time.Time { return time.Unix(int64(f), 0) }
@@ -237,6 +253,9 @@ func (v *Verifier) Verify(ctx context.Context, token string) (*Claims, error) {
 		if err := v.rev.check(claims, now); err != nil {
 			return nil, err
 		}
+	}
+	if v.keys.isRevoked(claims.kid) {
+		return nil, ErrRevoked
 	}
 	// Callers get their own copy; the cached value is never handed out.
 	out := *claims
@@ -318,11 +337,18 @@ func (v *Verifier) verifySignature(ctx context.Context, token string) (*Claims, 
 	if unix(c.Iat).After(v.now().Add(v.cfg.Leeway + 2*time.Second)) {
 		return nil, ErrInvalidToken
 	}
-	return &Claims{
+	out := &Claims{
 		Subject: c.Sub, Audience: aud, SessionID: c.Sid, ID: c.Jti,
 		IssuedAt: unix(c.Iat), ExpiresAt: unix(c.Exp), AuthTime: unix(c.AuthTime),
-		AMR: c.AMR, Roles: c.Roles, Permissions: c.Perms, OrgID: c.OrgID,
-	}, nil
+		AMR: c.AMR, ACR: c.ACR, Roles: c.Roles, Permissions: c.Perms, OrgID: c.OrgID,
+	}
+	if c.Act != nil {
+		out.ActorID = c.Act.Sub
+	}
+	// Remember which key signed it, so a revoked key can be honoured even
+	// for tokens whose signature check is cached.
+	out.kid = h.Kid
+	return out, nil
 }
 
 // singleAudience accepts "aud" as a string or a one-element array.

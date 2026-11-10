@@ -39,6 +39,7 @@ type keySet struct {
 
 	mu        sync.RWMutex
 	keys      map[string]publicKey
+	revoked   map[string]bool
 	fetchedAt time.Time
 	lastTry   time.Time
 	fetching  sync.Mutex
@@ -108,11 +109,13 @@ func (ks *keySet) fetch(ctx context.Context) error {
 		return fmt.Errorf("ogauth: decode JWKS: %w", err)
 	}
 	keys := make(map[string]publicKey, len(doc.Keys))
+	ks.mu.RLock()
 	for _, k := range doc.Keys {
-		if pk, err := parseJWK(k); err == nil {
+		if pk, err := parseJWK(k); err == nil && !ks.revoked[k.Kid] {
 			keys[k.Kid] = pk
 		}
 	}
+	ks.mu.RUnlock()
 	if len(keys) == 0 {
 		return errors.New("ogauth: JWKS contains no usable keys")
 	}
@@ -152,4 +155,22 @@ func (ks *keySet) get(ctx context.Context, kid string) (publicKey, bool) {
 	defer ks.mu.RUnlock()
 	key, ok = ks.keys[kid]
 	return key, ok
+}
+
+// revoke drops a key withdrawn by Og-Auth (REV-8). It stays refused even if
+// a stale JWKS response still lists it.
+func (ks *keySet) revoke(kid string) {
+	ks.mu.Lock()
+	defer ks.mu.Unlock()
+	if ks.revoked == nil {
+		ks.revoked = map[string]bool{}
+	}
+	ks.revoked[kid] = true
+	delete(ks.keys, kid)
+}
+
+func (ks *keySet) isRevoked(kid string) bool {
+	ks.mu.RLock()
+	defer ks.mu.RUnlock()
+	return ks.revoked[kid]
 }

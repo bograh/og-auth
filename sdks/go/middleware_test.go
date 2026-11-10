@@ -100,6 +100,12 @@ func TestRequireHelpers(t *testing.T) {
 		{"permission missing", RequirePermission("billing:write"), admin, 403},
 		{"mfa session", RequireMFA(), admin, 204},
 		{"password-only session", RequireMFA(), plain, 403},
+		{"recent auth", RequireRecentAuth(5 * time.Minute), &Claims{AuthTime: time.Now().Add(-time.Minute)}, 204},
+		{"stale auth", RequireRecentAuth(5 * time.Minute), &Claims{AuthTime: time.Now().Add(-time.Hour)}, 403},
+		{"org required", RequireOrg(), &Claims{OrgID: "o1"}, 204},
+		{"no org", RequireOrg(), plain, 403},
+		{"impersonated", RejectImpersonation(), &Claims{ActorID: "op"}, 403},
+		{"not impersonated", RejectImpersonation(), plain, 204},
 		// Wired up without Middleware in front: must not let the request through.
 		{"no claims in context", RequireRole("admin"), nil, 401},
 		{"no claims, mfa", RequireMFA(), nil, 401},

@@ -60,9 +60,13 @@ jobs:
         with:
           go-version: ${{ env.GO_VERSION }}
           cache: false
-      - run: go vet ./...
-      - run: go test -race -count=1 ./...
-      - run: go run "$GOVULNCHECK" ./...
+      - name: Vet, test and scan the SDK and its framework adapters
+        run: |
+          for m in . gin echo fiber; do
+            echo "::group::$m"
+            (cd "$m" && go vet ./... && go test -race -count=1 ./... && go run "$GOVULNCHECK" ./...)
+            echo "::endgroup::"
+          done
       - name: Example API builds against the SDK
         working-directory: examples/go-react/api
         run: go vet ./... && go build ./...

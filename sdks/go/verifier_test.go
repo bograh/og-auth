@@ -151,6 +151,16 @@ func (f *fakeAuth) revokeUser(userID string, validAfter time.Time) {
 	}
 }
 
+// push sends a raw SSE message to every connected stream.
+func (f *fakeAuth) push(msg string) {
+	f.mu.Lock()
+	streams := append([]chan string{}, f.streams...)
+	f.mu.Unlock()
+	for _, ch := range streams {
+		ch <- msg
+	}
+}
+
 // dropStreams ends every open stream, as a deploy or network blip would.
 func (f *fakeAuth) dropStreams() {
 	f.mu.Lock()
@@ -616,4 +626,52 @@ func flipByte(segment string) string {
 	}
 	raw[len(raw)/2] ^= 0x01
 	return b64.EncodeToString(raw)
+}
+
+func TestStrictModeKillSwitchAndKeyRevocation(t *testing.T) {
+	f := newFakeAuth(t)
+	v := f.verifier(t, strict)
+	ctx := context.Background()
+	waitFor(t, 2*time.Second, "stream connection", func() bool { f.mu.Lock(); defer f.mu.Unlock(); return len(f.streams) == 1 })
+
+	before := f.spec()
+	before.iat = time.Now().Add(-time.Minute)
+	oldToken := f.sign(before)
+	if _, err := v.Verify(ctx, oldToken); err != nil {
+		t.Fatal(err)
+	}
+	// Kill switch: everything issued before the cut-off dies, later tokens live.
+	cutoff := time.Now().Truncate(time.Second)
+	f.push(fmt.Sprintf("event: global_revoked\ndata: {\"valid_after\":%q}\n\n", cutoff.Format(time.RFC3339Nano)))
+	waitFor(t, 5*time.Second, "kill switch", func() bool { _, err := v.Verify(ctx, oldToken); return errors.Is(err, ErrRevoked) })
+	after := f.spec()
+	after.iat, after.sid = cutoff.Add(time.Second), "sess-after"
+	if _, err := v.Verify(ctx, f.sign(after)); err != nil {
+		t.Fatalf("token issued after the kill switch: %v", err)
+	}
+
+	// Key revocation: tokens from that key die at once, even with a cached signature check.
+	es := f.spec()
+	es.alg, es.kid, es.sid = "ES256", "ec-1", "sess-ec"
+	ecToken := f.sign(es)
+	if _, err := v.Verify(ctx, ecToken); err != nil {
+		t.Fatal(err)
+	}
+	f.push("event: key_revoked\ndata: {\"kid\":\"ec-1\"}\n\n")
+	waitFor(t, 5*time.Second, "key revocation", func() bool { _, err := v.Verify(ctx, ecToken); return err != nil })
+	es.sid = "sess-ec-2"
+	if _, err := v.Verify(ctx, f.sign(es)); err == nil {
+		t.Fatal("new token from a revoked key accepted")
+	}
+}
+
+func TestClaimsCarryAssuranceAndImpersonation(t *testing.T) {
+	f := newFakeAuth(t)
+	v := f.verifier(t)
+	s := f.spec()
+	s.extra = map[string]any{"acr": "aal2", "act": map[string]any{"sub": "operator-1"}, "org_id": "org-1"}
+	c, err := v.Verify(context.Background(), f.sign(s))
+	if err != nil || c.ACR != "aal2" || c.ActorID != "operator-1" || !c.Impersonated() || c.OrgID != "org-1" {
+		t.Fatalf("claims: %+v %v", c, err)
+	}
 }
