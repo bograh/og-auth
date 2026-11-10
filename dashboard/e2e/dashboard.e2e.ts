@@ -132,6 +132,9 @@ test("an operator signs in, sets up two-step verification and manages users", as
   await expect(page.getByRole("img", { name: /^Sign-ins, \d+ over 30 days$/ })).toBeVisible();
   await expect(page.getByText("Two-step verification")).toBeVisible();
   if (process.env["OGAUTH_SCREENSHOTS"]) await page.screenshot({ path: `${process.env["OGAUTH_SCREENSHOTS"]}/analytics.png`, fullPage: true });
+  await page.getByRole("link", { name: "Integrations" }).click();
+  await expect(page.getByRole("heading", { name: "Before each token" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Audit log streaming" })).toBeVisible();
   await page.getByRole("link", { name: "Single sign-on" }).click();
   await expect(page.getByRole("heading", { name: "Single sign-on" })).toBeVisible();
 
