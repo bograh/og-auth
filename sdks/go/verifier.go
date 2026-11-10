@@ -96,6 +96,10 @@ type Claims struct {
 	// ActorID is set when an operator is impersonating the user (support):
 	// the operator's user ID. Consider refusing sensitive actions.
 	ActorID string
+	// ProjectID is the project the user belongs to (multi-project
+	// tenancy). The audience already ties a token to one app, and so to one
+	// project; this is for code serving several projects.
+	ProjectID string
 
 	kid string
 }
@@ -214,6 +218,7 @@ type tokenClaims struct {
 	Perms    []string        `json:"perms"`
 	OrgID    string          `json:"org_id"`
 	ACR      string          `json:"acr"`
+	Pid      string          `json:"pid"`
 	Act      *struct {
 		Sub string `json:"sub"`
 	} `json:"act"`
@@ -340,7 +345,7 @@ func (v *Verifier) verifySignature(ctx context.Context, token string) (*Claims, 
 	out := &Claims{
 		Subject: c.Sub, Audience: aud, SessionID: c.Sid, ID: c.Jti,
 		IssuedAt: unix(c.Iat), ExpiresAt: unix(c.Exp), AuthTime: unix(c.AuthTime),
-		AMR: c.AMR, ACR: c.ACR, Roles: c.Roles, Permissions: c.Perms, OrgID: c.OrgID,
+		AMR: c.AMR, ACR: c.ACR, Roles: c.Roles, Permissions: c.Perms, OrgID: c.OrgID, ProjectID: c.Pid,
 	}
 	if c.Act != nil {
 		out.ActorID = c.Act.Sub

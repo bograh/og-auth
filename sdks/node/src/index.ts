@@ -19,6 +19,6 @@ export {
 } from "./middleware";
 export type { AuthFailure, Check } from "./middleware";
 export { AdminClient, OgAuthAdminError } from "./admin";
-export type { AdminClientOptions, Session, User } from "./admin";
+export type { AdminClientOptions, Project, Session, User } from "./admin";
 export { OgAuthWebhookError, verifyWebhook } from "./webhook";
 export type { WebhookEvent } from "./webhook";

@@ -27,6 +27,8 @@ export interface Claims {
   orgId?: string;
   /** Set when an operator is impersonating the user. */
   actorId?: string;
+  /** The project the user belongs to (multi-project tenancy). */
+  projectId?: string;
 }
 
 export interface VerifierOptions {
@@ -248,6 +250,7 @@ export class Verifier {
     if (typeof payload["org_id"] === "string") claims.orgId = payload["org_id"];
     const act = payload["act"] as { sub?: unknown } | undefined;
     if (act && typeof act.sub === "string") claims.actorId = act.sub;
+    if (typeof payload["pid"] === "string") claims.projectId = payload["pid"];
     if (this.opts.strict) this.checkRevocation(claims);
     return claims;
   }

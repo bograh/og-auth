@@ -93,8 +93,8 @@ afterEach(async () => {
 describe("verify", () => {
   test("accepts a valid token and maps the claims", async () => {
     const v = await verifier();
-    const c = await v.verify(auth.token({ roles: ["admin"], perms: ["billing:read"], org_id: "org-1", acr: "aal2", act: { sub: "op-1" }, amr: ["pwd", "mfa"] }));
-    expect(c).toMatchObject({ sub: "user-1", aud: APP, sid: "sess-1", roles: ["admin"], permissions: ["billing:read"], orgId: "org-1", acr: "aal2", actorId: "op-1" });
+    const c = await v.verify(auth.token({ roles: ["admin"], perms: ["billing:read"], org_id: "org-1", pid: "proj-1", acr: "aal2", act: { sub: "op-1" }, amr: ["pwd", "mfa"] }));
+    expect(c).toMatchObject({ sub: "user-1", aud: APP, sid: "sess-1", roles: ["admin"], permissions: ["billing:read"], orgId: "org-1", acr: "aal2", actorId: "op-1", projectId: "proj-1" });
   });
 
   test("rejects every kind of bad token", async () => {
@@ -276,4 +276,22 @@ test("AdminClient retries with one idempotency key and reports problems", async 
   expect(err).toBeInstanceOf(OgAuthAdminError);
   expect(err).toMatchObject({ status: 422, code: "validation_failed", fields: { email: "Enter a valid email address." } });
   expect(seen.filter((s) => s.method === "PATCH")).toHaveLength(1); // 4xx is not retried
+});
+
+test("AdminClient acts in a project when asked, and only then", async () => {
+  const projects: (string | null)[] = [];
+  const fetchImpl: typeof fetch = async (input, init) => {
+    projects.push(new Headers(init?.headers).get("Og-Auth-Project"));
+    if (String(input).endsWith("/v1/admin/projects") && init?.method === "POST") {
+      return new Response(JSON.stringify({ id: "p-1", slug: "acme", name: "Acme" }), { status: 201 });
+    }
+    if (String(input).endsWith("/v1/admin/projects")) return new Response(JSON.stringify({ data: [{ id: "p-1", slug: "acme" }] }));
+    return new Response(JSON.stringify({ id: "u-1" }));
+  };
+  const admin = new AdminClient({ issuer: "https://auth.example.com", apiKey: API_KEY, fetch: fetchImpl });
+  await expect(admin.projects.create("acme", "Acme")).resolves.toMatchObject({ id: "p-1" });
+  await expect(admin.projects.list()).resolves.toHaveLength(1);
+  await admin.forProject("acme").users.get("u-1");
+  await admin.users.get("u-1");
+  expect(projects).toEqual([null, null, "acme", null]);
 });

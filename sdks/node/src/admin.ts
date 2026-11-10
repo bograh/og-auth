@@ -20,6 +20,20 @@ export interface AdminClientOptions {
   /** Retries on network errors, 429 and 5xx. Default 3. */
   retries?: number;
   fetch?: typeof fetch;
+  /**
+   * Act in this project, by ID or slug (the Og-Auth-Project header). An API
+   * key already acts in its own project; this is for default-project keys
+   * holding `projects:manage`.
+   */
+  project?: string;
+}
+
+export interface Project {
+  id: string;
+  slug: string;
+  name: string;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface User {
@@ -56,6 +70,8 @@ export class AdminClient {
   private readonly key: string;
   private readonly retries: number;
   private readonly fetchImpl: typeof fetch;
+  private readonly project: string | undefined;
+  private readonly opts: AdminClientOptions;
   /** Base delay between retries, in ms. */
   backoffMs = 200;
 
@@ -66,6 +82,15 @@ export class AdminClient {
     this.key = opts.apiKey;
     this.retries = opts.retries ?? 3;
     this.fetchImpl = opts.fetch ?? ((i, init) => globalThis.fetch(i, init));
+    this.project = opts.project;
+    this.opts = opts;
+  }
+
+  /** A client like this one that acts in another project. */
+  forProject(project: string): AdminClient {
+    const c = new AdminClient({ ...this.opts, project });
+    c.backoffMs = this.backoffMs;
+    return c;
   }
 
   async request<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -75,6 +100,7 @@ export class AdminClient {
       const headers: Record<string, string> = { Authorization: `Bearer ${this.key}`, Accept: "application/json" };
       if (body !== undefined) headers["Content-Type"] = "application/json";
       if (idem) headers["Idempotency-Key"] = idem;
+      if (this.project) headers["Og-Auth-Project"] = this.project;
       let wait = this.backoffMs * 2 ** attempt;
       try {
         const res = await this.fetchImpl(this.base + path, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
@@ -128,4 +154,13 @@ export class AdminClient {
   introspect(token: string) {
     return this.request<{ active: boolean; sub?: string; sid?: string; client_id?: string; exp?: number }>("POST", "/v1/admin/introspect", { token });
   }
+
+  /** Projects. Creating, renaming and deleting need `projects:manage`. */
+  readonly projects = {
+    list: async () => (await this.request<{ data: Project[] }>("GET", "/v1/admin/projects")).data,
+    create: (slug: string, name: string) => this.request<Project>("POST", "/v1/admin/projects", { slug, name }),
+    rename: (id: string, name: string) => this.request<Project>("PATCH", `/v1/admin/projects/${encodeURIComponent(id)}`, { name }),
+    /** Deletes the project and everything in it; its users are signed out. */
+    delete: (id: string) => this.request<undefined>("DELETE", `/v1/admin/projects/${encodeURIComponent(id)}`),
+  };
 }

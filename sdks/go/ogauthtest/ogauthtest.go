@@ -78,6 +78,7 @@ type Claims struct {
 	Permissions []string
 	OrgID       string
 	ActorID     string
+	ProjectID   string
 	IssuedAt    time.Time
 	ExpiresAt   time.Time
 	AuthTime    time.Time
@@ -111,7 +112,7 @@ func (s *Server) Token(c Claims) string {
 		"iss": s.URL, "sub": c.Subject, "aud": []string{c.Audience}, "sid": c.SessionID, "jti": "jti_" + c.SessionID,
 		"iat": c.IssuedAt.Unix(), "exp": c.ExpiresAt.Unix(), "auth_time": c.AuthTime.Unix(), "amr": c.AMR,
 	}
-	for k, v := range map[string]any{"acr": c.ACR, "org_id": c.OrgID} {
+	for k, v := range map[string]any{"acr": c.ACR, "org_id": c.OrgID, "pid": c.ProjectID} {
 		if v != "" {
 			claims[k] = v
 		}

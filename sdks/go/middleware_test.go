@@ -243,3 +243,58 @@ func TestAdminClientErrorsDoNotLeakTheKey(t *testing.T) {
 		t.Fatalf("cancellation not honoured: %v after %v", err, time.Since(start))
 	}
 }
+
+func TestAdminClientProjects(t *testing.T) {
+	var gotProject []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotProject = append(gotProject, r.Header.Get("Og-Auth-Project"))
+		switch {
+		case r.Method == "POST" && r.URL.Path == "/v1/admin/projects":
+			w.WriteHeader(201)
+			_, _ = w.Write([]byte(`{"id":"p-1","slug":"acme","name":"Acme"}`))
+		case r.Method == "GET" && r.URL.Path == "/v1/admin/projects":
+			_, _ = w.Write([]byte(`{"data":[{"id":"default-id","slug":"default","name":"Default"},{"id":"p-1","slug":"acme","name":"Acme"}]}`))
+		case r.Method == "GET" && r.URL.Path == "/v1/admin/users/u-1":
+			_, _ = w.Write([]byte(`{"id":"u-1","email":"ama@example.com"}`))
+		case r.Method == "DELETE" && r.URL.Path == "/v1/admin/projects/p-1":
+			w.WriteHeader(204)
+		default:
+			w.WriteHeader(500)
+		}
+	}))
+	defer srv.Close()
+	c, err := NewAdminClient(srv.URL, testAPIKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	p, err := c.Projects.Create(ctx, "acme", "Acme")
+	if err != nil || p.ID != "p-1" {
+		t.Fatalf("create: %+v %v", p, err)
+	}
+	list, err := c.Projects.List(ctx)
+	if err != nil || len(list) != 2 {
+		t.Fatalf("list: %+v %v", list, err)
+	}
+	// ForProject scopes every service of the copy, and only the copy.
+	acme := c.ForProject("acme")
+	if _, err := acme.Users.Get(ctx, "u-1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Users.Get(ctx, "u-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Projects.Delete(ctx, "p-1"); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"", "", "acme", "", ""}
+	if strings.Join(gotProject, ",") != strings.Join(want, ",") {
+		t.Fatalf("Og-Auth-Project headers %q, want %q", gotProject, want)
+	}
+	scoped, _ := NewAdminClient(srv.URL, testAPIKey, WithProject("acme"))
+	gotProject = nil
+	_, _ = scoped.Users.Get(ctx, "u-1")
+	if len(gotProject) != 1 || gotProject[0] != "acme" {
+		t.Fatalf("WithProject header: %q", gotProject)
+	}
+}

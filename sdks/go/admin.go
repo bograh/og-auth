@@ -27,11 +27,13 @@ type AdminClient struct {
 	http       *http.Client
 	maxRetries int
 	backoff    time.Duration
+	project    string
 
 	Users    *UsersService
 	Sessions *SessionsService
 	APIKeys  *APIKeysService
 	Orgs     *OrgsService
+	Projects *ProjectsService
 }
 
 // AdminOption customises an AdminClient.
@@ -42,6 +44,25 @@ func WithHTTPClient(c *http.Client) AdminOption { return func(a *AdminClient) { 
 
 // WithRetries sets how many times a failed request is retried. Default 3.
 func WithRetries(n int) AdminOption { return func(a *AdminClient) { a.maxRetries = max(n, 0) } }
+
+// WithProject makes every call act in a project, by ID or slug (the
+// Og-Auth-Project header). An API key already acts in its own project; this
+// is for default-project keys holding projects:manage.
+func WithProject(ref string) AdminOption { return func(a *AdminClient) { a.project = ref } }
+
+// ForProject returns a client like a that acts in another project. It
+// shares a's HTTP client.
+func (a *AdminClient) ForProject(ref string) *AdminClient {
+	c := *a
+	c.project = ref
+	c.wire()
+	return &c
+}
+
+func (a *AdminClient) wire() {
+	a.Users, a.Sessions, a.APIKeys, a.Orgs = &UsersService{a}, &SessionsService{a}, &APIKeysService{a}, &OrgsService{a}
+	a.Projects = &ProjectsService{a}
+}
 
 // NewAdminClient returns a client for the Og-Auth server at issuer.
 func NewAdminClient(issuer, apiKey string, opts ...AdminOption) (*AdminClient, error) {
@@ -59,7 +80,7 @@ func NewAdminClient(issuer, apiKey string, opts ...AdminOption) (*AdminClient, e
 	for _, o := range opts {
 		o(a)
 	}
-	a.Users, a.Sessions, a.APIKeys, a.Orgs = &UsersService{a}, &SessionsService{a}, &APIKeysService{a}, &OrgsService{a}
+	a.wire()
 	return a, nil
 }
 
@@ -130,6 +151,9 @@ func (a *AdminClient) do(ctx context.Context, method, path string, query url.Val
 		}
 		req.Header.Set("Authorization", "Bearer "+a.apiKey)
 		req.Header.Set("Accept", "application/json")
+		if a.project != "" {
+			req.Header.Set("Og-Auth-Project", a.project)
+		}
 		if body != nil {
 			req.Header.Set("Content-Type", "application/json")
 		}
@@ -508,4 +532,45 @@ func (s *OrgsService) Members(ctx context.Context, orgID string) ([]Member, erro
 		Data []Member `json:"data"`
 	}
 	return out.Data, s.c.do(ctx, http.MethodGet, "/v1/admin/orgs/"+url.PathEscape(orgID)+"/members", nil, nil, &out)
+}
+
+// Project is an isolated user pool (multi-project tenancy).
+type Project struct {
+	ID        string    `json:"id"`
+	Slug      string    `json:"slug"`
+	Name      string    `json:"name"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// ProjectsService manages projects. Creating, renaming and deleting need a
+// default-project key with the projects:manage scope.
+type ProjectsService struct{ c *AdminClient }
+
+// List returns every project (a project's own key sees only its project).
+func (s *ProjectsService) List(ctx context.Context) ([]Project, error) {
+	var out struct {
+		Data []Project `json:"data"`
+	}
+	err := s.c.do(ctx, http.MethodGet, "/v1/admin/projects", nil, nil, &out)
+	return out.Data, err
+}
+
+// Create makes an empty project. The slug is permanent.
+func (s *ProjectsService) Create(ctx context.Context, slug, name string) (*Project, error) {
+	var out Project
+	err := s.c.do(ctx, http.MethodPost, "/v1/admin/projects", nil, map[string]any{"slug": slug, "name": name}, &out)
+	return &out, err
+}
+
+// Rename changes a project's display name.
+func (s *ProjectsService) Rename(ctx context.Context, id, name string) (*Project, error) {
+	var out Project
+	err := s.c.do(ctx, http.MethodPatch, "/v1/admin/projects/"+url.PathEscape(id), nil, map[string]any{"name": name}, &out)
+	return &out, err
+}
+
+// Delete removes a project and everything in it. Its users are signed out.
+func (s *ProjectsService) Delete(ctx context.Context, id string) error {
+	return s.c.do(ctx, http.MethodDelete, "/v1/admin/projects/"+url.PathEscape(id), nil, nil, nil)
 }
