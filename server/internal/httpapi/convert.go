@@ -92,7 +92,7 @@ func toApp(a dbgen.App) api.App {
 		Id: a.ID, Name: a.Name, Type: api.AppType(a.Type), RedirectUris: a.RedirectUris, AllowedOrigins: a.AllowedOrigins,
 		TokenSettings: ts, AppUrl: a.AppUrl, CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt,
 		HasClientSecret: boolPtr(a.ClientSecretHash != nil),
-		MaxSessions: intPtr(a.MaxSessions), SessionLimitPolicy: (*api.AppSessionLimitPolicy)(&a.SessionLimitPolicy),
+		MaxSessions:     intPtr(a.MaxSessions), SessionLimitPolicy: (*api.AppSessionLimitPolicy)(&a.SessionLimitPolicy),
 	}
 }
 
