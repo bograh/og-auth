@@ -226,6 +226,27 @@ type RolePermission struct {
 	ProjectID  uuid.UUID
 }
 
+type SamlConnection struct {
+	ID              uuid.UUID
+	ProjectID       uuid.UUID
+	Name            string
+	IdpEntityID     string
+	IdpSsoUrl       string
+	IdpCertificates []string
+	EmailAttribute  *string
+	OrgID           *uuid.UUID
+	DefaultRoleID   *uuid.UUID
+	Enabled         bool
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+}
+
+type SamlConnectionDomain struct {
+	ProjectID    uuid.UUID
+	Domain       string
+	ConnectionID uuid.UUID
+}
+
 type Session struct {
 	ID             uuid.UUID
 	UserID         uuid.UUID

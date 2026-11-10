@@ -164,3 +164,44 @@ DELETE FROM oauth_consents WHERE user_id = @user_id AND app_id = @app_id;
 UPDATE sessions SET revoked_at = @now, revoked_reason = @reason
 WHERE user_id = @user_id AND app_id = @app_id AND revoked_at IS NULL
 RETURNING id;
+
+-- name: CreateSAMLConnection :one
+INSERT INTO saml_connections (id, project_id, name, idp_entity_id, idp_sso_url, idp_certificates, email_attribute,
+                              org_id, default_role_id, enabled, created_at, updated_at)
+VALUES (@id, @project_id, @name, @idp_entity_id, @idp_sso_url, @idp_certificates, sqlc.narg('email_attribute'),
+        sqlc.narg('org_id'), sqlc.narg('default_role_id'), @enabled, @now, @now)
+RETURNING *;
+
+-- name: UpdateSAMLConnection :one
+UPDATE saml_connections SET
+    name = @name, idp_entity_id = @idp_entity_id, idp_sso_url = @idp_sso_url, idp_certificates = @idp_certificates,
+    email_attribute = sqlc.narg('email_attribute'), org_id = sqlc.narg('org_id'),
+    default_role_id = sqlc.narg('default_role_id'), enabled = @enabled, updated_at = @now
+WHERE id = @id AND project_id = @project_id
+RETURNING *;
+
+-- name: GetSAMLConnection :one
+SELECT * FROM saml_connections WHERE id = @id AND project_id = @project_id;
+
+-- name: GetSAMLConnectionAnyProject :one
+-- Internal: the ACS and metadata URLs carry only the connection ID; the
+-- connection then decides the project.
+SELECT * FROM saml_connections WHERE id = @id;
+
+-- name: ListSAMLConnections :many
+SELECT * FROM saml_connections WHERE project_id = @project_id ORDER BY created_at;
+
+-- name: DeleteSAMLConnection :execrows
+DELETE FROM saml_connections WHERE id = @id AND project_id = @project_id;
+
+-- name: SetSAMLConnectionDomains :exec
+WITH cleared AS (DELETE FROM saml_connection_domains WHERE connection_id = @connection_id)
+INSERT INTO saml_connection_domains (project_id, domain, connection_id)
+SELECT @project_id, unnest(@domains::text[]), @connection_id;
+
+-- name: ListSAMLConnectionDomains :many
+SELECT domain, connection_id FROM saml_connection_domains WHERE project_id = @project_id ORDER BY domain;
+
+-- name: GetSAMLConnectionByDomain :one
+SELECT c.* FROM saml_connection_domains d JOIN saml_connections c ON c.id = d.connection_id
+WHERE d.project_id = @project_id AND d.domain = @domain;

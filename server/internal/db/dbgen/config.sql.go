@@ -179,6 +179,60 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 	return i, err
 }
 
+const createSAMLConnection = `-- name: CreateSAMLConnection :one
+INSERT INTO saml_connections (id, project_id, name, idp_entity_id, idp_sso_url, idp_certificates, email_attribute,
+                              org_id, default_role_id, enabled, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7,
+        $8, $9, $10, $11, $11)
+RETURNING id, project_id, name, idp_entity_id, idp_sso_url, idp_certificates, email_attribute, org_id, default_role_id, enabled, created_at, updated_at
+`
+
+type CreateSAMLConnectionParams struct {
+	ID              uuid.UUID
+	ProjectID       uuid.UUID
+	Name            string
+	IdpEntityID     string
+	IdpSsoUrl       string
+	IdpCertificates []string
+	EmailAttribute  *string
+	OrgID           *uuid.UUID
+	DefaultRoleID   *uuid.UUID
+	Enabled         bool
+	Now             time.Time
+}
+
+func (q *Queries) CreateSAMLConnection(ctx context.Context, arg CreateSAMLConnectionParams) (SamlConnection, error) {
+	row := q.db.QueryRow(ctx, createSAMLConnection,
+		arg.ID,
+		arg.ProjectID,
+		arg.Name,
+		arg.IdpEntityID,
+		arg.IdpSsoUrl,
+		arg.IdpCertificates,
+		arg.EmailAttribute,
+		arg.OrgID,
+		arg.DefaultRoleID,
+		arg.Enabled,
+		arg.Now,
+	)
+	var i SamlConnection
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.Name,
+		&i.IdpEntityID,
+		&i.IdpSsoUrl,
+		&i.IdpCertificates,
+		&i.EmailAttribute,
+		&i.OrgID,
+		&i.DefaultRoleID,
+		&i.Enabled,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const deleteApp = `-- name: DeleteApp :execrows
 DELETE FROM apps WHERE id = $1 AND project_id = $2
 `
@@ -237,6 +291,23 @@ DELETE FROM projects WHERE id = $1
 // Cascades to everything the project owns.
 func (q *Queries) DeleteProject(ctx context.Context, id uuid.UUID) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteProject, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteSAMLConnection = `-- name: DeleteSAMLConnection :execrows
+DELETE FROM saml_connections WHERE id = $1 AND project_id = $2
+`
+
+type DeleteSAMLConnectionParams struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+}
+
+func (q *Queries) DeleteSAMLConnection(ctx context.Context, arg DeleteSAMLConnectionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteSAMLConnection, arg.ID, arg.ProjectID)
 	if err != nil {
 		return 0, err
 	}
@@ -461,6 +532,91 @@ func (q *Queries) GetProjectBySlug(ctx context.Context, slug string) (Project, e
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PortalAppID,
+	)
+	return i, err
+}
+
+const getSAMLConnection = `-- name: GetSAMLConnection :one
+SELECT id, project_id, name, idp_entity_id, idp_sso_url, idp_certificates, email_attribute, org_id, default_role_id, enabled, created_at, updated_at FROM saml_connections WHERE id = $1 AND project_id = $2
+`
+
+type GetSAMLConnectionParams struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+}
+
+func (q *Queries) GetSAMLConnection(ctx context.Context, arg GetSAMLConnectionParams) (SamlConnection, error) {
+	row := q.db.QueryRow(ctx, getSAMLConnection, arg.ID, arg.ProjectID)
+	var i SamlConnection
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.Name,
+		&i.IdpEntityID,
+		&i.IdpSsoUrl,
+		&i.IdpCertificates,
+		&i.EmailAttribute,
+		&i.OrgID,
+		&i.DefaultRoleID,
+		&i.Enabled,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getSAMLConnectionAnyProject = `-- name: GetSAMLConnectionAnyProject :one
+SELECT id, project_id, name, idp_entity_id, idp_sso_url, idp_certificates, email_attribute, org_id, default_role_id, enabled, created_at, updated_at FROM saml_connections WHERE id = $1
+`
+
+// Internal: the ACS and metadata URLs carry only the connection ID; the
+// connection then decides the project.
+func (q *Queries) GetSAMLConnectionAnyProject(ctx context.Context, id uuid.UUID) (SamlConnection, error) {
+	row := q.db.QueryRow(ctx, getSAMLConnectionAnyProject, id)
+	var i SamlConnection
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.Name,
+		&i.IdpEntityID,
+		&i.IdpSsoUrl,
+		&i.IdpCertificates,
+		&i.EmailAttribute,
+		&i.OrgID,
+		&i.DefaultRoleID,
+		&i.Enabled,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getSAMLConnectionByDomain = `-- name: GetSAMLConnectionByDomain :one
+SELECT c.id, c.project_id, c.name, c.idp_entity_id, c.idp_sso_url, c.idp_certificates, c.email_attribute, c.org_id, c.default_role_id, c.enabled, c.created_at, c.updated_at FROM saml_connection_domains d JOIN saml_connections c ON c.id = d.connection_id
+WHERE d.project_id = $1 AND d.domain = $2
+`
+
+type GetSAMLConnectionByDomainParams struct {
+	ProjectID uuid.UUID
+	Domain    string
+}
+
+func (q *Queries) GetSAMLConnectionByDomain(ctx context.Context, arg GetSAMLConnectionByDomainParams) (SamlConnection, error) {
+	row := q.db.QueryRow(ctx, getSAMLConnectionByDomain, arg.ProjectID, arg.Domain)
+	var i SamlConnection
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.Name,
+		&i.IdpEntityID,
+		&i.IdpSsoUrl,
+		&i.IdpCertificates,
+		&i.EmailAttribute,
+		&i.OrgID,
+		&i.DefaultRoleID,
+		&i.Enabled,
+		&i.CreatedAt,
+		&i.UpdatedAt,
 	)
 	return i, err
 }
@@ -786,6 +942,72 @@ func (q *Queries) ListProjects(ctx context.Context) ([]Project, error) {
 	return items, nil
 }
 
+const listSAMLConnectionDomains = `-- name: ListSAMLConnectionDomains :many
+SELECT domain, connection_id FROM saml_connection_domains WHERE project_id = $1 ORDER BY domain
+`
+
+type ListSAMLConnectionDomainsRow struct {
+	Domain       string
+	ConnectionID uuid.UUID
+}
+
+func (q *Queries) ListSAMLConnectionDomains(ctx context.Context, projectID uuid.UUID) ([]ListSAMLConnectionDomainsRow, error) {
+	rows, err := q.db.Query(ctx, listSAMLConnectionDomains, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSAMLConnectionDomainsRow{}
+	for rows.Next() {
+		var i ListSAMLConnectionDomainsRow
+		if err := rows.Scan(&i.Domain, &i.ConnectionID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSAMLConnections = `-- name: ListSAMLConnections :many
+SELECT id, project_id, name, idp_entity_id, idp_sso_url, idp_certificates, email_attribute, org_id, default_role_id, enabled, created_at, updated_at FROM saml_connections WHERE project_id = $1 ORDER BY created_at
+`
+
+func (q *Queries) ListSAMLConnections(ctx context.Context, projectID uuid.UUID) ([]SamlConnection, error) {
+	rows, err := q.db.Query(ctx, listSAMLConnections, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SamlConnection{}
+	for rows.Next() {
+		var i SamlConnection
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.Name,
+			&i.IdpEntityID,
+			&i.IdpSsoUrl,
+			&i.IdpCertificates,
+			&i.EmailAttribute,
+			&i.OrgID,
+			&i.DefaultRoleID,
+			&i.Enabled,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const revokeApiKey = `-- name: RevokeApiKey :execrows
 UPDATE api_keys SET revoked_at = $1 WHERE id = $2 AND project_id = $3 AND revoked_at IS NULL
 `
@@ -888,6 +1110,23 @@ func (q *Queries) SetProjectPortal(ctx context.Context, arg SetProjectPortalPara
 		&i.PortalAppID,
 	)
 	return i, err
+}
+
+const setSAMLConnectionDomains = `-- name: SetSAMLConnectionDomains :exec
+WITH cleared AS (DELETE FROM saml_connection_domains WHERE connection_id = $3)
+INSERT INTO saml_connection_domains (project_id, domain, connection_id)
+SELECT $1, unnest($2::text[]), $3
+`
+
+type SetSAMLConnectionDomainsParams struct {
+	ProjectID    uuid.UUID
+	Domains      []string
+	ConnectionID uuid.UUID
+}
+
+func (q *Queries) SetSAMLConnectionDomains(ctx context.Context, arg SetSAMLConnectionDomainsParams) error {
+	_, err := q.db.Exec(ctx, setSAMLConnectionDomains, arg.ProjectID, arg.Domains, arg.ConnectionID)
+	return err
 }
 
 const touchApiKey = `-- name: TouchApiKey :exec
@@ -1024,6 +1263,61 @@ func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (P
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PortalAppID,
+	)
+	return i, err
+}
+
+const updateSAMLConnection = `-- name: UpdateSAMLConnection :one
+UPDATE saml_connections SET
+    name = $1, idp_entity_id = $2, idp_sso_url = $3, idp_certificates = $4,
+    email_attribute = $5, org_id = $6,
+    default_role_id = $7, enabled = $8, updated_at = $9
+WHERE id = $10 AND project_id = $11
+RETURNING id, project_id, name, idp_entity_id, idp_sso_url, idp_certificates, email_attribute, org_id, default_role_id, enabled, created_at, updated_at
+`
+
+type UpdateSAMLConnectionParams struct {
+	Name            string
+	IdpEntityID     string
+	IdpSsoUrl       string
+	IdpCertificates []string
+	EmailAttribute  *string
+	OrgID           *uuid.UUID
+	DefaultRoleID   *uuid.UUID
+	Enabled         bool
+	Now             time.Time
+	ID              uuid.UUID
+	ProjectID       uuid.UUID
+}
+
+func (q *Queries) UpdateSAMLConnection(ctx context.Context, arg UpdateSAMLConnectionParams) (SamlConnection, error) {
+	row := q.db.QueryRow(ctx, updateSAMLConnection,
+		arg.Name,
+		arg.IdpEntityID,
+		arg.IdpSsoUrl,
+		arg.IdpCertificates,
+		arg.EmailAttribute,
+		arg.OrgID,
+		arg.DefaultRoleID,
+		arg.Enabled,
+		arg.Now,
+		arg.ID,
+		arg.ProjectID,
+	)
+	var i SamlConnection
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.Name,
+		&i.IdpEntityID,
+		&i.IdpSsoUrl,
+		&i.IdpCertificates,
+		&i.EmailAttribute,
+		&i.OrgID,
+		&i.DefaultRoleID,
+		&i.Enabled,
+		&i.CreatedAt,
+		&i.UpdatedAt,
 	)
 	return i, err
 }
