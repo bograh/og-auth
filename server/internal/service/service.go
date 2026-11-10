@@ -57,6 +57,8 @@ type Deps struct {
 	Limiter *ratelimit.Limiter
 	Hub     *revocation.Hub
 	Email   Emailer
+	// OAuth overrides social provider endpoints by provider type (tests).
+	OAuth map[string]OAuthEndpoints
 	// Now is the clock; defaults to time.Now.
 	Now func() time.Time
 }
@@ -64,8 +66,9 @@ type Deps struct {
 // Service is the application core.
 type Service struct {
 	Deps
-	q  *dbgen.Queries
-	bg sync.WaitGroup
+	q    *dbgen.Queries
+	bg   sync.WaitGroup
+	oidc oidcCache
 }
 
 // New returns a Service.

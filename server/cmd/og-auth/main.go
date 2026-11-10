@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"flag"
@@ -12,13 +13,17 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
+
+	"golang.org/x/term"
 
 	"github.com/og-auth/og-auth/server/internal/app"
 	"github.com/og-auth/og-auth/server/internal/config"
 	"github.com/og-auth/og-auth/server/internal/db"
 	"github.com/og-auth/og-auth/server/internal/logging"
+	"github.com/og-auth/og-auth/server/internal/service"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -30,7 +35,9 @@ Usage:
   og-auth <command> [flags]
 
 Commands:
-  serve             Run the API server
+  serve             Run the API server (and background jobs, unless disabled)
+  worker            Run only the background jobs (email, cleanup, key rotation)
+  admin create      Create the first operator account for the dashboard
   migrate up        Apply pending database migrations
   migrate status    Show the current and latest schema versions
   migrate down      Roll back the most recent migration (development only)
@@ -76,13 +83,14 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 	// Sub-actions ("migrate up") come before flags.
 	var action string
-	if (cmd == "migrate" || cmd == "keys") && len(rest) > 0 && rest[0] != "" && rest[0][0] != '-' {
+	if (cmd == "migrate" || cmd == "keys" || cmd == "admin") && len(rest) > 0 && rest[0] != "" && rest[0][0] != '-' {
 		action, rest = rest[0], rest[1:]
 	}
 
 	fs := flag.NewFlagSet("og-auth "+cmd, flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	configPath := fs.String("config", os.Getenv("OGAUTH_CONFIG"), "path to YAML config file")
+	email := fs.String("email", "", "email address (admin create)")
 	if err := fs.Parse(rest); err != nil {
 		return 2
 	}
@@ -95,6 +103,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		err = migrate(ctx, *configPath, action, stdout, stderr)
 	case cmd == "keys" && action == "rotate":
 		err = rotateKeys(ctx, *configPath, stdout, stderr)
+	case cmd == "worker":
+		err = worker(ctx, *configPath, stderr)
+	case cmd == "admin" && action == "create":
+		err = createAdmin(ctx, *configPath, *email, stdin(), stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "unknown command %q\n\n%s", cmd+" "+action, usage)
 		return 2
@@ -161,6 +173,72 @@ func serve(ctx context.Context, configPath string, stderr io.Writer) error {
 	}
 	defer a.Close()
 	return a.Serve(ctx)
+}
+
+func worker(ctx context.Context, configPath string, stderr io.Writer) error {
+	cfg, logger, err := setup(configPath, stderr)
+	if err != nil {
+		return err
+	}
+	work := true
+	a, err := app.New(ctx, cfg, logger, app.Options{Work: &work})
+	if err != nil {
+		return err
+	}
+	defer a.Close()
+	return a.RunWorker(ctx)
+}
+
+// stdin is replaceable in tests.
+var stdin = func() *os.File { return os.Stdin }
+
+// createAdmin creates the first operator. The password comes from
+// OGAUTH_ADMIN_PASSWORD, a pipe on stdin, or an interactive prompt that does
+// not echo; it is never accepted as a flag, which would leave it in shell
+// history and the process list.
+func createAdmin(ctx context.Context, configPath, email string, in *os.File, stdout, stderr io.Writer) error {
+	if email == "" {
+		return errors.New("admin create needs -email <address>")
+	}
+	cfg, logger, err := setup(configPath, stderr)
+	if err != nil {
+		return err
+	}
+	pw := os.Getenv("OGAUTH_ADMIN_PASSWORD")
+	switch {
+	case pw != "":
+	case term.IsTerminal(int(in.Fd())):
+		fmt.Fprint(stderr, "Password (min 10 characters): ")
+		raw, err := term.ReadPassword(int(in.Fd()))
+		fmt.Fprintln(stderr)
+		if err != nil {
+			return fmt.Errorf("read password: %w", err)
+		}
+		pw = string(raw)
+	default:
+		line, err := bufio.NewReader(io.LimitReader(in, 4096)).ReadString('\n')
+		if err != nil && !errors.Is(err, io.EOF) {
+			return fmt.Errorf("read password from stdin: %w", err)
+		}
+		pw = strings.TrimRight(line, "\r\n")
+	}
+
+	a, err := app.New(ctx, cfg, logger, app.Options{Work: new(bool)})
+	if err != nil {
+		return err
+	}
+	defer a.Close()
+	user, err := a.Service().CreateAdmin(ctx, email, pw)
+	if err != nil {
+		var se *service.Error
+		if errors.As(err, &se) && len(se.Fields) > 0 {
+			return fmt.Errorf("%s: %s", se.Fields[0].Field, se.Fields[0].Message)
+		}
+		return err
+	}
+	fmt.Fprintf(stdout, "operator %s created (id %s)\nSign in at %s/dashboard/ and set up two-step verification to unlock the admin API.\n",
+		user.Email, user.ID, cfg.Issuer())
+	return nil
 }
 
 func migrate(ctx context.Context, configPath, action string, stdout, stderr io.Writer) error {

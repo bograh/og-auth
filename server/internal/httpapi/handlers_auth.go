@@ -236,3 +236,41 @@ func (s *Server) ResendEmailVerification(w http.ResponseWriter, r *http.Request)
 	}
 	writeJSON(w, http.StatusAccepted, accepted)
 }
+
+// BeginOAuth handles GET /v1/oauth/{provider}/authorize.
+func (s *Server) BeginOAuth(w http.ResponseWriter, r *http.Request, provider api.Provider, params api.BeginOAuthParams) {
+	state := ""
+	if params.State != nil {
+		state = *params.State
+	}
+	target, err := s.deps.Service.BeginOAuth(r.Context(), s.meta(r), provider, params.AppId, params.RedirectUri, state)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	http.Redirect(w, r, target, http.StatusFound) //nolint:gosec // the provider URL built by the service from stored configuration
+}
+
+// CompleteOAuth handles GET /v1/oauth/{provider}/callback.
+func (s *Server) CompleteOAuth(w http.ResponseWriter, r *http.Request, provider api.Provider, params api.CompleteOAuthParams) {
+	code, providerErr := "", ""
+	if params.Code != nil {
+		code = *params.Code
+	}
+	if params.Error != nil {
+		providerErr = *params.Error
+	}
+	res, err := s.deps.Service.CompleteOAuth(r.Context(), s.meta(r), provider, code, params.State, providerErr)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if res.Tokens != nil {
+		// Social login is offered to browser apps only, so the session is
+		// always delivered as the refresh cookie; the page then calls
+		// /v1/token/refresh for an access token.
+		s.setRefreshCookie(w, res.Tokens.RefreshToken, res.Tokens.RefreshExpiresAt)
+	}
+	// The registered redirect URI was validated when the flow began.
+	http.Redirect(w, r, res.RedirectURL, http.StatusFound) //nolint:gosec // target comes from the app's exact-match allowlist
+}

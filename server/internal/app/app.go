@@ -61,6 +61,8 @@ type Options struct {
 	Breach password.BreachChecker
 	// Now overrides the clock (tests).
 	Now func() time.Time
+	// OAuth overrides social provider endpoints (tests).
+	OAuth map[string]service.OAuthEndpoints
 	// Work forces the job worker on or off; nil follows worker.enabled.
 	Work *bool
 }
@@ -162,7 +164,7 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger, opts Opti
 	deps := service.Deps{
 		Config: cfg, Logger: logger, Pool: pool, Redis: a.redis, Hasher: hasher, Breach: breach,
 		Tokens: accesstoken.New(a.keys, cfg.Issuer(), opts.Now), Keys: a.keys, Sealer: sealer,
-		Limiter: ratelimit.New(a.redis, logger), Email: a.jobs, Now: opts.Now,
+		Limiter: ratelimit.New(a.redis, logger), Email: a.jobs, Now: opts.Now, OAuth: opts.OAuth,
 	}
 	// The hub reads revocations from the service, and the service publishes
 	// to the hub.

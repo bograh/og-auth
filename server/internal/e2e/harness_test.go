@@ -100,6 +100,7 @@ func (b breachList) Breached(_ context.Context, pw string) (bool, error) { retur
 
 type env struct {
 	t      *testing.T
+	idp    *fakeIDP
 	app    *app.App
 	svc    *service.Service
 	srv    *httptest.Server
@@ -134,10 +135,15 @@ func newEnv(t *testing.T, mutate ...func(*config.Config)) *env {
 	}
 
 	e := &env{t: t, mail: &mailbox{}, logs: &syncBuffer{}, cfg: &cfg}
+	e.idp = newFakeIDP(t, e.now)
 	logger := logging.New(e.logs, "debug", "json")
 	work := true
 	a, err := app.New(context.Background(), &cfg, logger, app.Options{
 		Sender: e.mail, Breach: breachList{"password123456": true}, Now: e.now, Work: &work,
+		OAuth: map[string]service.OAuthEndpoints{
+			"google": {Issuer: e.idp.srv.URL},
+			"github": {AuthURL: e.idp.srv.URL + "/login/oauth/authorize", TokenURL: e.idp.srv.URL + "/login/oauth/access_token", APIURL: e.idp.srv.URL + "/api"},
+		},
 	})
 	if err != nil {
 		t.Fatalf("app.New: %v", err)

@@ -26,7 +26,7 @@ func TestVersionAndHelp(t *testing.T) {
 }
 
 func TestUsageErrors(t *testing.T) {
-	for _, args := range [][]string{{}, {"bogus"}, {"migrate"}, {"migrate", "sideways"}, {"keys"}, {"serve", "-nope"}} {
+	for _, args := range [][]string{{}, {"bogus"}, {"migrate"}, {"migrate", "sideways"}, {"keys"}, {"admin"}, {"admin", "delete"}, {"serve", "-nope"}} {
 		if code, _, _ := runCLI(t, args...); code != 2 {
 			t.Errorf("%v: exit code = %d, want 2", args, code)
 		}

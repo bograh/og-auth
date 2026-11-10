@@ -521,6 +521,10 @@ func TestAdminAppsAndProviders(t *testing.T) {
 	admin.expect(404, "GET", "/v1/admin/apps/"+appID, nil)
 
 	// Providers: the client secret goes in and never comes out (SEC-12).
+	// (Providers are global and the test database is shared: start clean.)
+	if _, err := e.app.Pool().Exec(context.Background(), `DELETE FROM oauth_providers WHERE type = 'google'`); err != nil {
+		t.Fatal(err)
+	}
 	const clientSecret = "GOCSPX-super-secret-value"
 	prov := admin.expect(201, "POST", "/v1/admin/providers", map[string]any{"type": "google", "client_id": "cid.apps.googleusercontent.com", "client_secret": clientSecret, "enabled": true})
 	provID := prov.json(t)["id"].(string)
