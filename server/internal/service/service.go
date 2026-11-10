@@ -30,6 +30,7 @@ import (
 	"github.com/og-auth/og-auth/server/internal/envelope"
 	"github.com/og-auth/og-auth/server/internal/keys"
 	ogmail "github.com/og-auth/og-auth/server/internal/mail"
+	"github.com/og-auth/og-auth/server/internal/metrics"
 	"github.com/og-auth/og-auth/server/internal/password"
 	"github.com/og-auth/og-auth/server/internal/ratelimit"
 	"github.com/og-auth/og-auth/server/internal/revocation"
@@ -342,6 +343,7 @@ func limitKey(parts ...string) string {
 // allow applies a rate limit and converts a breach into a 429 Error.
 func (s *Service) allow(ctx context.Context, scope, key string, limit int, window time.Duration) error {
 	if ok, retry := s.Limiter.Allow(ctx, scope+":"+key, limit, window); !ok {
+		metrics.RateLimited.WithLabelValues(scope).Inc()
 		return rateLimited(retry)
 	}
 	return nil

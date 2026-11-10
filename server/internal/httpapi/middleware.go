@@ -6,10 +6,13 @@ import (
 	"net/http"
 	"regexp"
 	"runtime/debug"
+	"strconv"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+
+	"github.com/og-auth/og-auth/server/internal/metrics"
 )
 
 const (
@@ -129,6 +132,8 @@ func accessLog(logger *slog.Logger) func(http.Handler) http.Handler {
 			case route == "/healthz" || route == "/readyz":
 				level = slog.LevelDebug // probes are noisy
 			}
+			metrics.HTTPRequests.WithLabelValues(route, r.Method, strconv.Itoa(rec.status)).Inc()
+			metrics.HTTPDuration.WithLabelValues(route).Observe(time.Since(start).Seconds())
 			logger.LogAttrs(r.Context(), level, "http request",
 				slog.String("request_id", RequestIDFrom(r.Context())),
 				slog.String("method", r.Method),

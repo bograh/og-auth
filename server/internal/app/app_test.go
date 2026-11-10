@@ -26,6 +26,7 @@ func testConfig(pgURL, redisURL string) *config.Config {
 	cfg.Server.Addr = "127.0.0.1:0"
 	cfg.Database.URL = config.Secret(pgURL)
 	cfg.Redis.URL = config.Secret(redisURL)
+	cfg.Server.MetricsAddr = "" // parallel test servers must not fight over :9090
 	return &cfg
 }
 

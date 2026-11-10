@@ -95,6 +95,9 @@ serviceAccount:
   name: ""
   annotations: {}
 
+# Prometheus scrapes /metrics on port 9090 (container port "metrics"); it
+# is not exposed through the Service or Ingress. Add your scrape
+# annotations or a PodMonitor here.
 podAnnotations: {}
 podLabels: {}
 nodeSelector: {}

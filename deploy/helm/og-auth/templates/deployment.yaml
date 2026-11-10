@@ -47,6 +47,8 @@ spec:
           ports:
             - name: http
               containerPort: 8080
+            - name: metrics
+              containerPort: 9090
           {{- include "og-auth.env" . | nindent 10 }}
           {{- include "og-auth.containerSecurity" . | nindent 10 }}
           startupProbe:

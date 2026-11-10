@@ -14,6 +14,7 @@ import (
 
 	"github.com/og-auth/og-auth/server/internal/accesstoken"
 	"github.com/og-auth/og-auth/server/internal/db/dbgen"
+	"github.com/og-auth/og-auth/server/internal/metrics"
 	"github.com/og-auth/og-auth/server/internal/revocation"
 	"github.com/og-auth/og-auth/server/internal/secrettoken"
 )
@@ -109,6 +110,7 @@ func (s *Service) startSession(ctx context.Context, t *txScope, user dbgen.User,
 	if err := s.maybeAlertNewDevice(ctx, t, user, app, session, meta); err != nil {
 		return nil, err
 	}
+	t.onCommit(func(context.Context) { metrics.SignIns.WithLabelValues(signInMethod(amr), "success").Inc() })
 	t.emit(ctx, EventSessionCreated, map[string]any{"session_id": session.ID, "user_id": user.ID, "app_id": app.ID, "amr": amr,
 		"device": session.DeviceLabel})
 	t.onCommit(func(ctx context.Context) {
@@ -215,7 +217,18 @@ func graceAAD(tokenID uuid.UUID) []byte { return []byte("rt:grace:" + tokenID.St
 // rotation, where the same new pair is returned once. That tolerates two
 // tabs or a retried request racing each other, and because both parties
 // then hold the same token, a real thief is still caught at the next use.
-func (s *Service) Refresh(ctx context.Context, meta RequestMeta, raw string) (*Tokens, error) {
+func (s *Service) Refresh(ctx context.Context, meta RequestMeta, raw string) (tokens *Tokens, err error) {
+	defer func() {
+		result := "success"
+		if err != nil {
+			result = "failure"
+		}
+		metrics.Refreshes.WithLabelValues(result).Inc()
+	}()
+	return s.refresh(ctx, meta, raw)
+}
+
+func (s *Service) refresh(ctx context.Context, meta RequestMeta, raw string) (*Tokens, error) {
 	if err := s.allowIP(ctx, "refresh", meta, 120); err != nil {
 		return nil, err
 	}
@@ -257,6 +270,7 @@ func (s *Service) Refresh(ctx context.Context, meta RequestMeta, raw string) (*T
 			if err := s.revokeSessionTx(ctx, t, meta, session.ID, ReasonTokenReuse, systemActor); err != nil {
 				return err
 			}
+			metrics.TokenReuse.Inc()
 			s.Logger.WarnContext(ctx, "refresh token reuse detected; session revoked",
 				slog.String("session_id", session.ID.String()), slog.String("user_id", session.UserID.String()))
 			return commitAnyway(ErrInvalidRefresh)
@@ -371,6 +385,7 @@ func (s *Service) revokeSessionTx(ctx context.Context, t *txScope, meta RequestM
 		return fmt.Errorf("service: revoke session: %w", err)
 	}
 	t.emit(ctx, EventSessionRevoked, sessionPayload(session.ID, session.UserID, &session.AppID, reason))
+	t.onCommit(func(context.Context) { metrics.Revocations.WithLabelValues(reason).Inc() })
 	t.onCommit(func(ctx context.Context) {
 		s.Hub.Publish(ctx, revocation.Event{Type: revocation.TypeSession, ID: session.ID, At: now, Reason: reason})
 		s.audit(ctx, meta, auditEntry{Actor: actor, Action: "session.revoked", TargetType: "session", TargetID: session.ID.String(),
@@ -408,6 +423,7 @@ func (s *Service) revokeUserSessionsTx(ctx context.Context, t *txScope, meta Req
 	for _, id := range ids {
 		t.emit(ctx, EventSessionRevoked, sessionPayload(id, userID, nil, reason))
 	}
+	t.onCommit(func(context.Context) { metrics.Revocations.WithLabelValues(reason).Add(float64(len(ids))) })
 	t.onCommit(func(ctx context.Context) {
 		for _, ev := range events {
 			s.Hub.Publish(ctx, ev)
@@ -628,4 +644,23 @@ func deviceLabel(ua string) string {
 
 func (s *Service) publishSessionRevoked(ctx context.Context, sid uuid.UUID, at time.Time, reason string) {
 	s.Hub.Publish(ctx, revocation.Event{Type: revocation.TypeSession, ID: sid, At: at, Reason: reason})
+}
+
+// signInMethod names the first factor for metrics.
+func signInMethod(amr []string) string {
+	switch {
+	case len(amr) == 0:
+		return "unknown"
+	case amr[0] == amrPassword:
+		return "password"
+	case amr[0] == amrEmail:
+		return "magic_link"
+	case amr[0] == amrHardwareKey:
+		return "passkey"
+	case amr[0] == amrFederated:
+		return "social"
+	case amr[0] == amrImpersonation:
+		return "impersonation"
+	}
+	return amr[0]
 }

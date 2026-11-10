@@ -109,6 +109,9 @@ type Worker struct {
 // Server configures the HTTP listener.
 type Server struct {
 	Addr string `yaml:"addr"`
+	// MetricsAddr serves Prometheus metrics at /metrics on a separate,
+	// internal-only listener. Empty disables it.
+	MetricsAddr string `yaml:"metrics_addr"`
 	// PublicURL is the externally reachable base URL; it is the token issuer.
 	PublicURL       string        `yaml:"public_url"`
 	ReadTimeout     time.Duration `yaml:"read_timeout"`
@@ -170,6 +173,7 @@ func Default() Config {
 		Env: EnvProduction,
 		Server: Server{
 			Addr:            ":8080",
+			MetricsAddr:     ":9090",
 			ReadTimeout:     15 * time.Second,
 			WriteTimeout:    30 * time.Second,
 			IdleTimeout:     2 * time.Minute,

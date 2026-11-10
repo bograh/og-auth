@@ -14,6 +14,7 @@ import (
 	"github.com/go-jose/go-jose/v4"
 
 	"github.com/og-auth/og-auth/server/internal/api"
+	"github.com/og-auth/og-auth/server/internal/metrics"
 	"github.com/og-auth/og-auth/server/internal/revocation"
 	"github.com/og-auth/og-auth/server/internal/service"
 )
@@ -123,8 +124,14 @@ func (s *Server) GetReadyz(w http.ResponseWriter, r *http.Request) {
 
 	var pgErr, redisErr error
 	var wg sync.WaitGroup
-	wg.Go(func() { pgErr = s.deps.Postgres.Ping(ctx) })
-	wg.Go(func() { redisErr = s.deps.Redis.Ping(ctx) })
+	timed := func(name string, p Pinger) error {
+		start := time.Now()
+		err := p.Ping(ctx)
+		metrics.DependencyLatency.WithLabelValues(name).Observe(time.Since(start).Seconds())
+		return err
+	}
+	wg.Go(func() { pgErr = timed("postgres", s.deps.Postgres) })
+	wg.Go(func() { redisErr = timed("redis", s.deps.Redis) })
 	wg.Wait()
 
 	body := api.Readiness{Status: api.ReadinessStatusOk}

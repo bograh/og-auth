@@ -100,6 +100,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
       OGAUTH_DATABASE_URL: `postgres://ogauth:ogauth@127.0.0.1:${hostPort(pg, "5432/tcp")}/ogauth?sslmode=disable`,
       OGAUTH_REDIS_URL: `redis://127.0.0.1:${hostPort(redis, "6379/tcp")}/0`,
       OGAUTH_SECURITY_BREACH_CHECK: "off",
+      OGAUTH_SERVER_METRICS_ADDR: "127.0.0.1:0",
       OGAUTH_SECURITY_ARGON2_MEMORY_KIB: "1024",
       OGAUTH_SECURITY_ARGON2_ITERATIONS: "1",
       OGAUTH_SECURITY_ARGON2_PARALLELISM: "1",

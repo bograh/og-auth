@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/og-auth/og-auth/server/internal/api"
+	"github.com/og-auth/og-auth/server/internal/metrics"
 	"github.com/og-auth/og-auth/server/internal/revocation"
 	"github.com/og-auth/og-auth/server/internal/service"
 )
@@ -105,6 +106,8 @@ func (s *Server) StreamRevocations(w http.ResponseWriter, r *http.Request, param
 	// overlap is harmless because revocations are idempotent for clients.
 	events, cancel := s.deps.Hub.Subscribe()
 	defer cancel()
+	metrics.RevocationStreams.Inc()
+	defer metrics.RevocationStreams.Dec()
 
 	now := time.Now().UTC()
 	var resume *time.Time

@@ -17,6 +17,9 @@ master_key: ""
 
 server:
   addr: ":8080"
+  # Prometheus metrics at /metrics. Keep this port off the public internet.
+  # Empty disables it.
+  metrics_addr: ":9090"
   # REQUIRED. Externally reachable base URL; becomes the token issuer (`iss`).
   public_url: https://auth.example.com
   read_timeout: 15s

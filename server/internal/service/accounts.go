@@ -11,6 +11,7 @@ import (
 
 	"github.com/og-auth/og-auth/server/internal/db/dbgen"
 	ogmail "github.com/og-auth/og-auth/server/internal/mail"
+	"github.com/og-auth/og-auth/server/internal/metrics"
 	"github.com/og-auth/og-auth/server/internal/password"
 	"github.com/og-auth/og-auth/server/internal/secrettoken"
 )
@@ -458,6 +459,7 @@ func (s *Service) SignInPassword(ctx context.Context, meta RequestMeta, appID uu
 		return nil, fmt.Errorf("service: look up user: %w", err)
 	}
 	fail := func(reason string) (*SignInResult, error) {
+		metrics.SignIns.WithLabelValues("password", "failure").Inc()
 		s.audit(ctx, meta, auditEntry{Actor: userActor(user.ID), Action: "signin.password", TargetType: "user",
 			TargetID: user.ID.String(), Result: resultFailure, Details: map[string]any{"reason": reason}})
 		return nil, ErrInvalidCredentials

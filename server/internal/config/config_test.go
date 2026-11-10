@@ -223,7 +223,7 @@ func TestExampleConfigParses(t *testing.T) {
 		t.Fatalf("og-auth.example.yaml: %v", err)
 	}
 	def := Default()
-	if cfg.Tokens != def.Tokens || cfg.Security != def.Security || cfg.Worker != def.Worker || cfg.Audit != def.Audit || cfg.WebAuthn != def.WebAuthn || cfg.Server.Addr != def.Server.Addr || cfg.Database.MaxConns != def.Database.MaxConns || cfg.Log != def.Log {
+	if cfg.Tokens != def.Tokens || cfg.Security != def.Security || cfg.Worker != def.Worker || cfg.Audit != def.Audit || cfg.WebAuthn != def.WebAuthn || cfg.Server.Addr != def.Server.Addr || cfg.Server.MetricsAddr != def.Server.MetricsAddr || cfg.Database.MaxConns != def.Database.MaxConns || cfg.Log != def.Log {
 		t.Errorf("example values drifted from defaults:\n got %+v\nwant %+v", cfg.Tokens, def.Tokens)
 	}
 }

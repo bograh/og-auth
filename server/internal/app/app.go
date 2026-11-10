@@ -25,6 +25,7 @@ import (
 	"github.com/og-auth/og-auth/server/internal/jobs"
 	"github.com/og-auth/og-auth/server/internal/keys"
 	"github.com/og-auth/og-auth/server/internal/mail"
+	"github.com/og-auth/og-auth/server/internal/metrics"
 	"github.com/og-auth/og-auth/server/internal/password"
 	"github.com/og-auth/og-auth/server/internal/ratelimit"
 	"github.com/og-auth/og-auth/server/internal/revocation"
@@ -269,6 +270,13 @@ func (a *App) ServeListener(ctx context.Context, ln net.Listener) error {
 	if err := a.StartBackground(bgCtx); err != nil {
 		_ = ln.Close()
 		return err
+	}
+	if a.cfg.Server.MetricsAddr != "" {
+		go func() {
+			if err := metrics.Serve(bgCtx, a.cfg.Server.MetricsAddr); err != nil {
+				a.logger.Error("metrics listener failed", slog.Any("err", err))
+			}
+		}()
 	}
 
 	errCh := make(chan error, 1)

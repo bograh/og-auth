@@ -13,6 +13,7 @@ import (
 	"github.com/riverqueue/river"
 
 	"github.com/og-auth/og-auth/server/internal/db/dbgen"
+	"github.com/og-auth/og-auth/server/internal/metrics"
 	"github.com/og-auth/og-auth/server/internal/webhook"
 )
 
@@ -194,8 +195,11 @@ func (w *deliverWorker) Work(ctx context.Context, job *river.Job[DeliverArgs]) e
 		return err
 	}
 	if params.Status == "succeeded" {
+		metrics.WebhookDeliveries.WithLabelValues("succeeded").Inc()
+		metrics.WebhookLag.Observe(now.Sub(event.OccurredAt).Seconds())
 		return nil
 	}
+	metrics.WebhookDeliveries.WithLabelValues("failed").Inc()
 	if errors.Is(sendErr, webhook.ErrBlockedAddress) {
 		_ = q.MarkDeliveryDead(ctx, dbgen.MarkDeliveryDeadParams{ID: d.ID, Now: now})
 		return river.JobCancel(sendErr) // retrying will not change the address
