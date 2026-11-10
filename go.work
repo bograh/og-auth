@@ -1,6 +1,7 @@
 go 1.26.10
 
 use (
+	./e2e
 	./sdks/go
 	./server
 )
