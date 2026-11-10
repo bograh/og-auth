@@ -2,6 +2,7 @@ packages:
   - sdks/js
   - sdks/react
   - sdks/node
+  - sdks/nextjs
   - dashboard
   - examples/go-react/web
 

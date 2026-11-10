@@ -1,0 +1,35 @@
+{
+  "name": "@og-auth/nextjs",
+  "version": "0.0.0",
+  "description": "Og-Auth for Next.js App Router: server components, route handlers and middleware",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/client.tsx",
+    "./server": "./src/server.ts"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsup src/client.tsx src/server.ts --format esm --dts --clean --external react --external next --external @og-auth/react --external @og-auth/node",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@og-auth/node": "workspace:*",
+    "@og-auth/react": "workspace:*"
+  },
+  "peerDependencies": {
+    "next": ">=14",
+    "react": ">=18"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "@types/react": "^19.3.0",
+    "react": ">=18",
+    "typescript": "~5.9.3",
+    "vitest": "^5.1.0"
+  }
+}
