@@ -1,0 +1,146 @@
+// Package accesstoken issues and verifies the short-lived JWT access tokens
+// described in PRD §6.3.
+package accesstoken
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
+	"github.com/google/uuid"
+
+	"github.com/og-auth/og-auth/server/internal/keys"
+)
+
+// tokenType is the JOSE "typ" header (RFC 9068), which stops other JWTs
+// signed by the same keys from being accepted as access tokens.
+const tokenType = "at+jwt"
+
+// ErrInvalid is returned for every verification failure, so callers cannot
+// distinguish a bad signature from an expired or malformed token.
+var ErrInvalid = errors.New("accesstoken: invalid token")
+
+// allowedAlgs is the verification allowlist; "none" and HMAC are never accepted.
+var allowedAlgs = []jose.SignatureAlgorithm{jose.EdDSA, jose.ES256}
+
+// Claims are the access token claims.
+type Claims struct {
+	Subject   uuid.UUID // user ID
+	Audience  uuid.UUID // app ID
+	SessionID uuid.UUID
+	ID        string
+	IssuedAt  time.Time
+	ExpiresAt time.Time
+	AuthTime  time.Time
+	AMR       []string
+}
+
+type wireClaims struct {
+	jwt.Claims
+	SessionID string   `json:"sid"`
+	AuthTime  int64    `json:"auth_time"`
+	AMR       []string `json:"amr"`
+}
+
+// KeySource provides the signing key and the public key set.
+type KeySource interface {
+	Signer(ctx context.Context) (*keys.SigningKey, error)
+	JWKS(ctx context.Context) (*jose.JSONWebKeySet, error)
+}
+
+// Service issues and verifies access tokens for one issuer.
+type Service struct {
+	keys   KeySource
+	issuer string
+	now    func() time.Time
+}
+
+// New returns a Service. now defaults to time.Now.
+func New(keySource KeySource, issuer string, now func() time.Time) *Service {
+	if now == nil {
+		now = time.Now
+	}
+	return &Service{keys: keySource, issuer: issuer, now: now}
+}
+
+// Issue signs an access token. c.ID is generated when empty.
+func (s *Service) Issue(ctx context.Context, c Claims) (string, error) {
+	key, err := s.keys.Signer(ctx)
+	if err != nil {
+		return "", err
+	}
+	signer, err := jose.NewSigner(
+		jose.SigningKey{Algorithm: jose.SignatureAlgorithm(key.Alg), Key: jose.JSONWebKey{Key: key.Signer, KeyID: key.KID}},
+		(&jose.SignerOptions{}).WithType(tokenType),
+	)
+	if err != nil {
+		return "", fmt.Errorf("accesstoken: signer: %w", err)
+	}
+	if c.ID == "" {
+		c.ID = uuid.NewString()
+	}
+	token, err := jwt.Signed(signer).Claims(wireClaims{
+		Claims: jwt.Claims{
+			Issuer:   s.issuer,
+			Subject:  c.Subject.String(),
+			Audience: jwt.Audience{c.Audience.String()},
+			IssuedAt: jwt.NewNumericDate(c.IssuedAt),
+			Expiry:   jwt.NewNumericDate(c.ExpiresAt),
+			ID:       c.ID,
+		},
+		SessionID: c.SessionID.String(),
+		AuthTime:  c.AuthTime.Unix(),
+		AMR:       c.AMR,
+	}).Serialize()
+	if err != nil {
+		return "", fmt.Errorf("accesstoken: sign: %w", err)
+	}
+	return token, nil
+}
+
+// Verify checks the signature, type, issuer and expiry of token and returns
+// its claims. It does not check revocation; callers on the Og-Auth server
+// load the session for that.
+func (s *Service) Verify(ctx context.Context, token string) (*Claims, error) {
+	parsed, err := jwt.ParseSigned(token, allowedAlgs)
+	if err != nil || len(parsed.Headers) != 1 {
+		return nil, ErrInvalid
+	}
+	header := parsed.Headers[0]
+	if typ, _ := header.ExtraHeaders[jose.HeaderType].(string); typ != tokenType || header.KeyID == "" {
+		return nil, ErrInvalid
+	}
+	set, err := s.keys.JWKS(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("accesstoken: load keys: %w", err)
+	}
+	matches := set.Key(header.KeyID)
+	if len(matches) != 1 || matches[0].Algorithm != header.Algorithm {
+		return nil, ErrInvalid
+	}
+	var wc wireClaims
+	if err := parsed.Claims(matches[0].Key, &wc); err != nil {
+		return nil, ErrInvalid
+	}
+	// No leeway: this server issued the token and shares its clock source.
+	if err := wc.ValidateWithLeeway(jwt.Expected{Issuer: s.issuer, Time: s.now()}, 0); err != nil {
+		return nil, ErrInvalid
+	}
+	if wc.Expiry == nil || wc.IssuedAt == nil || len(wc.Audience) != 1 {
+		return nil, ErrInvalid
+	}
+	sub, err1 := uuid.Parse(wc.Subject)
+	aud, err2 := uuid.Parse(wc.Audience[0])
+	sid, err3 := uuid.Parse(wc.SessionID)
+	if err1 != nil || err2 != nil || err3 != nil {
+		return nil, ErrInvalid
+	}
+	return &Claims{
+		Subject: sub, Audience: aud, SessionID: sid, ID: wc.ID,
+		IssuedAt: wc.IssuedAt.Time(), ExpiresAt: wc.Expiry.Time(),
+		AuthTime: time.Unix(wc.AuthTime, 0), AMR: wc.AMR,
+	}, nil
+}

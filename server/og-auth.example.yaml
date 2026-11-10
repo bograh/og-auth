@@ -44,6 +44,21 @@ tokens:
   signing_alg: EdDSA           # or ES256
   key_rotation_interval: 2160h # 90 days
 
+security:
+  breach_check: hibp           # hibp | off. Sends only a 5-character hash prefix.
+  argon2:
+    memory_kib: 65536          # 64 MiB
+    iterations: 3
+    parallelism: 2
+  cookie_same_site: lax        # lax | strict
+  refresh_grace: 10s
+  # CIDRs of reverse proxies whose X-Forwarded-For is trusted, e.g. "10.0.0.0/8".
+  trusted_proxies: ""
+
+worker:
+  # Run background jobs (email, cleanup) inside `og-auth serve`.
+  enabled: true
+
 email:
   from: "Og-Auth <no-reply@example.com>"
   smtp:

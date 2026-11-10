@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"net/url"
 	"os"
 	"strings"
@@ -40,8 +41,39 @@ type Config struct {
 	Database  Database `yaml:"database"`
 	Redis     Redis    `yaml:"redis"`
 	Tokens    Tokens   `yaml:"tokens"`
+	Security  Security `yaml:"security"`
+	Worker    Worker   `yaml:"worker"`
 	Email     Email    `yaml:"email"`
 	Log       Log      `yaml:"log"`
+}
+
+// Security configures password hashing, breach checks, cookies and proxies.
+type Security struct {
+	// BreachCheck is "hibp" (Have I Been Pwned k-anonymity API) or "off".
+	BreachCheck string `yaml:"breach_check"`
+	Argon2      Argon2 `yaml:"argon2"`
+	// CookieSameSite is "lax" or "strict" (SEC-7).
+	CookieSameSite string `yaml:"cookie_same_site"`
+	// RefreshGrace is how long a just-rotated refresh token may be retried
+	// once, to tolerate concurrent tabs and network races (§6.3).
+	RefreshGrace time.Duration `yaml:"refresh_grace"`
+	// TrustedProxies is a comma-separated list of CIDRs whose
+	// X-Forwarded-For header is trusted for the client IP. Empty: trust none.
+	TrustedProxies string `yaml:"trusted_proxies"`
+}
+
+// Argon2 holds the argon2id cost parameters (SEC-1).
+type Argon2 struct {
+	MemoryKiB   int `yaml:"memory_kib"`
+	Iterations  int `yaml:"iterations"`
+	Parallelism int `yaml:"parallelism"`
+}
+
+// Worker configures background jobs (email delivery, cleanup).
+type Worker struct {
+	// Enabled runs the job worker inside `og-auth serve`. Disable it when
+	// running `og-auth worker` as a separate process.
+	Enabled bool `yaml:"enabled"`
 }
 
 // Server configures the HTTP listener.
@@ -119,8 +151,15 @@ func Default() Config {
 			SigningAlg:          "EdDSA",
 			KeyRotationInterval: 90 * 24 * time.Hour,
 		},
-		Email: Email{SMTP: SMTP{Port: 587, TLS: "starttls"}},
-		Log:   Log{Level: "info", Format: "json"},
+		Security: Security{
+			BreachCheck:    "hibp",
+			Argon2:         Argon2{MemoryKiB: 64 * 1024, Iterations: 3, Parallelism: 2},
+			CookieSameSite: "lax",
+			RefreshGrace:   10 * time.Second,
+		},
+		Worker: Worker{Enabled: true},
+		Email:  Email{SMTP: SMTP{Port: 587, TLS: "starttls"}},
+		Log:    Log{Level: "info", Format: "json"},
 	}
 }
 
@@ -234,6 +273,31 @@ func (c *Config) Validate() error {
 		fail("tokens.key_rotation_interval", "must be at least 24h")
 	}
 
+	sec := c.Security
+	if sec.BreachCheck != "hibp" && sec.BreachCheck != "off" {
+		fail("security.breach_check", `must be "hibp" or "off"`)
+	}
+	if sec.Argon2.Parallelism < 1 || sec.Argon2.Parallelism > 16 {
+		fail("security.argon2.parallelism", "must be between 1 and 16")
+	}
+	if sec.Argon2.Iterations < 1 || sec.Argon2.Iterations > 20 {
+		fail("security.argon2.iterations", "must be between 1 and 20")
+	}
+	if minMem := 19 * 1024; sec.Argon2.MemoryKiB < minMem && c.Env == EnvProduction {
+		fail("security.argon2.memory_kib", "must be at least %d (19 MiB) in production", minMem)
+	} else if sec.Argon2.MemoryKiB < 8*max(sec.Argon2.Parallelism, 1) || sec.Argon2.MemoryKiB > 1<<21 {
+		fail("security.argon2.memory_kib", "is out of range")
+	}
+	if sec.CookieSameSite != "lax" && sec.CookieSameSite != "strict" {
+		fail("security.cookie_same_site", `must be "lax" or "strict"`)
+	}
+	if sec.RefreshGrace < 0 || sec.RefreshGrace > time.Minute {
+		fail("security.refresh_grace", "must be between 0s and 1m")
+	}
+	if _, err := c.TrustedProxyPrefixes(); err != nil {
+		fail("security.trusted_proxies", "must be a comma-separated list of CIDRs such as 10.0.0.0/8")
+	}
+
 	if c.Email.SMTP.Host != "" {
 		if c.Email.From == "" {
 			fail("email.from", "is required when email.smtp.host is set")
@@ -273,6 +337,23 @@ func (c *Config) MasterKeyBytes() ([]byte, error) {
 		}
 	}
 	return nil, errors.New("config: master_key is not valid base64")
+}
+
+// TrustedProxyPrefixes parses security.trusted_proxies.
+func (c *Config) TrustedProxyPrefixes() ([]netip.Prefix, error) {
+	var out []netip.Prefix
+	for _, part := range strings.Split(c.Security.TrustedProxies, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		p, err := netip.ParsePrefix(part)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, nil
 }
 
 // Issuer is the token issuer: the public URL without a trailing slash.
