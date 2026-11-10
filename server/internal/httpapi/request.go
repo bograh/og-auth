@@ -217,6 +217,10 @@ func (s *Server) authContext(next http.Handler) http.Handler {
 			c.err = service.ErrUnauthenticated // API keys only open the Admin API
 		default:
 			c.user, c.err = s.deps.Service.Authenticate(ctx, token)
+			if c.err == nil && c.user.Session.Scopes != nil {
+				// Issued to a third-party relying party: userinfo only.
+				c.user, c.err = nil, service.ErrDelegatedToken
+			}
 			if c.err == nil {
 				ctx = service.WithProject(ctx, c.user.Session.ProjectID)
 			}
@@ -390,10 +394,11 @@ func (s *Server) cors(next http.Handler) http.Handler {
 		}
 		h := w.Header()
 		h.Add("Vary", "Origin")
-		public := strings.HasSuffix(r.URL.Path, "/.well-known/jwks.json")
 		switch {
-		case public:
-			h.Set("Access-Control-Allow-Origin", "*") // public keys: no credentials involved
+		case publicCORS(r.URL.Path):
+			// Keys, discovery and the OIDC protocol endpoints never use
+			// cookies: any origin may call them, without credentials.
+			h.Set("Access-Control-Allow-Origin", "*")
 		case s.originAllowed(r.Context(), origin):
 			h.Set("Access-Control-Allow-Origin", origin)
 			h.Set("Access-Control-Allow-Credentials", "true")
@@ -416,4 +421,19 @@ func (s *Server) cors(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// publicCORS lists paths any origin may call without credentials. The
+// relying parties of the OIDC provider call the token, userinfo and revoke
+// endpoints from their own origins; those requests authenticate with client
+// credentials or bearer tokens, never cookies. /oauth2/authorize is a
+// browser navigation, not a fetch.
+func publicCORS(path string) bool {
+	switch {
+	case strings.HasSuffix(path, "/.well-known/jwks.json"), strings.HasSuffix(path, "/.well-known/openid-configuration"):
+		return true
+	case path == "/oauth2/token", path == "/oauth2/userinfo", path == "/oauth2/revoke":
+		return true
+	}
+	return false
 }

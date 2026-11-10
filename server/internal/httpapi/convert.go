@@ -91,8 +91,11 @@ func toApp(a dbgen.App) api.App {
 	return api.App{
 		Id: a.ID, Name: a.Name, Type: api.AppType(a.Type), RedirectUris: a.RedirectUris, AllowedOrigins: a.AllowedOrigins,
 		TokenSettings: ts, AppUrl: a.AppUrl, CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt,
+		HasClientSecret: boolPtr(a.ClientSecretHash != nil),
 	}
 }
+
+func boolPtr(b bool) *bool { return &b }
 
 // toProvider never includes the client secret.
 func toProvider(p dbgen.OauthProvider) api.OAuthProvider {

@@ -378,7 +378,10 @@ func (s *Service) allowIP(ctx context.Context, scope string, meta RequestMeta, l
 // other project is unknown.
 func (s *Service) enterApp(ctx context.Context, id uuid.UUID) (context.Context, dbgen.App, error) {
 	app, err := s.q.GetApp(ctx, id)
-	if notFound(err) || (err == nil && app.Type == "m2m") {
+	// Machine clients have no users. Relying parties (oidc) only receive
+	// users through the authorization flow, never a first-party sign-in,
+	// whose session would open the whole user API.
+	if notFound(err) || (err == nil && (app.Type == "m2m" || app.Type == appTypeOIDC)) {
 		return ctx, dbgen.App{}, ErrUnknownApp
 	}
 	if err != nil {

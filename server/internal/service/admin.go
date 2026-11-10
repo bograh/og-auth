@@ -141,8 +141,9 @@ func (s *Service) AuthenticateAdmin(ctx context.Context, bearer string) (*AdminP
 	if scopes == nil {
 		return nil, ErrForbidden
 	}
-	// Operators acting through an impersonation session are not operators.
-	if p.Session.ImpersonatorID != nil {
+	// Operators acting through an impersonation session are not operators,
+	// and a token held by a third-party relying party is not theirs to use.
+	if p.Session.ImpersonatorID != nil || p.Session.Scopes != nil {
 		return nil, ErrForbidden
 	}
 	return &AdminPrincipal{Actor: Actor{Type: "admin", ID: p.User.ID.String()}, scopes: scopes, role: *p.User.AdminRole}, nil
@@ -605,7 +606,8 @@ func (s *Service) validateApp(in AppInput, appType string) *Error {
 		return validationError(FieldError{Field: "redirect_uris", Message: "At most 50 entries are allowed."})
 	}
 	for _, uri := range in.RedirectURIs {
-		if verr := s.checkURL("redirect_uris", uri, appType == "native"); verr != nil {
+		// Native apps and third-party relying parties may use custom schemes.
+		if verr := s.checkURL("redirect_uris", uri, appType == "native" || appType == appTypeOIDC); verr != nil {
 			return verr
 		}
 	}
@@ -637,8 +639,11 @@ func (s *Service) validateApp(in AppInput, appType string) *Error {
 
 // AdminCreateApp registers an app (DASH-4).
 func (s *Service) AdminCreateApp(ctx context.Context, meta RequestMeta, actor Actor, in AppInput) (dbgen.App, error) {
-	if in.Name == nil || in.Type == nil || !slices.Contains([]string{"spa", "web", "native", "m2m"}, *in.Type) {
-		return dbgen.App{}, validationError(FieldError{Field: "type", Message: "Name and a type of spa, web, native or m2m are required."})
+	if in.Name == nil || in.Type == nil || !slices.Contains([]string{"spa", "web", "native", "m2m", appTypeOIDC}, *in.Type) {
+		return dbgen.App{}, validationError(FieldError{Field: "type", Message: "Name and a type of spa, web, native, m2m or oidc are required."})
+	}
+	if *in.Type == appTypeOIDC && len(in.RedirectURIs) == 0 {
+		return dbgen.App{}, validationError(FieldError{Field: "redirect_uris", Message: "A relying party needs at least one redirect URI."})
 	}
 	if verr := s.validateApp(in, *in.Type); verr != nil {
 		return dbgen.App{}, verr
@@ -1063,7 +1068,7 @@ type PublicApp struct {
 // GetPublicApp returns an app's name and enabled social providers.
 func (s *Service) GetPublicApp(ctx context.Context, id uuid.UUID) (*PublicApp, error) {
 	app, err := s.q.GetApp(ctx, id)
-	if notFound(err) || (err == nil && app.Type == "m2m") {
+	if notFound(err) || (err == nil && (app.Type == "m2m" || app.Type == appTypeOIDC)) {
 		return nil, ErrNotFound
 	} else if err != nil {
 		return nil, fmt.Errorf("service: load app: %w", err)

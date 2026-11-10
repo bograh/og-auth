@@ -73,6 +73,7 @@ func (e AdminUpdateUserRequestStatus) Valid() bool {
 const (
 	M2m    AppType = "m2m"
 	Native AppType = "native"
+	Oidc   AppType = "oidc"
 	Spa    AppType = "spa"
 	Web    AppType = "web"
 )
@@ -83,6 +84,8 @@ func (e AppType) Valid() bool {
 	case M2m:
 		return true
 	case Native:
+		return true
+	case Oidc:
 		return true
 	case Spa:
 		return true
@@ -158,13 +161,13 @@ func (e AuthTokensStatus) Valid() bool {
 
 // Defines values for AuthTokensTokenType.
 const (
-	Bearer AuthTokensTokenType = "Bearer"
+	AuthTokensTokenTypeBearer AuthTokensTokenType = "Bearer"
 )
 
 // Valid indicates whether the value is a known member of the AuthTokensTokenType enum.
 func (e AuthTokensTokenType) Valid() bool {
 	switch e {
-	case Bearer:
+	case AuthTokensTokenTypeBearer:
 		return true
 	default:
 		return false
@@ -251,16 +254,16 @@ func (e ImportUserPasswordHashAlgorithm) Valid() bool {
 
 // Defines values for IntrospectRequestTokenTypeHint.
 const (
-	AccessToken  IntrospectRequestTokenTypeHint = "access_token"
-	RefreshToken IntrospectRequestTokenTypeHint = "refresh_token"
+	IntrospectRequestTokenTypeHintAccessToken  IntrospectRequestTokenTypeHint = "access_token"
+	IntrospectRequestTokenTypeHintRefreshToken IntrospectRequestTokenTypeHint = "refresh_token"
 )
 
 // Valid indicates whether the value is a known member of the IntrospectRequestTokenTypeHint enum.
 func (e IntrospectRequestTokenTypeHint) Valid() bool {
 	switch e {
-	case AccessToken:
+	case IntrospectRequestTokenTypeHintAccessToken:
 		return true
-	case RefreshToken:
+	case IntrospectRequestTokenTypeHintRefreshToken:
 		return true
 	default:
 		return false
@@ -369,6 +372,57 @@ func (e MfaVerifyRequestMethod) Valid() bool {
 	case MfaVerifyRequestMethodTotp:
 		return true
 	case MfaVerifyRequestMethodWebauthn:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for OAuthRevokeRequestTokenTypeHint.
+const (
+	OAuthRevokeRequestTokenTypeHintAccessToken  OAuthRevokeRequestTokenTypeHint = "access_token"
+	OAuthRevokeRequestTokenTypeHintRefreshToken OAuthRevokeRequestTokenTypeHint = "refresh_token"
+)
+
+// Valid indicates whether the value is a known member of the OAuthRevokeRequestTokenTypeHint enum.
+func (e OAuthRevokeRequestTokenTypeHint) Valid() bool {
+	switch e {
+	case OAuthRevokeRequestTokenTypeHintAccessToken:
+		return true
+	case OAuthRevokeRequestTokenTypeHintRefreshToken:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for OAuthTokenRequestGrantType.
+const (
+	OAuthTokenRequestGrantTypeAuthorizationCode OAuthTokenRequestGrantType = "authorization_code"
+	OAuthTokenRequestGrantTypeRefreshToken      OAuthTokenRequestGrantType = "refresh_token"
+)
+
+// Valid indicates whether the value is a known member of the OAuthTokenRequestGrantType enum.
+func (e OAuthTokenRequestGrantType) Valid() bool {
+	switch e {
+	case OAuthTokenRequestGrantTypeAuthorizationCode:
+		return true
+	case OAuthTokenRequestGrantTypeRefreshToken:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for OAuthTokenResponseTokenType.
+const (
+	OAuthTokenResponseTokenTypeBearer OAuthTokenResponseTokenType = "Bearer"
+)
+
+// Valid indicates whether the value is a known member of the OAuthTokenResponseTokenType enum.
+func (e OAuthTokenResponseTokenType) Valid() bool {
+	switch e {
+	case OAuthTokenResponseTokenTypeBearer:
 		return true
 	default:
 		return false
@@ -694,18 +748,23 @@ type App struct {
 
 	// AppUrl Page that emailed links (verify email, reset password) open. The
 	// SDK reads `og_action` and `og_token` from its query string.
-	AppUrl    *string            `json:"app_url,omitempty"`
-	CreatedAt time.Time          `json:"created_at"`
-	Id        openapi_types.UUID `json:"id"`
-	Name      string             `json:"name"`
+	AppUrl    *string   `json:"app_url,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+
+	// HasClientSecret A relying party with a secret is confidential; without one it is public (PKCE only).
+	HasClientSecret *bool              `json:"has_client_secret,omitempty"`
+	Id              openapi_types.UUID `json:"id"`
+	Name            string             `json:"name"`
 
 	// RedirectUris Matched exactly; wildcards are not allowed.
 	RedirectUris []string `json:"redirect_uris"`
 
 	// TokenSettings Per-app overrides, in seconds. Omitted values use the server defaults.
 	TokenSettings TokenSettings `json:"token_settings"`
-	Type          AppType       `json:"type"`
-	UpdatedAt     time.Time     `json:"updated_at"`
+
+	// Type `oidc` is a third-party relying party of the OpenID Connect provider.
+	Type      AppType   `json:"type"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // AppInput defines model for AppInput.
@@ -717,7 +776,9 @@ type AppInput struct {
 
 	// TokenSettings Per-app overrides, in seconds. Omitted values use the server defaults.
 	TokenSettings *TokenSettings `json:"token_settings,omitempty"`
-	Type          AppType        `json:"type"`
+
+	// Type `oidc` is a third-party relying party of the OpenID Connect provider.
+	Type AppType `json:"type"`
 }
 
 // AppList defines model for AppList.
@@ -730,7 +791,7 @@ type AppRef struct {
 	AppId openapi_types.UUID `json:"app_id"`
 }
 
-// AppType defines model for AppType.
+// AppType `oidc` is a third-party relying party of the OpenID Connect provider.
 type AppType string
 
 // AppUpdate defines model for AppUpdate.
@@ -800,6 +861,22 @@ type AuthTokensStatus string
 // AuthTokensTokenType defines model for AuthTokens.TokenType.
 type AuthTokensTokenType string
 
+// AuthorizationRequest defines model for AuthorizationRequest.
+type AuthorizationRequest struct {
+	ClientId   openapi_types.UUID `json:"client_id"`
+	ClientName string             `json:"client_name"`
+
+	// ConsentRequired False when every scope was granted before; the portal may approve without asking.
+	ConsentRequired bool `json:"consent_required"`
+
+	// NewScopes Requested scopes the user has not granted before.
+	NewScopes []string `json:"new_scopes"`
+
+	// ReauthenticationRequired The client asked for a fresh sign-in (prompt=login or max_age).
+	ReauthenticationRequired bool     `json:"reauthentication_required"`
+	Scopes                   []string `json:"scopes"`
+}
+
 // AuthorizationUrl defines model for AuthorizationUrl.
 type AuthorizationUrl struct {
 	AuthorizationUrl string `json:"authorization_url"`
@@ -841,6 +918,19 @@ type CheckStatus string
 // ConfirmTotpRequest defines model for ConfirmTotpRequest.
 type ConfirmTotpRequest struct {
 	Code string `json:"code"`
+}
+
+// ConnectedApp defines model for ConnectedApp.
+type ConnectedApp struct {
+	AppId     openapi_types.UUID `json:"app_id"`
+	GrantedAt time.Time          `json:"granted_at"`
+	Name      string             `json:"name"`
+	Scopes    []string           `json:"scopes"`
+}
+
+// ConnectedAppList defines model for ConnectedAppList.
+type ConnectedAppList struct {
+	Data []ConnectedApp `json:"data"`
 }
 
 // CsrfTokenResponse defines model for CsrfTokenResponse.
@@ -1173,6 +1263,13 @@ type MyOrganizationList struct {
 	Data []MyOrganization `json:"data"`
 }
 
+// OAuthError defines model for OAuthError.
+type OAuthError struct {
+	// Error Examples: invalid_grant
+	Error            string  `json:"error"`
+	ErrorDescription *string `json:"error_description,omitempty"`
+}
+
 // OAuthProvider defines model for OAuthProvider.
 type OAuthProvider struct {
 	ClientId  string             `json:"client_id"`
@@ -1182,6 +1279,76 @@ type OAuthProvider struct {
 	Scopes    []string           `json:"scopes"`
 	Type      ProviderType       `json:"type"`
 	UpdatedAt time.Time          `json:"updated_at"`
+}
+
+// OAuthRevokeRequest defines model for OAuthRevokeRequest.
+type OAuthRevokeRequest struct {
+	ClientId      *string                          `json:"client_id,omitempty"`
+	ClientSecret  *string                          `json:"client_secret,omitempty"`
+	Token         string                           `json:"token"`
+	TokenTypeHint *OAuthRevokeRequestTokenTypeHint `json:"token_type_hint,omitempty"`
+}
+
+// OAuthRevokeRequestTokenTypeHint defines model for OAuthRevokeRequest.TokenTypeHint.
+type OAuthRevokeRequestTokenTypeHint string
+
+// OAuthTokenRequest defines model for OAuthTokenRequest.
+type OAuthTokenRequest struct {
+	ClientId     *string                    `json:"client_id,omitempty"`
+	ClientSecret *string                    `json:"client_secret,omitempty"`
+	Code         *string                    `json:"code,omitempty"`
+	CodeVerifier *string                    `json:"code_verifier,omitempty"`
+	GrantType    OAuthTokenRequestGrantType `json:"grant_type"`
+	RedirectUri  *string                    `json:"redirect_uri,omitempty"`
+	RefreshToken *string                    `json:"refresh_token,omitempty"`
+}
+
+// OAuthTokenRequestGrantType defines model for OAuthTokenRequest.GrantType.
+type OAuthTokenRequestGrantType string
+
+// OAuthTokenResponse defines model for OAuthTokenResponse.
+type OAuthTokenResponse struct {
+	AccessToken string  `json:"access_token"`
+	ExpiresIn   int     `json:"expires_in"`
+	IdToken     *string `json:"id_token,omitempty"`
+
+	// RefreshToken Only with the offline_access scope.
+	RefreshToken *string                     `json:"refresh_token,omitempty"`
+	Scope        string                      `json:"scope"`
+	TokenType    OAuthTokenResponseTokenType `json:"token_type"`
+}
+
+// OAuthTokenResponseTokenType defines model for OAuthTokenResponse.TokenType.
+type OAuthTokenResponseTokenType string
+
+// OIDCSettings defines model for OIDCSettings.
+type OIDCSettings struct {
+	DiscoveryUrl string              `json:"discovery_url"`
+	Issuer       string              `json:"issuer"`
+	PortalAppId  *openapi_types.UUID `json:"portal_app_id,omitempty"`
+}
+
+// OIDCUserInfo defines model for OIDCUserInfo.
+type OIDCUserInfo struct {
+	Email                *string                `json:"email,omitempty"`
+	EmailVerified        *bool                  `json:"email_verified,omitempty"`
+	Locale               *string                `json:"locale,omitempty"`
+	Name                 *string                `json:"name,omitempty"`
+	Picture              *string                `json:"picture,omitempty"`
+	Sub                  string                 `json:"sub"`
+	UpdatedAt            *int                   `json:"updated_at,omitempty"`
+	AdditionalProperties map[string]interface{} `json:"-"`
+}
+
+// OpenIDConfiguration defines model for OpenIDConfiguration.
+type OpenIDConfiguration struct {
+	AuthorizationEndpoint string                 `json:"authorization_endpoint"`
+	Issuer                string                 `json:"issuer"`
+	JwksUri               string                 `json:"jwks_uri"`
+	RevocationEndpoint    *string                `json:"revocation_endpoint,omitempty"`
+	TokenEndpoint         string                 `json:"token_endpoint"`
+	UserinfoEndpoint      *string                `json:"userinfo_endpoint,omitempty"`
+	AdditionalProperties  map[string]interface{} `json:"-"`
 }
 
 // Operator defines model for Operator.
@@ -1727,6 +1894,20 @@ type Unauthorized = Problem
 // Unprocessable RFC 9457 Problem Details.
 type Unprocessable = Problem
 
+// Oauth2AuthorizeParams defines parameters for Oauth2Authorize.
+type Oauth2AuthorizeParams struct {
+	ResponseType        *string `form:"response_type,omitempty" json:"response_type,omitempty"`
+	ClientId            string  `form:"client_id" json:"client_id"`
+	RedirectUri         string  `form:"redirect_uri" json:"redirect_uri"`
+	Scope               *string `form:"scope,omitempty" json:"scope,omitempty"`
+	State               *string `form:"state,omitempty" json:"state,omitempty"`
+	Nonce               *string `form:"nonce,omitempty" json:"nonce,omitempty"`
+	CodeChallenge       *string `form:"code_challenge,omitempty" json:"code_challenge,omitempty"`
+	CodeChallengeMethod *string `form:"code_challenge_method,omitempty" json:"code_challenge_method,omitempty"`
+	Prompt              *string `form:"prompt,omitempty" json:"prompt,omitempty"`
+	MaxAge              *string `form:"max_age,omitempty" json:"max_age,omitempty"`
+}
+
 // AdminCreateApiKeyParams defines parameters for AdminCreateApiKey.
 type AdminCreateApiKeyParams struct {
 	// IdempotencyKey Unique value per logical request. Retrying with the same key returns
@@ -1754,6 +1935,11 @@ type AdminListAuditEventsParams struct {
 
 	// Cursor Opaque cursor from a previous page's `next_cursor`.
 	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// AdminSetOIDCSettingsJSONBody defines parameters for AdminSetOIDCSettings.
+type AdminSetOIDCSettingsJSONBody struct {
+	PortalAppId *openapi_types.UUID `json:"portal_app_id,omitempty"`
 }
 
 // AdminListOrgsParams defines parameters for AdminListOrgs.
@@ -1839,6 +2025,11 @@ type CompleteOAuthParams struct {
 	Error *string `form:"error,omitempty" json:"error,omitempty"`
 }
 
+// DecideAuthorizationRequestJSONBody defines parameters for DecideAuthorizationRequest.
+type DecideAuthorizationRequestJSONBody struct {
+	Approve bool `json:"approve"`
+}
+
 // GetRevocationsParams defines parameters for GetRevocations.
 type GetRevocationsParams struct {
 	// Since Only return revocations at or after this instant.
@@ -1864,6 +2055,12 @@ type RefreshTokenParams struct {
 	XCSRFToken *CsrfToken `json:"X-CSRF-Token,omitempty"`
 }
 
+// Oauth2RevokeFormdataRequestBody defines body for Oauth2Revoke for application/x-www-form-urlencoded ContentType.
+type Oauth2RevokeFormdataRequestBody = OAuthRevokeRequest
+
+// Oauth2TokenFormdataRequestBody defines body for Oauth2Token for application/x-www-form-urlencoded ContentType.
+type Oauth2TokenFormdataRequestBody = OAuthTokenRequest
+
 // AdminCreateApiKeyJSONRequestBody defines body for AdminCreateApiKey for application/json ContentType.
 type AdminCreateApiKeyJSONRequestBody = ApiKeyInput
 
@@ -1884,6 +2081,9 @@ type AdminIntrospectJSONRequestBody = IntrospectRequest
 
 // AdminIntrospectFormdataRequestBody defines body for AdminIntrospect for application/x-www-form-urlencoded ContentType.
 type AdminIntrospectFormdataRequestBody = IntrospectRequest
+
+// AdminSetOIDCSettingsJSONRequestBody defines body for AdminSetOIDCSettings for application/json ContentType.
+type AdminSetOIDCSettingsJSONRequestBody AdminSetOIDCSettingsJSONBody
 
 // AdminSetOperatorRoleJSONRequestBody defines body for AdminSetOperatorRole for application/json ContentType.
 type AdminSetOperatorRoleJSONRequestBody = OperatorRoleRequest
@@ -1984,6 +2184,9 @@ type VerifyMfaChallengeJSONRequestBody = MfaVerifyRequest
 // BeginPasskeyMfaJSONRequestBody defines body for BeginPasskeyMfa for application/json ContentType.
 type BeginPasskeyMfaJSONRequestBody = MfaTokenRequest
 
+// DecideAuthorizationRequestJSONRequestBody defines body for DecideAuthorizationRequest for application/json ContentType.
+type DecideAuthorizationRequestJSONRequestBody DecideAuthorizationRequestJSONBody
+
 // ForgotPasswordJSONRequestBody defines body for ForgotPassword for application/json ContentType.
 type ForgotPasswordJSONRequestBody = ForgotPasswordRequest
 
@@ -2016,6 +2219,297 @@ type BeginPasskeyRegistrationJSONRequestBody = PasskeyRegisterBeginRequest
 
 // FinishPasskeyRegistrationJSONRequestBody defines body for FinishPasskeyRegistration for application/json ContentType.
 type FinishPasskeyRegistrationJSONRequestBody = PasskeyResponse
+
+// Getter for additional properties for OIDCUserInfo. Returns the specified
+// element and whether it was found
+func (a OIDCUserInfo) Get(fieldName string) (value interface{}, found bool) {
+	if a.AdditionalProperties != nil {
+		value, found = a.AdditionalProperties[fieldName]
+	}
+	return
+}
+
+// Setter for additional properties for OIDCUserInfo
+func (a *OIDCUserInfo) Set(fieldName string, value interface{}) {
+	if a.AdditionalProperties == nil {
+		a.AdditionalProperties = make(map[string]interface{})
+	}
+	a.AdditionalProperties[fieldName] = value
+}
+
+// Override default JSON handling for OIDCUserInfo to handle AdditionalProperties
+func (a *OIDCUserInfo) UnmarshalJSON(b []byte) error {
+	object := make(map[string]json.RawMessage)
+	err := json.Unmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["email"]; found {
+		err = json.Unmarshal(raw, &a.Email)
+		if err != nil {
+			return fmt.Errorf("error reading 'email': %w", err)
+		}
+		delete(object, "email")
+	}
+
+	if raw, found := object["email_verified"]; found {
+		err = json.Unmarshal(raw, &a.EmailVerified)
+		if err != nil {
+			return fmt.Errorf("error reading 'email_verified': %w", err)
+		}
+		delete(object, "email_verified")
+	}
+
+	if raw, found := object["locale"]; found {
+		err = json.Unmarshal(raw, &a.Locale)
+		if err != nil {
+			return fmt.Errorf("error reading 'locale': %w", err)
+		}
+		delete(object, "locale")
+	}
+
+	if raw, found := object["name"]; found {
+		err = json.Unmarshal(raw, &a.Name)
+		if err != nil {
+			return fmt.Errorf("error reading 'name': %w", err)
+		}
+		delete(object, "name")
+	}
+
+	if raw, found := object["picture"]; found {
+		err = json.Unmarshal(raw, &a.Picture)
+		if err != nil {
+			return fmt.Errorf("error reading 'picture': %w", err)
+		}
+		delete(object, "picture")
+	}
+
+	if raw, found := object["sub"]; found {
+		err = json.Unmarshal(raw, &a.Sub)
+		if err != nil {
+			return fmt.Errorf("error reading 'sub': %w", err)
+		}
+		delete(object, "sub")
+	}
+
+	if raw, found := object["updated_at"]; found {
+		err = json.Unmarshal(raw, &a.UpdatedAt)
+		if err != nil {
+			return fmt.Errorf("error reading 'updated_at': %w", err)
+		}
+		delete(object, "updated_at")
+	}
+
+	if len(object) != 0 {
+		a.AdditionalProperties = make(map[string]interface{})
+		for fieldName, fieldBuf := range object {
+			var fieldVal interface{}
+			err := json.Unmarshal(fieldBuf, &fieldVal)
+			if err != nil {
+				return fmt.Errorf("error unmarshaling field %s: %w", fieldName, err)
+			}
+			a.AdditionalProperties[fieldName] = fieldVal
+		}
+	}
+	return nil
+}
+
+// Override default JSON handling for OIDCUserInfo to handle AdditionalProperties
+func (a OIDCUserInfo) MarshalJSON() ([]byte, error) {
+	var err error
+	object := make(map[string]json.RawMessage)
+
+	if a.Email != nil {
+		object["email"], err = json.Marshal(a.Email)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'email': %w", err)
+		}
+	}
+
+	if a.EmailVerified != nil {
+		object["email_verified"], err = json.Marshal(a.EmailVerified)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'email_verified': %w", err)
+		}
+	}
+
+	if a.Locale != nil {
+		object["locale"], err = json.Marshal(a.Locale)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'locale': %w", err)
+		}
+	}
+
+	if a.Name != nil {
+		object["name"], err = json.Marshal(a.Name)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'name': %w", err)
+		}
+	}
+
+	if a.Picture != nil {
+		object["picture"], err = json.Marshal(a.Picture)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'picture': %w", err)
+		}
+	}
+
+	object["sub"], err = json.Marshal(a.Sub)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'sub': %w", err)
+	}
+
+	if a.UpdatedAt != nil {
+		object["updated_at"], err = json.Marshal(a.UpdatedAt)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'updated_at': %w", err)
+		}
+	}
+
+	for fieldName, field := range a.AdditionalProperties {
+		object[fieldName], err = json.Marshal(field)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling '%s': %w", fieldName, err)
+		}
+	}
+	return json.Marshal(object)
+}
+
+// Getter for additional properties for OpenIDConfiguration. Returns the specified
+// element and whether it was found
+func (a OpenIDConfiguration) Get(fieldName string) (value interface{}, found bool) {
+	if a.AdditionalProperties != nil {
+		value, found = a.AdditionalProperties[fieldName]
+	}
+	return
+}
+
+// Setter for additional properties for OpenIDConfiguration
+func (a *OpenIDConfiguration) Set(fieldName string, value interface{}) {
+	if a.AdditionalProperties == nil {
+		a.AdditionalProperties = make(map[string]interface{})
+	}
+	a.AdditionalProperties[fieldName] = value
+}
+
+// Override default JSON handling for OpenIDConfiguration to handle AdditionalProperties
+func (a *OpenIDConfiguration) UnmarshalJSON(b []byte) error {
+	object := make(map[string]json.RawMessage)
+	err := json.Unmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["authorization_endpoint"]; found {
+		err = json.Unmarshal(raw, &a.AuthorizationEndpoint)
+		if err != nil {
+			return fmt.Errorf("error reading 'authorization_endpoint': %w", err)
+		}
+		delete(object, "authorization_endpoint")
+	}
+
+	if raw, found := object["issuer"]; found {
+		err = json.Unmarshal(raw, &a.Issuer)
+		if err != nil {
+			return fmt.Errorf("error reading 'issuer': %w", err)
+		}
+		delete(object, "issuer")
+	}
+
+	if raw, found := object["jwks_uri"]; found {
+		err = json.Unmarshal(raw, &a.JwksUri)
+		if err != nil {
+			return fmt.Errorf("error reading 'jwks_uri': %w", err)
+		}
+		delete(object, "jwks_uri")
+	}
+
+	if raw, found := object["revocation_endpoint"]; found {
+		err = json.Unmarshal(raw, &a.RevocationEndpoint)
+		if err != nil {
+			return fmt.Errorf("error reading 'revocation_endpoint': %w", err)
+		}
+		delete(object, "revocation_endpoint")
+	}
+
+	if raw, found := object["token_endpoint"]; found {
+		err = json.Unmarshal(raw, &a.TokenEndpoint)
+		if err != nil {
+			return fmt.Errorf("error reading 'token_endpoint': %w", err)
+		}
+		delete(object, "token_endpoint")
+	}
+
+	if raw, found := object["userinfo_endpoint"]; found {
+		err = json.Unmarshal(raw, &a.UserinfoEndpoint)
+		if err != nil {
+			return fmt.Errorf("error reading 'userinfo_endpoint': %w", err)
+		}
+		delete(object, "userinfo_endpoint")
+	}
+
+	if len(object) != 0 {
+		a.AdditionalProperties = make(map[string]interface{})
+		for fieldName, fieldBuf := range object {
+			var fieldVal interface{}
+			err := json.Unmarshal(fieldBuf, &fieldVal)
+			if err != nil {
+				return fmt.Errorf("error unmarshaling field %s: %w", fieldName, err)
+			}
+			a.AdditionalProperties[fieldName] = fieldVal
+		}
+	}
+	return nil
+}
+
+// Override default JSON handling for OpenIDConfiguration to handle AdditionalProperties
+func (a OpenIDConfiguration) MarshalJSON() ([]byte, error) {
+	var err error
+	object := make(map[string]json.RawMessage)
+
+	object["authorization_endpoint"], err = json.Marshal(a.AuthorizationEndpoint)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'authorization_endpoint': %w", err)
+	}
+
+	object["issuer"], err = json.Marshal(a.Issuer)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'issuer': %w", err)
+	}
+
+	object["jwks_uri"], err = json.Marshal(a.JwksUri)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'jwks_uri': %w", err)
+	}
+
+	if a.RevocationEndpoint != nil {
+		object["revocation_endpoint"], err = json.Marshal(a.RevocationEndpoint)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'revocation_endpoint': %w", err)
+		}
+	}
+
+	object["token_endpoint"], err = json.Marshal(a.TokenEndpoint)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'token_endpoint': %w", err)
+	}
+
+	if a.UserinfoEndpoint != nil {
+		object["userinfo_endpoint"], err = json.Marshal(a.UserinfoEndpoint)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'userinfo_endpoint': %w", err)
+		}
+	}
+
+	for fieldName, field := range a.AdditionalProperties {
+		object[fieldName], err = json.Marshal(field)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling '%s': %w", fieldName, err)
+		}
+	}
+	return json.Marshal(object)
+}
 
 // AsAuthTokens returns the union data inside the AuthResult as a AuthTokens
 func (t AuthResult) AsAuthTokens() (AuthTokens, error) {
@@ -2123,15 +2617,36 @@ type ServerInterface interface {
 	// GetJwks Public signing keys
 	// (GET /.well-known/jwks.json)
 	GetJwks(w http.ResponseWriter, r *http.Request)
+	// GetOpenIDConfiguration OpenID Provider metadata
+	// (GET /.well-known/openid-configuration)
+	GetOpenIDConfiguration(w http.ResponseWriter, r *http.Request)
 	// GetHealthz Liveness probe
 	// (GET /healthz)
 	GetHealthz(w http.ResponseWriter, r *http.Request)
+	// Oauth2Authorize Start an authorization request
+	// (GET /oauth2/authorize)
+	Oauth2Authorize(w http.ResponseWriter, r *http.Request, params Oauth2AuthorizeParams)
+	// Oauth2Revoke Revoke a token (RFC 7009)
+	// (POST /oauth2/revoke)
+	Oauth2Revoke(w http.ResponseWriter, r *http.Request)
+	// Oauth2Token Exchange a code or refresh token
+	// (POST /oauth2/token)
+	Oauth2Token(w http.ResponseWriter, r *http.Request)
+	// Oauth2UserInfo Claims about the signed-in user
+	// (GET /oauth2/userinfo)
+	Oauth2UserInfo(w http.ResponseWriter, r *http.Request)
+	// Oauth2UserInfoPost Claims about the signed-in user (POST)
+	// (POST /oauth2/userinfo)
+	Oauth2UserInfoPost(w http.ResponseWriter, r *http.Request)
 	// GetReadyz Readiness probe
 	// (GET /readyz)
 	GetReadyz(w http.ResponseWriter, r *http.Request)
 	// GetJwksV1 Public signing keys (versioned alias)
 	// (GET /v1/.well-known/jwks.json)
 	GetJwksV1(w http.ResponseWriter, r *http.Request)
+	// GetOpenIDConfigurationV1 OpenID Provider metadata (alias)
+	// (GET /v1/.well-known/openid-configuration)
+	GetOpenIDConfigurationV1(w http.ResponseWriter, r *http.Request)
 	// AdminListApiKeys List API keys
 	// (GET /v1/admin/api-keys)
 	AdminListApiKeys(w http.ResponseWriter, r *http.Request)
@@ -2159,6 +2674,9 @@ type ServerInterface interface {
 	// AdminUpdateApp Update an app
 	// (PATCH /v1/admin/apps/{app_id})
 	AdminUpdateApp(w http.ResponseWriter, r *http.Request, appId AppId)
+	// AdminRotateClientSecret Issue a relying party a new client secret
+	// (POST /v1/admin/apps/{app_id}/client-secret)
+	AdminRotateClientSecret(w http.ResponseWriter, r *http.Request, appId AppId)
 	// AdminListAuditEvents Query the audit log
 	// (GET /v1/admin/audit-events)
 	AdminListAuditEvents(w http.ResponseWriter, r *http.Request, params AdminListAuditEventsParams)
@@ -2180,6 +2698,12 @@ type ServerInterface interface {
 	// AdminWhoAmI What the caller may do
 	// (GET /v1/admin/me)
 	AdminWhoAmI(w http.ResponseWriter, r *http.Request)
+	// AdminGetOIDCSettings OpenID provider settings for the project
+	// (GET /v1/admin/oidc)
+	AdminGetOIDCSettings(w http.ResponseWriter, r *http.Request)
+	// AdminSetOIDCSettings Set the project's portal app
+	// (PUT /v1/admin/oidc)
+	AdminSetOIDCSettings(w http.ResponseWriter, r *http.Request)
 	// AdminListOperators List dashboard operators
 	// (GET /v1/admin/operators)
 	AdminListOperators(w http.ResponseWriter, r *http.Request)
@@ -2372,6 +2896,12 @@ type ServerInterface interface {
 	// UpdateMe Update my profile
 	// (PATCH /v1/me)
 	UpdateMe(w http.ResponseWriter, r *http.Request)
+	// ListConnectedApps Third-party apps the user signed in to
+	// (GET /v1/me/connected-apps)
+	ListConnectedApps(w http.ResponseWriter, r *http.Request)
+	// DisconnectApp Remove a third-party app's access
+	// (DELETE /v1/me/connected-apps/{app_id})
+	DisconnectApp(w http.ResponseWriter, r *http.Request, appId AppId)
 	// ChangeMyEmail Start an email change
 	// (POST /v1/me/email)
 	ChangeMyEmail(w http.ResponseWriter, r *http.Request)
@@ -2438,6 +2968,12 @@ type ServerInterface interface {
 	// CompleteOAuth Social login callback
 	// (GET /v1/oauth/{provider}/callback)
 	CompleteOAuth(w http.ResponseWriter, r *http.Request, provider Provider, params CompleteOAuthParams)
+	// GetAuthorizationRequest Describe a pending authorization request (portal)
+	// (GET /v1/oauth2/requests/{request_id})
+	GetAuthorizationRequest(w http.ResponseWriter, r *http.Request, requestId string)
+	// DecideAuthorizationRequest Approve or deny an authorization request (portal)
+	// (POST /v1/oauth2/requests/{request_id}/decision)
+	DecideAuthorizationRequest(w http.ResponseWriter, r *http.Request, requestId string)
 	// ForgotPassword Request a password reset email
 	// (POST /v1/password/forgot)
 	ForgotPassword(w http.ResponseWriter, r *http.Request)
@@ -2492,9 +3028,45 @@ func (_ Unimplemented) GetJwks(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetOpenIDConfiguration OpenID Provider metadata
+// (GET /.well-known/openid-configuration)
+func (_ Unimplemented) GetOpenIDConfiguration(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // GetHealthz Liveness probe
 // (GET /healthz)
 func (_ Unimplemented) GetHealthz(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Oauth2Authorize Start an authorization request
+// (GET /oauth2/authorize)
+func (_ Unimplemented) Oauth2Authorize(w http.ResponseWriter, r *http.Request, params Oauth2AuthorizeParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Oauth2Revoke Revoke a token (RFC 7009)
+// (POST /oauth2/revoke)
+func (_ Unimplemented) Oauth2Revoke(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Oauth2Token Exchange a code or refresh token
+// (POST /oauth2/token)
+func (_ Unimplemented) Oauth2Token(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Oauth2UserInfo Claims about the signed-in user
+// (GET /oauth2/userinfo)
+func (_ Unimplemented) Oauth2UserInfo(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Oauth2UserInfoPost Claims about the signed-in user (POST)
+// (POST /oauth2/userinfo)
+func (_ Unimplemented) Oauth2UserInfoPost(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2507,6 +3079,12 @@ func (_ Unimplemented) GetReadyz(w http.ResponseWriter, r *http.Request) {
 // GetJwksV1 Public signing keys (versioned alias)
 // (GET /v1/.well-known/jwks.json)
 func (_ Unimplemented) GetJwksV1(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetOpenIDConfigurationV1 OpenID Provider metadata (alias)
+// (GET /v1/.well-known/openid-configuration)
+func (_ Unimplemented) GetOpenIDConfigurationV1(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2564,6 +3142,12 @@ func (_ Unimplemented) AdminUpdateApp(w http.ResponseWriter, r *http.Request, ap
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// AdminRotateClientSecret Issue a relying party a new client secret
+// (POST /v1/admin/apps/{app_id}/client-secret)
+func (_ Unimplemented) AdminRotateClientSecret(w http.ResponseWriter, r *http.Request, appId AppId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // AdminListAuditEvents Query the audit log
 // (GET /v1/admin/audit-events)
 func (_ Unimplemented) AdminListAuditEvents(w http.ResponseWriter, r *http.Request, params AdminListAuditEventsParams) {
@@ -2603,6 +3187,18 @@ func (_ Unimplemented) AdminIntrospect(w http.ResponseWriter, r *http.Request) {
 // AdminWhoAmI What the caller may do
 // (GET /v1/admin/me)
 func (_ Unimplemented) AdminWhoAmI(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminGetOIDCSettings OpenID provider settings for the project
+// (GET /v1/admin/oidc)
+func (_ Unimplemented) AdminGetOIDCSettings(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminSetOIDCSettings Set the project's portal app
+// (PUT /v1/admin/oidc)
+func (_ Unimplemented) AdminSetOIDCSettings(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2990,6 +3586,18 @@ func (_ Unimplemented) UpdateMe(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// ListConnectedApps Third-party apps the user signed in to
+// (GET /v1/me/connected-apps)
+func (_ Unimplemented) ListConnectedApps(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DisconnectApp Remove a third-party app's access
+// (DELETE /v1/me/connected-apps/{app_id})
+func (_ Unimplemented) DisconnectApp(w http.ResponseWriter, r *http.Request, appId AppId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // ChangeMyEmail Start an email change
 // (POST /v1/me/email)
 func (_ Unimplemented) ChangeMyEmail(w http.ResponseWriter, r *http.Request) {
@@ -3122,6 +3730,18 @@ func (_ Unimplemented) CompleteOAuth(w http.ResponseWriter, r *http.Request, pro
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetAuthorizationRequest Describe a pending authorization request (portal)
+// (GET /v1/oauth2/requests/{request_id})
+func (_ Unimplemented) GetAuthorizationRequest(w http.ResponseWriter, r *http.Request, requestId string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DecideAuthorizationRequest Approve or deny an authorization request (portal)
+// (POST /v1/oauth2/requests/{request_id}/decision)
+func (_ Unimplemented) DecideAuthorizationRequest(w http.ResponseWriter, r *http.Request, requestId string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // ForgotPassword Request a password reset email
 // (POST /v1/password/forgot)
 func (_ Unimplemented) ForgotPassword(w http.ResponseWriter, r *http.Request) {
@@ -3229,11 +3849,231 @@ func (siw *ServerInterfaceWrapper) GetJwks(w http.ResponseWriter, r *http.Reques
 	handler.ServeHTTP(w, r)
 }
 
+// GetOpenIDConfiguration operation middleware
+func (siw *ServerInterfaceWrapper) GetOpenIDConfiguration(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetOpenIDConfiguration(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetHealthz operation middleware
 func (siw *ServerInterfaceWrapper) GetHealthz(w http.ResponseWriter, r *http.Request) {
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetHealthz(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// Oauth2Authorize operation middleware
+func (siw *ServerInterfaceWrapper) Oauth2Authorize(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params Oauth2AuthorizeParams
+
+	// ------------- Optional query parameter "response_type" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "response_type", r.URL.Query(), &params.ResponseType, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "response_type"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "response_type", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "client_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "client_id", r.URL.Query(), &params.ClientId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "client_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "client_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "redirect_uri" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "redirect_uri", r.URL.Query(), &params.RedirectUri, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "redirect_uri"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "redirect_uri", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "scope" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "scope", r.URL.Query(), &params.Scope, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "scope"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "scope", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "state" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "state", r.URL.Query(), &params.State, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "state"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "state", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "nonce" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "nonce", r.URL.Query(), &params.Nonce, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "nonce"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "nonce", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "code_challenge" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "code_challenge", r.URL.Query(), &params.CodeChallenge, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "code_challenge"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "code_challenge", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "code_challenge_method" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "code_challenge_method", r.URL.Query(), &params.CodeChallengeMethod, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "code_challenge_method"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "code_challenge_method", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "prompt" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "prompt", r.URL.Query(), &params.Prompt, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "prompt"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "prompt", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "max_age" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "max_age", r.URL.Query(), &params.MaxAge, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "max_age"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "max_age", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.Oauth2Authorize(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// Oauth2Revoke operation middleware
+func (siw *ServerInterfaceWrapper) Oauth2Revoke(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.Oauth2Revoke(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// Oauth2Token operation middleware
+func (siw *ServerInterfaceWrapper) Oauth2Token(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.Oauth2Token(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// Oauth2UserInfo operation middleware
+func (siw *ServerInterfaceWrapper) Oauth2UserInfo(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.Oauth2UserInfo(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// Oauth2UserInfoPost operation middleware
+func (siw *ServerInterfaceWrapper) Oauth2UserInfoPost(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.Oauth2UserInfoPost(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3262,6 +4102,20 @@ func (siw *ServerInterfaceWrapper) GetJwksV1(w http.ResponseWriter, r *http.Requ
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetJwksV1(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetOpenIDConfigurationV1 operation middleware
+func (siw *ServerInterfaceWrapper) GetOpenIDConfigurationV1(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetOpenIDConfigurationV1(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3502,6 +4356,32 @@ func (siw *ServerInterfaceWrapper) AdminUpdateApp(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AdminUpdateApp(w, r, appId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminRotateClientSecret operation middleware
+func (siw *ServerInterfaceWrapper) AdminRotateClientSecret(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "app_id" -------------
+	var appId AppId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "app_id", chi.URLParam(r, "app_id"), &appId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "app_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminRotateClientSecret(w, r, appId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3759,6 +4639,34 @@ func (siw *ServerInterfaceWrapper) AdminWhoAmI(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AdminWhoAmI(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminGetOIDCSettings operation middleware
+func (siw *ServerInterfaceWrapper) AdminGetOIDCSettings(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminGetOIDCSettings(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminSetOIDCSettings operation middleware
+func (siw *ServerInterfaceWrapper) AdminSetOIDCSettings(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminSetOIDCSettings(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -5430,6 +6338,46 @@ func (siw *ServerInterfaceWrapper) UpdateMe(w http.ResponseWriter, r *http.Reque
 	handler.ServeHTTP(w, r)
 }
 
+// ListConnectedApps operation middleware
+func (siw *ServerInterfaceWrapper) ListConnectedApps(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListConnectedApps(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DisconnectApp operation middleware
+func (siw *ServerInterfaceWrapper) DisconnectApp(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "app_id" -------------
+	var appId AppId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "app_id", chi.URLParam(r, "app_id"), &appId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "app_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DisconnectApp(w, r, appId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ChangeMyEmail operation middleware
 func (siw *ServerInterfaceWrapper) ChangeMyEmail(w http.ResponseWriter, r *http.Request) {
 
@@ -5916,6 +6864,58 @@ func (siw *ServerInterfaceWrapper) CompleteOAuth(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CompleteOAuth(w, r, provider, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetAuthorizationRequest operation middleware
+func (siw *ServerInterfaceWrapper) GetAuthorizationRequest(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "request_id" -------------
+	var requestId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "request_id", chi.URLParam(r, "request_id"), &requestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "request_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAuthorizationRequest(w, r, requestId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DecideAuthorizationRequest operation middleware
+func (siw *ServerInterfaceWrapper) DecideAuthorizationRequest(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "request_id" -------------
+	var requestId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "request_id", chi.URLParam(r, "request_id"), &requestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "request_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DecideAuthorizationRequest(w, r, requestId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -6645,6 +7645,48 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Patch(options.BaseURL+"/v1/admin/roles/{role_id}", wrapper.AdminUpdateRole)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/.well-known/openid-configuration", wrapper.GetOpenIDConfiguration)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/.well-known/openid-configuration", wrapper.GetOpenIDConfigurationV1)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/oauth2/authorize", wrapper.Oauth2Authorize)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/oauth2/token", wrapper.Oauth2Token)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/oauth2/userinfo", wrapper.Oauth2UserInfo)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/oauth2/userinfo", wrapper.Oauth2UserInfoPost)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/oauth2/revoke", wrapper.Oauth2Revoke)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/oauth2/requests/{request_id}", wrapper.GetAuthorizationRequest)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/oauth2/requests/{request_id}/decision", wrapper.DecideAuthorizationRequest)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/me/connected-apps", wrapper.ListConnectedApps)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/v1/me/connected-apps/{app_id}", wrapper.DisconnectApp)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/admin/oidc", wrapper.AdminGetOIDCSettings)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/v1/admin/oidc", wrapper.AdminSetOIDCSettings)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/admin/apps/{app_id}/client-secret", wrapper.AdminRotateClientSecret)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/admin/projects", wrapper.AdminListProjects)

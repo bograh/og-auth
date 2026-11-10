@@ -49,6 +49,11 @@ tags:
     description: Liveness, readiness and key discovery.
   - name: auth
     description: Public sign-up, sign-in and token endpoints.
+  - name: oidc
+    description: |
+      Og-Auth as an OpenID Connect provider: third-party relying parties
+      (apps of type `oidc`) sign users in with the authorization code flow
+      and PKCE. Their tokens open `/oauth2/userinfo` only.
   - name: me
     description: Self-service endpoints for the signed-in user.
   - name: revocations
@@ -2006,6 +2011,287 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
+  /.well-known/openid-configuration:
+    get:
+      tags: [oidc]
+      operationId: getOpenIDConfiguration
+      summary: OpenID Provider metadata
+      description: OIDC Discovery 1.0. One issuer serves every project.
+      responses:
+        "200":
+          description: Provider metadata.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OpenIDConfiguration" }
+
+  /v1/.well-known/openid-configuration:
+    get:
+      tags: [oidc]
+      operationId: getOpenIDConfigurationV1
+      summary: OpenID Provider metadata (alias)
+      description: Alias of `/.well-known/openid-configuration`.
+      responses:
+        "200":
+          description: Provider metadata.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OpenIDConfiguration" }
+
+  /oauth2/authorize:
+    get:
+      tags: [oidc]
+      operationId: oauth2Authorize
+      summary: Start an authorization request
+      description: |
+        Validates the request and redirects to the project's portal app with
+        `og_action=authorize`, where the user signs in and consents. Errors
+        about the request are sent back to the redirect URI; an unknown
+        client or unregistered redirect URI is shown instead, never
+        redirected. PKCE (S256) and the `openid` scope are required; missing
+        ones are reported to the redirect URI.
+      parameters:
+        - { name: response_type, in: query, schema: { type: string, examples: [code] } }
+        - { name: client_id, in: query, required: true, schema: { type: string } }
+        - { name: redirect_uri, in: query, required: true, schema: { type: string } }
+        - { name: scope, in: query, schema: { type: string, examples: ["openid profile email"] } }
+        - { name: state, in: query, schema: { type: string, maxLength: 1024 } }
+        - { name: nonce, in: query, schema: { type: string, maxLength: 256 } }
+        - { name: code_challenge, in: query, schema: { type: string } }
+        - { name: code_challenge_method, in: query, schema: { type: string, examples: [S256] } }
+        - { name: prompt, in: query, schema: { type: string } }
+        - { name: max_age, in: query, schema: { type: string } }
+      responses:
+        "302": { description: "To the portal, or back to the client with an error." }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /oauth2/token:
+    post:
+      tags: [oidc]
+      operationId: oauth2Token
+      summary: Exchange a code or refresh token
+      description: |
+        `authorization_code` (with `code_verifier`) or `refresh_token`.
+        Confidential clients authenticate with HTTP Basic or
+        `client_secret` in the form; public clients send `client_id` only.
+        Refresh tokens rotate; reuse revokes the session.
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: { $ref: "#/components/schemas/OAuthTokenRequest" }
+      responses:
+        "200":
+          description: Tokens.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OAuthTokenResponse" }
+        "400":
+          description: RFC 6749 §5.2 error.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OAuthError" }
+        "401":
+          description: Client authentication failed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OAuthError" }
+
+  /oauth2/userinfo:
+    get:
+      tags: [oidc]
+      operationId: oauth2UserInfo
+      summary: Claims about the signed-in user
+      description: Bearer access token issued to a relying party. Claims follow the granted scopes.
+      responses:
+        "200":
+          description: Standard claims.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OIDCUserInfo" }
+        "401":
+          description: Invalid token (RFC 6750).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OAuthError" }
+    post:
+      tags: [oidc]
+      operationId: oauth2UserInfoPost
+      summary: Claims about the signed-in user (POST)
+      responses:
+        "200":
+          description: Standard claims.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OIDCUserInfo" }
+        "401":
+          description: Invalid token (RFC 6750).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OAuthError" }
+
+  /oauth2/revoke:
+    post:
+      tags: [oidc]
+      operationId: oauth2Revoke
+      summary: Revoke a token (RFC 7009)
+      description: Ends the delegated session. Unknown tokens succeed silently.
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: { $ref: "#/components/schemas/OAuthRevokeRequest" }
+      responses:
+        "200": { description: "Revoked, or nothing to revoke." }
+        "401":
+          description: Client authentication failed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OAuthError" }
+
+  /v1/oauth2/requests/{request_id}:
+    parameters:
+      - { name: request_id, in: path, required: true, schema: { type: string, maxLength: 512 } }
+    get:
+      tags: [oidc]
+      operationId: getAuthorizationRequest
+      summary: Describe a pending authorization request (portal)
+      description: For the portal app, with the signed-in user's token. `og_token` from the portal URL is the request ID.
+      security: [{ accessToken: [] }]
+      responses:
+        "200":
+          description: The request.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthorizationRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/oauth2/requests/{request_id}/decision:
+    parameters:
+      - { name: request_id, in: path, required: true, schema: { type: string, maxLength: 512 } }
+    post:
+      tags: [oidc]
+      operationId: decideAuthorizationRequest
+      summary: Approve or deny an authorization request (portal)
+      security: [{ accessToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [approve]
+              properties:
+                approve: { type: boolean }
+      responses:
+        "200":
+          description: Where to send the browser.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [redirect_to]
+                properties:
+                  redirect_to: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/me/connected-apps:
+    get:
+      tags: [me]
+      operationId: listConnectedApps
+      summary: Third-party apps the user signed in to
+      security: [{ accessToken: [] }]
+      responses:
+        "200":
+          description: Apps with the scopes granted.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ConnectedAppList" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /v1/me/connected-apps/{app_id}:
+    parameters:
+      - $ref: "#/components/parameters/AppId"
+    delete:
+      tags: [me]
+      operationId: disconnectApp
+      summary: Remove a third-party app's access
+      description: Withdraws consent and signs the app out.
+      security: [{ accessToken: [] }]
+      responses:
+        "204": { description: Disconnected. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/admin/oidc:
+    get:
+      tags: [admin-config]
+      operationId: adminGetOIDCSettings
+      summary: OpenID provider settings for the project
+      security: *adminSecurity
+      responses:
+        "200":
+          description: Settings.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OIDCSettings" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    put:
+      tags: [admin-config]
+      operationId: adminSetOIDCSettings
+      summary: Set the project's portal app
+      description: The portal is a browser app (spa or web) of the project with an app URL. Scope `apps:write`.
+      security: *adminSecurity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                portal_app_id: { type: [string, "null"], format: uuid }
+      responses:
+        "200":
+          description: Settings.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OIDCSettings" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /v1/admin/apps/{app_id}/client-secret:
+    parameters:
+      - $ref: "#/components/parameters/AppId"
+    post:
+      tags: [admin-config]
+      operationId: adminRotateClientSecret
+      summary: Issue a relying party a new client secret
+      description: Shown once. The previous secret stops working at once. Scope `apps:write`.
+      security: *adminSecurity
+      responses:
+        "200":
+          description: The new secret.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [client_secret]
+                properties:
+                  client_secret: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
   /v1/admin/projects:
     get:
       tags: [admin-projects]
@@ -2985,7 +3271,8 @@ components:
     # ------------------------------------------------------------ config --
     AppType:
       type: string
-      enum: [spa, web, native, m2m]
+      description: "`oidc` is a third-party relying party of the OpenID Connect provider."
+      enum: [spa, web, native, m2m, oidc]
     TokenSettings:
       type: object
       description: Per-app overrides, in seconds. Omitted values use the server defaults.
@@ -3015,6 +3302,9 @@ components:
           description: |
             Page that emailed links (verify email, reset password) open. The
             SDK reads `og_action` and `og_token` from its query string.
+        has_client_secret:
+          type: boolean
+          description: A relying party with a secret is confidential; without one it is public (PKCE only).
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
     AppList:
@@ -3556,6 +3846,101 @@ components:
         scopes: { type: array, items: { type: string } }
         project: { $ref: "#/components/schemas/Project" }
         can_manage_projects: { type: boolean }
+    OpenIDConfiguration:
+      type: object
+      required: [issuer, authorization_endpoint, token_endpoint, jwks_uri]
+      additionalProperties: true
+      properties:
+        issuer: { type: string }
+        authorization_endpoint: { type: string }
+        token_endpoint: { type: string }
+        userinfo_endpoint: { type: string }
+        revocation_endpoint: { type: string }
+        jwks_uri: { type: string }
+    OAuthTokenRequest:
+      type: object
+      required: [grant_type]
+      properties:
+        grant_type: { type: string, enum: [authorization_code, refresh_token] }
+        code: { type: string }
+        redirect_uri: { type: string }
+        code_verifier: { type: string }
+        refresh_token: { type: string }
+        client_id: { type: string }
+        client_secret: { type: string }
+    OAuthTokenResponse:
+      type: object
+      required: [access_token, token_type, expires_in, scope]
+      properties:
+        access_token: { type: string }
+        token_type: { type: string, const: Bearer }
+        expires_in: { type: integer }
+        id_token: { type: string }
+        refresh_token: { type: string, description: Only with the offline_access scope. }
+        scope: { type: string }
+    OAuthRevokeRequest:
+      type: object
+      required: [token]
+      properties:
+        token: { type: string }
+        token_type_hint: { type: string, enum: [access_token, refresh_token] }
+        client_id: { type: string }
+        client_secret: { type: string }
+    OAuthError:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string, examples: [invalid_grant] }
+        error_description: { type: string }
+    OIDCUserInfo:
+      type: object
+      required: [sub]
+      additionalProperties: true
+      properties:
+        sub: { type: string }
+        email: { type: string }
+        email_verified: { type: boolean }
+        name: { type: string }
+        picture: { type: string }
+        locale: { type: string }
+        updated_at: { type: integer }
+    AuthorizationRequest:
+      type: object
+      required: [client_id, client_name, scopes, new_scopes, consent_required, reauthentication_required]
+      properties:
+        client_id: { type: string, format: uuid }
+        client_name: { type: string }
+        scopes: { type: array, items: { type: string } }
+        new_scopes:
+          type: array
+          description: Requested scopes the user has not granted before.
+          items: { type: string }
+        consent_required:
+          type: boolean
+          description: False when every scope was granted before; the portal may approve without asking.
+        reauthentication_required:
+          type: boolean
+          description: The client asked for a fresh sign-in (prompt=login or max_age).
+    ConnectedApp:
+      type: object
+      required: [app_id, name, scopes, granted_at]
+      properties:
+        app_id: { type: string, format: uuid }
+        name: { type: string }
+        scopes: { type: array, items: { type: string } }
+        granted_at: { type: string, format: date-time }
+    ConnectedAppList:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/ConnectedApp" } }
+    OIDCSettings:
+      type: object
+      required: [issuer, discovery_url]
+      properties:
+        portal_app_id: { type: [string, "null"], format: uuid }
+        issuer: { type: string }
+        discovery_url: { type: string }
     Project:
       type: object
       required: [id, slug, name, created_at, updated_at]

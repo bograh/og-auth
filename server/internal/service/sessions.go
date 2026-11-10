@@ -177,7 +177,7 @@ func (s *Service) signAccess(ctx context.Context, t *txScope, user dbgen.User, a
 		Subject: user.ID, Audience: app.ID, SessionID: session.ID,
 		IssuedAt: issuedAt, ExpiresAt: accessExpires, AuthTime: session.AuthTime, AMR: session.Amr,
 		ACR: acr, OrgID: session.OrgID, Roles: roles, Permissions: perms, ActorID: session.ImpersonatorID,
-		ProjectID: session.ProjectID,
+		ProjectID: session.ProjectID, Scope: strings.Join(session.Scopes, " "),
 	})
 	if err != nil {
 		return "", 0, err
