@@ -15,6 +15,8 @@ interface Connection {
   email_attribute?: string | null;
   org_id?: string | null;
   enabled: boolean;
+  scim_enabled?: boolean;
+  scim_base_url?: string;
   sp_entity_id: string;
   acs_url: string;
   metadata_url: string;
@@ -70,6 +72,50 @@ function ConnectionDialog({ conn, onClose }: { conn: Connection | null; onClose:
   );
 }
 
+/** SCIM provisioning: issue (or replace) the token, shown once, or turn it off. */
+function ScimControls({ conn }: { conn: Connection }) {
+  const api = adminApi(useOgAuth());
+  const qc = useQueryClient();
+  const [issued, setIssued] = useState<{ token: string; base_url: string } | null>(null);
+  const refresh = () => qc.invalidateQueries({ queryKey: ["sso"] });
+  return (
+    <div className="flex flex-col gap-2">
+      <p>
+        <span className="text-slate-500">Provisioning (SCIM):</span> {conn.scim_enabled ? "On" : "Off"}
+      </p>
+      <div className="flex gap-2">
+        <ConfirmButton
+          variant="secondary"
+          label={conn.scim_enabled ? "New SCIM token" : "Turn on SCIM"}
+          title={conn.scim_enabled ? "Replace the SCIM token?" : "Turn on SCIM provisioning?"}
+          body="The identity provider can then create, update and deactivate users in this connection’s domains. Deactivating signs them out everywhere. A new token replaces the old one at once."
+          confirmLabel="Create token"
+          onConfirm={() => api<{ token: string; base_url: string }>(`/sso/connections/${conn.id}/scim-token`, { method: "POST" }).then((r) => { setIssued(r); void refresh(); })}
+        />
+        {conn.scim_enabled && (
+          <ConfirmButton
+            label="Turn off"
+            title="Turn off SCIM provisioning?"
+            body="The identity provider can no longer change users. Existing users stay as they are."
+            confirmLabel="Turn off"
+            onConfirm={() => api(`/sso/connections/${conn.id}/scim-token`, { method: "DELETE" }).then(refresh)}
+          />
+        )}
+      </div>
+      <Dialog title="SCIM token" open={issued !== null} onClose={() => setIssued(null)}>
+        <p className="mb-3 text-sm text-slate-600">Give these to the identity provider. The token won’t be shown again.</p>
+        {issued && (
+          <div className="flex flex-col gap-3 text-sm">
+            <div><p className="mb-1 text-slate-500">Base URL</p><Copyable value={issued.base_url} label="SCIM base URL" /></div>
+            <div><p className="mb-1 text-slate-500">Token</p><Copyable value={issued.token} label="SCIM token" /></div>
+          </div>
+        )}
+        <div className="mt-5 flex justify-end"><Button variant="primary" onClick={() => setIssued(null)}>Done</Button></div>
+      </Dialog>
+    </div>
+  );
+}
+
 export function SsoPage() {
   const api = adminApi(useOgAuth());
   const can = useCan();
@@ -113,6 +159,7 @@ export function SsoPage() {
               <div><p className="mb-1 text-slate-500">Entity ID (audience)</p><Copyable value={c.sp_entity_id} label={`entity ID for ${c.name}`} /></div>
               <div><p className="mb-1 text-slate-500">ACS URL</p><Copyable value={c.acs_url} label={`ACS URL for ${c.name}`} /></div>
               <div><p className="mb-1 text-slate-500">Metadata URL</p><Copyable value={c.metadata_url} label={`metadata URL for ${c.name}`} /></div>
+              {can("providers:write") && <ScimControls conn={c} />}
             </div>
           </Card>
         ))}
