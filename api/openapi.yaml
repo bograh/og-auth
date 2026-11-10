@@ -49,6 +49,10 @@ tags:
     description: Liveness, readiness and key discovery.
   - name: auth
     description: Public sign-up, sign-in and token endpoints.
+  - name: sso
+    description: |
+      SAML 2.0 single sign-on (service provider). SP-initiated only: the app
+      starts sign-in, and the IdP's response must answer that request.
   - name: oidc
     description: |
       Og-Auth as an OpenID Connect provider: third-party relying parties
@@ -2292,6 +2296,162 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "422": { $ref: "#/components/responses/Unprocessable" }
 
+  /v1/sso/start:
+    post:
+      tags: [sso]
+      operationId: startSSO
+      summary: Start a SAML sign-in
+      description: |
+        Finds the connection from the email's domain (or `connection_id`)
+        and returns the IdP URL to send the browser to. The IdP returns the
+        user to `redirect_uri` with `og_action=signed_in` (or `mfa`, or
+        `og_error`), as for social sign-in. Browser apps only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SSOStartRequest" }
+      responses:
+        "200":
+          description: Where to send the browser.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [authorization_url]
+                properties:
+                  authorization_url: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /saml/{connection_id}/metadata:
+    parameters:
+      - $ref: "#/components/parameters/ConnectionId"
+    get:
+      tags: [sso]
+      operationId: getSAMLMetadata
+      summary: Service provider metadata for a connection
+      description: Give this to the IdP admin. Entity ID and ACS URL are per connection.
+      responses:
+        "200":
+          description: SAML metadata.
+          content:
+            application/samlmetadata+xml:
+              schema: { type: string }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /saml/{connection_id}/acs:
+    parameters:
+      - $ref: "#/components/parameters/ConnectionId"
+    post:
+      tags: [sso]
+      operationId: samlACS
+      summary: Assertion consumer service (HTTP-POST binding)
+      description: The IdP posts its signed response here. Redirects to the app.
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [SAMLResponse, RelayState]
+              properties:
+                SAMLResponse: { type: string }
+                RelayState: { type: string }
+      responses:
+        "302": { description: Back to the app. }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /v1/admin/sso/connections:
+    get:
+      tags: [admin-config]
+      operationId: adminListSAMLConnections
+      summary: List SAML connections
+      description: Scope `providers:read`.
+      security: *adminSecurity
+      responses:
+        "200":
+          description: Connections.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SAMLConnectionList" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [admin-config]
+      operationId: adminCreateSAMLConnection
+      summary: Add a SAML connection
+      description: |
+        Paste the IdP's metadata (`idp_metadata_xml`), or give its entity ID,
+        SSO URL and signing certificate. The IdP is trusted only for the
+        listed email domains. Scope `providers:write`.
+      security: *adminSecurity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SAMLConnectionInput" }
+      responses:
+        "201":
+          description: Connection created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SAMLConnection" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /v1/admin/sso/connections/{connection_id}:
+    parameters:
+      - $ref: "#/components/parameters/ConnectionId"
+    get:
+      tags: [admin-config]
+      operationId: adminGetSAMLConnection
+      summary: Get a SAML connection
+      security: *adminSecurity
+      responses:
+        "200":
+          description: The connection.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SAMLConnection" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [admin-config]
+      operationId: adminUpdateSAMLConnection
+      summary: Replace a SAML connection's settings
+      security: *adminSecurity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SAMLConnectionInput" }
+      responses:
+        "200":
+          description: The connection.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SAMLConnection" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+    delete:
+      tags: [admin-config]
+      operationId: adminDeleteSAMLConnection
+      summary: Delete a SAML connection
+      description: Users keep their accounts and sign in another way.
+      security: *adminSecurity
+      responses:
+        "204": { description: Deleted. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /v1/admin/projects:
     get:
       tags: [admin-projects]
@@ -2661,6 +2821,11 @@ components:
       schema: { type: string, format: uuid }
     OrgId:
       name: org_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ConnectionId:
+      name: connection_id
       in: path
       required: true
       schema: { type: string, format: uuid }
@@ -3846,6 +4011,62 @@ components:
         scopes: { type: array, items: { type: string } }
         project: { $ref: "#/components/schemas/Project" }
         can_manage_projects: { type: boolean }
+    SSOStartRequest:
+      type: object
+      required: [app_id, redirect_uri]
+      properties:
+        app_id: { type: string, format: uuid }
+        email: { type: string, description: Work email; its domain picks the connection. }
+        connection_id: { type: string, format: uuid }
+        redirect_uri: { type: string, description: One of the app's registered redirect URIs. }
+        state: { type: string, maxLength: 1024, description: Echoed back to the redirect URI. }
+    SAMLConnectionInput:
+      type: object
+      required: [name, domains]
+      properties:
+        name: { type: string, maxLength: 100 }
+        domains:
+          type: array
+          description: Email domains this IdP signs in. Each domain belongs to one connection per project.
+          items: { type: string }
+        idp_metadata_xml: { type: string, description: The IdP's metadata; fills the three fields below. }
+        idp_entity_id: { type: string }
+        idp_sso_url: { type: string, description: HTTP-Redirect binding. }
+        idp_certificate:
+          type: array
+          description: PEM signing certificates; several during rotation.
+          items: { type: string }
+        email_attribute:
+          type: [string, "null"]
+          description: Attribute holding the email. Null means the NameID is the email.
+        org_id:
+          type: [string, "null"]
+          format: uuid
+          description: People signing in through this connection join this organization...
+        default_role: { type: [string, "null"], description: ...with this role key. }
+        enabled: { type: boolean }
+    SAMLConnection:
+      type: object
+      required: [id, name, domains, idp_entity_id, idp_sso_url, enabled, sp_entity_id, acs_url, metadata_url, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        domains: { type: array, items: { type: string } }
+        idp_entity_id: { type: string }
+        idp_sso_url: { type: string }
+        email_attribute: { type: [string, "null"] }
+        org_id: { type: [string, "null"], format: uuid }
+        enabled: { type: boolean }
+        sp_entity_id: { type: string, description: Give these three to the IdP admin. }
+        acs_url: { type: string }
+        metadata_url: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    SAMLConnectionList:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/SAMLConnection" } }
     OpenIDConfiguration:
       type: object
       required: [issuer, authorization_endpoint, token_endpoint, jwks_uri]

@@ -1,0 +1,652 @@
+package service
+
+import (
+	"context"
+	"crypto/x509"
+	"encoding/json"
+	"encoding/pem"
+	"encoding/xml"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	saml2 "github.com/russellhaering/gosaml2"
+	"github.com/russellhaering/gosaml2/types"
+	dsig "github.com/russellhaering/goxmldsig"
+
+	"github.com/og-auth/og-auth/server/internal/db/dbgen"
+	ogmail "github.com/og-auth/og-auth/server/internal/mail"
+	"github.com/og-auth/og-auth/server/internal/secrettoken"
+)
+
+// SAML 2.0 service provider (AUTH-14). Enterprise customers sign their
+// people in through their own identity provider.
+//
+// Only SP-initiated sign-in is accepted: the app starts it, Og-Auth sends
+// the browser to the IdP with an AuthnRequest, and the IdP posts a signed
+// response to the connection's ACS URL. The response must answer that very
+// request (InResponseTo), so unsolicited and replayed responses are refused.
+//
+// A connection's IdP is believed only about addresses in the connection's
+// domains. A customer's IdP can therefore never sign in as a user outside
+// its own company.
+
+const (
+	samlStateTTL       = 10 * time.Minute
+	samlProviderPrefix = "saml:"
+	maxSAMLResponse    = 256 << 10
+)
+
+// domainRE matches the database's check on saml_connection_domains.
+var domainRE = regexp.MustCompile(`^[a-z0-9.-]+\.[a-z]{2,}$`)
+
+var (
+	errSSOUnavailable = newError(http.StatusServiceUnavailable, "sso_unavailable", "Single sign-on is temporarily unavailable. Try again shortly.")
+	errNoSSO          = newError(http.StatusNotFound, "sso_not_configured", "Single sign-on isn’t set up for this email domain.")
+	errBadSAMLState   = newError(http.StatusBadRequest, "invalid_saml_state", "This sign-in has expired or was already used. Start again from the app.")
+)
+
+// SAMLConnection is a connection as the service hands it out.
+type SAMLConnection struct {
+	dbgen.SamlConnection
+	Domains []string
+}
+
+// SAMLConnectionInput creates or replaces a connection. IDPMetadataXML, when
+// set, supplies the entity ID, SSO URL and certificates.
+type SAMLConnectionInput struct {
+	Name           string
+	Domains        []string
+	IDPEntityID    string
+	IDPSSOURL      string
+	IDPCertificate []string // PEM
+	IDPMetadataXML string
+	EmailAttribute *string
+	OrgID          *uuid.UUID
+	DefaultRole    *string
+	Enabled        *bool
+}
+
+func (s *Service) samlEntityID(id uuid.UUID) string {
+	return s.Config.Issuer() + "/saml/" + id.String()
+}
+
+func (s *Service) samlACS(id uuid.UUID) string { return s.samlEntityID(id) + "/acs" }
+
+// samlSP builds the library's service provider for a connection.
+func (s *Service) samlSP(c dbgen.SamlConnection) (*saml2.SAMLServiceProvider, error) {
+	store := &dsig.MemoryX509CertificateStore{}
+	for _, raw := range c.IdpCertificates {
+		cert, err := parseCertificate(raw)
+		if err != nil {
+			return nil, fmt.Errorf("service: connection %s certificate: %w", c.ID, err)
+		}
+		store.Roots = append(store.Roots, cert)
+	}
+	return &saml2.SAMLServiceProvider{
+		IdentityProviderSSOURL:      c.IdpSsoUrl,
+		IdentityProviderSSOBinding:  saml2.BindingHttpRedirect,
+		IdentityProviderIssuer:      c.IdpEntityID,
+		ServiceProviderIssuer:       s.samlEntityID(c.ID),
+		AssertionConsumerServiceURL: s.samlACS(c.ID),
+		AudienceURI:                 s.samlEntityID(c.ID),
+		IDPCertificateStore:         store,
+		NameIdFormat:                saml2.NameIdFormatPersistent,
+		AllowMissingAttributes:      true,
+		Clock:                       dsig.NewFakeClockAt(s.now()),
+		MaximumDecompressedBodySize: maxSAMLResponse,
+	}, nil
+}
+
+func parseCertificate(raw string) (*x509.Certificate, error) {
+	raw = strings.TrimSpace(raw)
+	if !strings.HasPrefix(raw, "-----BEGIN") {
+		// Metadata carries bare base64 DER.
+		raw = "-----BEGIN CERTIFICATE-----\n" + raw + "\n-----END CERTIFICATE-----"
+	}
+	block, _ := pem.Decode([]byte(raw))
+	if block == nil || block.Type != "CERTIFICATE" {
+		return nil, errors.New("not a PEM certificate")
+	}
+	return x509.ParseCertificate(block.Bytes)
+}
+
+// samlState is a sign-in waiting for the IdP's answer.
+type samlState struct {
+	ConnectionID uuid.UUID `json:"c"`
+	RequestID    string    `json:"r"`
+	AppID        uuid.UUID `json:"a"`
+	RedirectURI  string    `json:"u"`
+	ClientState  string    `json:"s,omitempty"`
+}
+
+func samlStateKey(relay string) string { return "saml:state:" + string(secrettoken.Hash(relay)) }
+
+func (st samlState) redirect(params map[string]string) string {
+	u, err := url.Parse(st.RedirectURI)
+	if err != nil {
+		return st.RedirectURI
+	}
+	q := u.Query()
+	for k, v := range params {
+		q.Set(k, v)
+	}
+	if st.ClientState != "" {
+		q.Set("state", st.ClientState)
+	}
+	u.RawQuery = q.Encode()
+	return u.String()
+}
+
+// StartSSO begins a SAML sign-in for appID. The connection is found from the
+// email's domain, or given directly. It returns the IdP URL to send the
+// browser to.
+func (s *Service) StartSSO(ctx context.Context, meta RequestMeta, appID uuid.UUID, email string, connectionID *uuid.UUID, redirectURI, clientState string) (string, error) {
+	if err := s.allowIP(ctx, "sso", meta, 30); err != nil {
+		return "", err
+	}
+	if s.Redis == nil {
+		return "", errSSOUnavailable
+	}
+	ctx, app, err := s.enterApp(ctx, appID)
+	if err != nil {
+		return "", err
+	}
+	if !cookieMode(app) {
+		return "", newError(http.StatusBadRequest, "unsupported_app_type", "Single sign-on is available for browser apps (spa, web) only.")
+	}
+	if !slices.Contains(app.RedirectUris, redirectURI) {
+		return "", errBadRedirect
+	}
+	var conn dbgen.SamlConnection
+	switch {
+	case connectionID != nil:
+		conn, err = s.q.GetSAMLConnection(ctx, dbgen.GetSAMLConnectionParams{ID: *connectionID, ProjectID: app.ProjectID})
+	default:
+		addr, ok := normalizeEmail(email)
+		if !ok {
+			return "", validationError(FieldError{Field: "email", Message: "Enter your work email address."})
+		}
+		conn, err = s.q.GetSAMLConnectionByDomain(ctx, dbgen.GetSAMLConnectionByDomainParams{ProjectID: app.ProjectID, Domain: emailDomain(addr)})
+	}
+	if notFound(err) || (err == nil && !conn.Enabled) {
+		return "", errNoSSO
+	} else if err != nil {
+		return "", fmt.Errorf("service: load connection: %w", err)
+	}
+	sp, err := s.samlSP(conn)
+	if err != nil {
+		return "", err
+	}
+	doc, err := sp.BuildAuthRequestDocument()
+	if err != nil {
+		return "", fmt.Errorf("service: build authn request: %w", err)
+	}
+	relay, _ := secrettoken.NewOpaque()
+	raw, _ := json.Marshal(samlState{
+		ConnectionID: conn.ID, RequestID: doc.Root().SelectAttrValue("ID", ""), AppID: app.ID,
+		RedirectURI: redirectURI, ClientState: truncate(clientState, 1024),
+	})
+	if err := s.Redis.Set(ctx, samlStateKey(relay), raw, samlStateTTL).Err(); err != nil {
+		return "", errSSOUnavailable
+	}
+	to, err := sp.BuildAuthURLRedirect(relay, doc)
+	if err != nil {
+		return "", fmt.Errorf("service: build sso url: %w", err)
+	}
+	return to, nil
+}
+
+func emailDomain(email string) string {
+	_, domain, _ := strings.Cut(email, "@")
+	return strings.ToLower(domain)
+}
+
+// CompleteSSO handles the IdP's POST to the ACS URL. Once the state is known
+// to be ours, every outcome is a redirect to the app with og_action or
+// og_error, like social sign-in.
+func (s *Service) CompleteSSO(ctx context.Context, meta RequestMeta, connectionID uuid.UUID, samlResponse, relayState string) (*OAuthResult, error) {
+	if s.Redis == nil {
+		return nil, errSSOUnavailable
+	}
+	if relayState == "" || len(relayState) > 512 || samlResponse == "" || len(samlResponse) > maxSAMLResponse {
+		return nil, errBadSAMLState
+	}
+	raw, err := s.Redis.GetDel(ctx, samlStateKey(relayState)).Bytes() // single use
+	if err != nil {
+		return nil, errBadSAMLState
+	}
+	var st samlState
+	if json.Unmarshal(raw, &st) != nil || st.ConnectionID != connectionID {
+		return nil, errBadSAMLState
+	}
+	ctx, app, err := s.enterApp(ctx, st.AppID)
+	if err != nil {
+		return nil, errBadSAMLState
+	}
+	fail := func(code string, cause error) (*OAuthResult, error) {
+		attrs := map[string]any{"connection_id": connectionID, "reason": code}
+		if cause != nil {
+			s.Logger.WarnContext(ctx, "saml sign-in refused", "connection_id", connectionID, "reason", code, "err", cause)
+		}
+		s.audit(ctx, meta, auditEntry{Actor: anonymous, Action: "signin.sso", Result: resultFailure, Details: attrs})
+		return &OAuthResult{RedirectURL: st.redirect(map[string]string{"og_error": code})}, nil
+	}
+	conn, err := s.q.GetSAMLConnection(ctx, dbgen.GetSAMLConnectionParams{ID: connectionID, ProjectID: app.ProjectID})
+	if err != nil || !conn.Enabled {
+		return fail("sso_not_configured", err)
+	}
+	sp, err := s.samlSP(conn)
+	if err != nil {
+		return fail("sso_misconfigured", err)
+	}
+	info, err := sp.RetrieveAssertionInfo(samlResponse)
+	if err != nil {
+		return fail("sso_invalid_response", err)
+	}
+	// The library reports time and audience problems as warnings.
+	if info.WarningInfo == nil || info.WarningInfo.InvalidTime || info.WarningInfo.NotInAudience {
+		return fail("sso_invalid_response", errors.New("assertion expired, not yet valid, or for another audience"))
+	}
+	// Bound to our request: refuses unsolicited (IdP-initiated) responses
+	// and responses to someone else's sign-in.
+	if a := info.Assertions[0]; a.Subject == nil || a.Subject.SubjectConfirmation == nil || a.Subject.SubjectConfirmation.SubjectConfirmationData == nil ||
+		a.Subject.SubjectConfirmation.SubjectConfirmationData.InResponseTo != st.RequestID {
+		return fail("sso_invalid_response", errors.New("assertion does not answer this request"))
+	}
+	nameID := strings.TrimSpace(info.NameID)
+	if nameID == "" || len(nameID) > 512 {
+		return fail("sso_invalid_response", errors.New("missing NameID"))
+	}
+	rawEmail := nameID
+	if conn.EmailAttribute != nil {
+		rawEmail = info.Values.Get(*conn.EmailAttribute)
+	}
+	email, ok := normalizeEmail(rawEmail)
+	if !ok {
+		return fail("sso_no_email", nil)
+	}
+	domains, err := s.connectionDomains(ctx, conn)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.Contains(domains, emailDomain(email)) {
+		return fail("sso_domain_not_allowed", fmt.Errorf("asserted domain %q is not the connection's", emailDomain(email)))
+	}
+	name := firstNonEmpty(info.Values.Get("name"), info.Values.Get("displayName"),
+		strings.TrimSpace(info.Values.Get("givenName")+" "+info.Values.Get("surname")),
+		info.Values.Get("http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name"))
+
+	user, failure, err := s.resolveSAMLUser(ctx, meta, conn, nameID, email, name)
+	if err != nil {
+		return nil, err
+	}
+	if failure != "" {
+		return fail(failure, nil)
+	}
+	res, err := s.completeFirstFactor(ctx, meta, user, app, []string{amrFederated})
+	if err != nil {
+		return nil, err
+	}
+	if res.MFA != nil {
+		return &OAuthResult{RedirectURL: st.redirect(map[string]string{"og_action": "mfa", "og_token": res.MFA.Token})}, nil
+	}
+	return &OAuthResult{RedirectURL: st.redirect(map[string]string{"og_action": "signed_in"}), Tokens: res.Tokens}, nil
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if v = strings.TrimSpace(v); v != "" {
+			return truncate(v, 200)
+		}
+	}
+	return ""
+}
+
+func (s *Service) connectionDomains(ctx context.Context, conn dbgen.SamlConnection) ([]string, error) {
+	rows, err := s.q.ListSAMLConnectionDomains(ctx, conn.ProjectID)
+	if err != nil {
+		return nil, fmt.Errorf("service: list domains: %w", err)
+	}
+	var out []string
+	for _, r := range rows {
+		if r.ConnectionID == conn.ID {
+			out = append(out, r.Domain)
+		}
+	}
+	return out, nil
+}
+
+// resolveSAMLUser finds or creates the user an assertion names.
+//
+// The IdP is authoritative for its domains, so an existing account with the
+// address is linked. If Og-Auth never verified that account's address,
+// whoever registered it may not own it: its password is removed before
+// linking (account pre-hijacking), as for magic links.
+func (s *Service) resolveSAMLUser(ctx context.Context, meta RequestMeta, conn dbgen.SamlConnection, nameID, email, name string) (dbgen.User, string, error) {
+	provider := samlProviderPrefix + conn.ID.String()
+	project := conn.ProjectID
+	var user dbgen.User
+	var failure string
+	err := s.inTx(ctx, func(t *txScope) error {
+		now := s.now()
+		identity, err := t.q.GetIdentityByProviderSubject(ctx, dbgen.GetIdentityByProviderSubjectParams{ProjectID: project, Provider: provider, ProviderSubject: nameID})
+		switch {
+		case err == nil:
+			if user, err = t.q.GetUser(ctx, dbgen.GetUserParams{ID: identity.UserID, ProjectID: project}); err != nil {
+				return fmt.Errorf("service: load user: %w", err)
+			}
+		case notFound(err):
+			existing, err := t.q.GetLiveUserByEmail(ctx, dbgen.GetLiveUserByEmailParams{ProjectID: project, Email: email})
+			switch {
+			case err == nil:
+				user = existing
+				if existing.EmailVerifiedAt == nil {
+					if err := t.q.DeletePasswordCredential(ctx, existing.ID); err != nil {
+						return fmt.Errorf("service: remove unverified password: %w", err)
+					}
+					if user, err = t.q.MarkUserEmailVerified(ctx, dbgen.MarkUserEmailVerifiedParams{ID: existing.ID, Now: &now}); err != nil {
+						return fmt.Errorf("service: verify email: %w", err)
+					}
+				}
+			case notFound(err):
+				user, err = t.q.CreateUser(ctx, dbgen.CreateUserParams{ProjectID: project,
+					ID: newID(), Email: email, EmailVerifiedAt: &now, Status: statusActive, DisplayName: strPtr(name),
+					PublicMetadata: []byte("{}"), PrivateMetadata: []byte("{}"), ServerMetadata: []byte("{}"), Now: now,
+				})
+				if err != nil {
+					return fmt.Errorf("service: create user: %w", err)
+				}
+				t.emit(ctx, EventUserCreated, userPayload(user))
+				created := user.ID
+				t.onCommit(func(ctx context.Context) {
+					s.audit(ctx, meta, auditEntry{Actor: userActor(created), Action: "user.created", TargetType: "user",
+						TargetID: created.String(), Details: map[string]any{"method": "saml", "connection_id": conn.ID}})
+				})
+			default:
+				return fmt.Errorf("service: look up user: %w", err)
+			}
+			if _, err := t.q.CreateIdentity(ctx, dbgen.CreateIdentityParams{ProjectID: project,
+				ID: newID(), UserID: user.ID, Provider: provider, ProviderSubject: nameID,
+				ProviderEmail: &email, RawProfile: []byte("{}"), Now: now,
+			}); err != nil {
+				return fmt.Errorf("service: create identity: %w", err)
+			}
+			t.emit(ctx, EventIdentityLinked, map[string]any{"user_id": user.ID, "provider": provider})
+			if err := s.Email.EnqueueEmail(ctx, t.tx, user.Email, ogmail.KindIdentityLinked,
+				ogmail.Data{AppName: s.appNameFor(ctx, t.q, user.ID), Detail: "Single sign-on through " + conn.Name}); err != nil {
+				return err
+			}
+		default:
+			return fmt.Errorf("service: load identity: %w", err)
+		}
+		if user.Status != statusActive {
+			failure = "account_disabled"
+			return nil
+		}
+		// Members of the connection's organization, with its default role.
+		if conn.OrgID != nil && conn.DefaultRoleID != nil {
+			if _, err := t.q.GetMembership(ctx, dbgen.GetMembershipParams{ProjectID: project, OrgID: *conn.OrgID, UserID: user.ID}); notFound(err) {
+				if _, err := t.q.UpsertMembership(ctx, dbgen.UpsertMembershipParams{ProjectID: project,
+					OrgID: *conn.OrgID, UserID: user.ID, RoleID: *conn.DefaultRoleID, Now: now}); err != nil {
+					return fmt.Errorf("service: add sso member: %w", err)
+				}
+				t.emit(ctx, EventOrgMemberAdded, map[string]any{"org_id": *conn.OrgID, "user_id": user.ID, "via": "sso"})
+			} else if err != nil {
+				return fmt.Errorf("service: load membership: %w", err)
+			}
+		}
+		return nil
+	})
+	if isUniqueViolation(err) {
+		return dbgen.User{}, "account_exists", nil
+	}
+	return user, failure, err
+}
+
+// SAMLMetadata is the SP metadata XML for a connection, for the IdP admin.
+func (s *Service) SAMLMetadata(ctx context.Context, connectionID uuid.UUID) ([]byte, error) {
+	conn, err := s.q.GetSAMLConnectionAnyProject(ctx, connectionID)
+	if notFound(err) {
+		return nil, ErrNotFound
+	} else if err != nil {
+		return nil, fmt.Errorf("service: load connection: %w", err)
+	}
+	// Built here rather than by the library, which insists on an SP key:
+	// AuthnRequests are unsigned and assertions are not encrypted.
+	md := types.EntityDescriptor{
+		ValidUntil: s.now().Add(7 * 24 * time.Hour),
+		EntityID:   s.samlEntityID(conn.ID),
+		SPSSODescriptor: &types.SPSSODescriptor{
+			WantAssertionsSigned:       true,
+			ProtocolSupportEnumeration: saml2.SAMLProtocolNamespace,
+			AssertionConsumerServices: []types.IndexedEndpoint{{
+				Binding: saml2.BindingHttpPost, Location: s.samlACS(conn.ID), Index: 1,
+			}},
+		},
+	}
+	out, err := xml.MarshalIndent(md, "", "  ")
+	if err != nil {
+		return nil, fmt.Errorf("service: encode metadata: %w", err)
+	}
+	return append([]byte(xml.Header), out...), nil
+}
+
+// --- Admin -----------------------------------------------------------------
+
+// parseIDPMetadata fills entity ID, SSO URL (HTTP-Redirect) and signing
+// certificates from IdP metadata XML.
+func parseIDPMetadata(raw string, in *SAMLConnectionInput) *Error {
+	var md types.EntityDescriptor
+	if len(raw) > 512<<10 || xml.Unmarshal([]byte(raw), &md) != nil || md.IDPSSODescriptor == nil {
+		return validationError(FieldError{Field: "idp_metadata_xml", Message: "Not valid IdP metadata (an EntityDescriptor with an IDPSSODescriptor)."})
+	}
+	in.IDPEntityID = md.EntityID
+	for _, sso := range md.IDPSSODescriptor.SingleSignOnServices {
+		if sso.Binding == saml2.BindingHttpRedirect {
+			in.IDPSSOURL = sso.Location
+		}
+	}
+	in.IDPCertificate = nil
+	for _, kd := range md.IDPSSODescriptor.KeyDescriptors {
+		if kd.Use == "" || kd.Use == "signing" {
+			for _, c := range kd.KeyInfo.X509Data.X509Certificates {
+				in.IDPCertificate = append(in.IDPCertificate, c.Data)
+			}
+		}
+	}
+	return nil
+}
+
+func (s *Service) checkSAMLInput(ctx context.Context, project uuid.UUID, in *SAMLConnectionInput) (*uuid.UUID, error) {
+	if in.IDPMetadataXML != "" {
+		if verr := parseIDPMetadata(in.IDPMetadataXML, in); verr != nil {
+			return nil, verr
+		}
+	}
+	in.Name = strings.TrimSpace(in.Name)
+	var fields []FieldError
+	if in.Name == "" || len(in.Name) > 100 {
+		fields = append(fields, FieldError{Field: "name", Message: "Name must be 1–100 characters."})
+	}
+	if in.IDPEntityID == "" || len(in.IDPEntityID) > 1024 {
+		fields = append(fields, FieldError{Field: "idp_entity_id", Message: "Enter the IdP’s entity ID (issuer)."})
+	}
+	if u, err := url.Parse(in.IDPSSOURL); err != nil || u.Host == "" || !s.ssoURLSchemeAllowed(u) {
+		fields = append(fields, FieldError{Field: "idp_sso_url", Message: "Enter the IdP’s single sign-on URL (https, HTTP-Redirect binding)."})
+	}
+	if len(in.IDPCertificate) == 0 || len(in.IDPCertificate) > 5 {
+		fields = append(fields, FieldError{Field: "idp_certificate", Message: "Add the IdP’s signing certificate (up to 5)."})
+	}
+	for _, c := range in.IDPCertificate {
+		if _, err := parseCertificate(c); err != nil {
+			fields = append(fields, FieldError{Field: "idp_certificate", Message: "Each certificate must be a PEM X.509 certificate."})
+			break
+		}
+	}
+	seen := map[string]bool{}
+	for i, d := range in.Domains {
+		d = strings.ToLower(strings.TrimSpace(d))
+		in.Domains[i] = d
+		if !domainRE.MatchString(d) || seen[d] {
+			fields = append(fields, FieldError{Field: "domains", Message: fmt.Sprintf("%q is not a valid, distinct domain.", truncate(d, 64))})
+			break
+		}
+		seen[d] = true
+	}
+	if len(in.Domains) == 0 || len(in.Domains) > 50 {
+		fields = append(fields, FieldError{Field: "domains", Message: "List 1–50 email domains this IdP signs in."})
+	}
+	if (in.OrgID == nil) != (in.DefaultRole == nil) {
+		fields = append(fields, FieldError{Field: "org_id", Message: "Set both org_id and default_role, or neither."})
+	}
+	if len(fields) > 0 {
+		return nil, validationError(fields...)
+	}
+	if in.OrgID != nil {
+		if _, err := s.q.GetOrganization(ctx, dbgen.GetOrganizationParams{ID: *in.OrgID, ProjectID: project}); notFound(err) {
+			return nil, validationError(FieldError{Field: "org_id", Message: "No such organization in this project."})
+		} else if err != nil {
+			return nil, fmt.Errorf("service: load organization: %w", err)
+		}
+		role, err := s.q.GetRoleByKey(ctx, dbgen.GetRoleByKeyParams{ProjectID: project, Key: *in.DefaultRole})
+		if notFound(err) {
+			return nil, validationError(FieldError{Field: "default_role", Message: "No such role in this project."})
+		} else if err != nil {
+			return nil, fmt.Errorf("service: load role: %w", err)
+		}
+		return &role.ID, nil
+	}
+	return nil, nil //nolint:nilnil // no role is a valid outcome
+}
+
+// ssoURLSchemeAllowed: https, or http to localhost outside production.
+func (s *Service) ssoURLSchemeAllowed(u *url.URL) bool {
+	return u.Scheme == "https" || (u.Scheme == "http" && localHost(u.Hostname()) && !s.Config.IsProduction())
+}
+
+func (s *Service) samlConnection(ctx context.Context, c dbgen.SamlConnection) (SAMLConnection, error) {
+	domains, err := s.connectionDomains(ctx, c)
+	if err != nil {
+		return SAMLConnection{}, err
+	}
+	if domains == nil {
+		domains = []string{}
+	}
+	return SAMLConnection{SamlConnection: c, Domains: domains}, nil
+}
+
+// AdminCreateSAMLConnection adds a connection to the current project.
+func (s *Service) AdminCreateSAMLConnection(ctx context.Context, meta RequestMeta, actor Actor, in SAMLConnectionInput) (SAMLConnection, error) {
+	return s.saveSAMLConnection(ctx, meta, actor, nil, in)
+}
+
+// AdminUpdateSAMLConnection replaces a connection's settings.
+func (s *Service) AdminUpdateSAMLConnection(ctx context.Context, meta RequestMeta, actor Actor, id uuid.UUID, in SAMLConnectionInput) (SAMLConnection, error) {
+	return s.saveSAMLConnection(ctx, meta, actor, &id, in)
+}
+
+func (s *Service) saveSAMLConnection(ctx context.Context, meta RequestMeta, actor Actor, id *uuid.UUID, in SAMLConnectionInput) (SAMLConnection, error) {
+	project, err := projectOf(ctx)
+	if err != nil {
+		return SAMLConnection{}, err
+	}
+	roleID, err := s.checkSAMLInput(ctx, project, &in)
+	if err != nil {
+		return SAMLConnection{}, err
+	}
+	enabled := in.Enabled == nil || *in.Enabled
+	var out dbgen.SamlConnection
+	err = s.inTx(ctx, func(t *txScope) error {
+		now := s.now()
+		if id == nil {
+			out, err = t.q.CreateSAMLConnection(ctx, dbgen.CreateSAMLConnectionParams{
+				ID: newID(), ProjectID: project, Name: in.Name, IdpEntityID: in.IDPEntityID, IdpSsoUrl: in.IDPSSOURL,
+				IdpCertificates: in.IDPCertificate, EmailAttribute: in.EmailAttribute, OrgID: in.OrgID, DefaultRoleID: roleID,
+				Enabled: enabled, Now: now,
+			})
+		} else {
+			out, err = t.q.UpdateSAMLConnection(ctx, dbgen.UpdateSAMLConnectionParams{
+				ID: *id, ProjectID: project, Name: in.Name, IdpEntityID: in.IDPEntityID, IdpSsoUrl: in.IDPSSOURL,
+				IdpCertificates: in.IDPCertificate, EmailAttribute: in.EmailAttribute, OrgID: in.OrgID, DefaultRoleID: roleID,
+				Enabled: enabled, Now: now,
+			})
+			if notFound(err) {
+				return ErrNotFound
+			}
+		}
+		if err != nil {
+			return fmt.Errorf("service: save connection: %w", err)
+		}
+		if err := t.q.SetSAMLConnectionDomains(ctx, dbgen.SetSAMLConnectionDomainsParams{ProjectID: project, ConnectionID: out.ID, Domains: in.Domains}); err != nil {
+			if isUniqueViolation(err) {
+				return validationError(FieldError{Field: "domains", Message: "Another connection already signs in one of these domains."})
+			}
+			return fmt.Errorf("service: save domains: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return SAMLConnection{}, err
+	}
+	action := "sso.connection_created"
+	if id != nil {
+		action = "sso.connection_updated"
+	}
+	s.audit(ctx, meta, auditEntry{Actor: actor, Action: action, TargetType: "saml_connection", TargetID: out.ID.String(),
+		Details: map[string]any{"domains": in.Domains}})
+	return SAMLConnection{SamlConnection: out, Domains: in.Domains}, nil
+}
+
+// AdminListSAMLConnections lists the project's connections.
+func (s *Service) AdminListSAMLConnections(ctx context.Context) ([]SAMLConnection, error) {
+	rows, err := s.q.ListSAMLConnections(ctx, mustProject(ctx))
+	if err != nil {
+		return nil, fmt.Errorf("service: list connections: %w", err)
+	}
+	out := make([]SAMLConnection, 0, len(rows))
+	for _, r := range rows {
+		c, err := s.samlConnection(ctx, r)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, nil
+}
+
+// AdminGetSAMLConnection loads one connection.
+func (s *Service) AdminGetSAMLConnection(ctx context.Context, id uuid.UUID) (SAMLConnection, error) {
+	c, err := s.q.GetSAMLConnection(ctx, dbgen.GetSAMLConnectionParams{ID: id, ProjectID: mustProject(ctx)})
+	if notFound(err) {
+		return SAMLConnection{}, ErrNotFound
+	} else if err != nil {
+		return SAMLConnection{}, fmt.Errorf("service: load connection: %w", err)
+	}
+	return s.samlConnection(ctx, c)
+}
+
+// AdminDeleteSAMLConnection removes a connection. Users keep their accounts;
+// they sign in another way from now on.
+func (s *Service) AdminDeleteSAMLConnection(ctx context.Context, meta RequestMeta, actor Actor, id uuid.UUID) error {
+	n, err := s.q.DeleteSAMLConnection(ctx, dbgen.DeleteSAMLConnectionParams{ID: id, ProjectID: mustProject(ctx)})
+	if err != nil {
+		return fmt.Errorf("service: delete connection: %w", err)
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	s.audit(ctx, meta, auditEntry{Actor: actor, Action: "sso.connection_deleted", TargetType: "saml_connection", TargetID: id.String()})
+	return nil
+}
+
+// SAMLEndpoints are the URLs the IdP admin needs.
+func (s *Service) SAMLEndpoints(id uuid.UUID) (entityID, acs, metadata string) {
+	return s.samlEntityID(id), s.samlACS(id), s.samlEntityID(id) + "/metadata"
+}

@@ -1914,6 +1914,123 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/sso/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a SAML sign-in
+         * @description Finds the connection from the email's domain (or `connection_id`)
+         *     and returns the IdP URL to send the browser to. The IdP returns the
+         *     user to `redirect_uri` with `og_action=signed_in` (or `mfa`, or
+         *     `og_error`), as for social sign-in. Browser apps only.
+         */
+        post: operations["startSSO"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/saml/{connection_id}/metadata": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connection_id: components["parameters"]["ConnectionId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Service provider metadata for a connection
+         * @description Give this to the IdP admin. Entity ID and ACS URL are per connection.
+         */
+        get: operations["getSAMLMetadata"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/saml/{connection_id}/acs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connection_id: components["parameters"]["ConnectionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Assertion consumer service (HTTP-POST binding)
+         * @description The IdP posts its signed response here. Redirects to the app.
+         */
+        post: operations["samlACS"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/sso/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List SAML connections
+         * @description Scope `providers:read`.
+         */
+        get: operations["adminListSAMLConnections"];
+        put?: never;
+        /**
+         * Add a SAML connection
+         * @description Paste the IdP's metadata (`idp_metadata_xml`), or give its entity ID,
+         *     SSO URL and signing certificate. The IdP is trusted only for the
+         *     listed email domains. Scope `providers:write`.
+         */
+        post: operations["adminCreateSAMLConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/sso/connections/{connection_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connection_id: components["parameters"]["ConnectionId"];
+            };
+            cookie?: never;
+        };
+        /** Get a SAML connection */
+        get: operations["adminGetSAMLConnection"];
+        /** Replace a SAML connection's settings */
+        put: operations["adminUpdateSAMLConnection"];
+        post?: never;
+        /**
+         * Delete a SAML connection
+         * @description Users keep their accounts and sign in another way.
+         */
+        delete: operations["adminDeleteSAMLConnection"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/projects": {
         parameters: {
             query?: never;
@@ -2913,6 +3030,63 @@ export interface components {
             project?: components["schemas"]["Project"];
             can_manage_projects?: boolean;
         };
+        SSOStartRequest: {
+            /** Format: uuid */
+            app_id: string;
+            /** @description Work email; its domain picks the connection. */
+            email?: string;
+            /** Format: uuid */
+            connection_id?: string;
+            /** @description One of the app's registered redirect URIs. */
+            redirect_uri: string;
+            /** @description Echoed back to the redirect URI. */
+            state?: string;
+        };
+        SAMLConnectionInput: {
+            name: string;
+            /** @description Email domains this IdP signs in. Each domain belongs to one connection per project. */
+            domains: string[];
+            /** @description The IdP's metadata; fills the three fields below. */
+            idp_metadata_xml?: string;
+            idp_entity_id?: string;
+            /** @description HTTP-Redirect binding. */
+            idp_sso_url?: string;
+            /** @description PEM signing certificates; several during rotation. */
+            idp_certificate?: string[];
+            /** @description Attribute holding the email. Null means the NameID is the email. */
+            email_attribute?: string | null;
+            /**
+             * Format: uuid
+             * @description People signing in through this connection join this organization...
+             */
+            org_id?: string | null;
+            /** @description ...with this role key. */
+            default_role?: string | null;
+            enabled?: boolean;
+        };
+        SAMLConnection: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            domains: string[];
+            idp_entity_id: string;
+            idp_sso_url: string;
+            email_attribute?: string | null;
+            /** Format: uuid */
+            org_id?: string | null;
+            enabled: boolean;
+            /** @description Give these three to the IdP admin. */
+            sp_entity_id: string;
+            acs_url: string;
+            metadata_url: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        SAMLConnectionList: {
+            data: components["schemas"]["SAMLConnection"][];
+        };
         OpenIDConfiguration: {
             issuer: string;
             authorization_endpoint: string;
@@ -3273,6 +3447,7 @@ export interface components {
         ProviderId: string;
         ApiKeyId: string;
         OrgId: string;
+        ConnectionId: string;
         ProjectId: string;
         WebhookId: string;
         IdentityId: string;
@@ -6131,6 +6306,214 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             422: components["responses"]["Unprocessable"];
+        };
+    };
+    startSSO: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SSOStartRequest"];
+            };
+        };
+        responses: {
+            /** @description Where to send the browser. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        authorization_url: string;
+                    };
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Unprocessable"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    getSAMLMetadata: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connection_id: components["parameters"]["ConnectionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description SAML metadata. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/samlmetadata+xml": string;
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
+    samlACS: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connection_id: components["parameters"]["ConnectionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    SAMLResponse: string;
+                    RelayState: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Back to the app. */
+            302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+        };
+    };
+    adminListSAMLConnections: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Connections. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SAMLConnectionList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    adminCreateSAMLConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SAMLConnectionInput"];
+            };
+        };
+        responses: {
+            /** @description Connection created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SAMLConnection"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    adminGetSAMLConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connection_id: components["parameters"]["ConnectionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The connection. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SAMLConnection"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    adminUpdateSAMLConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connection_id: components["parameters"]["ConnectionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SAMLConnectionInput"];
+            };
+        };
+        responses: {
+            /** @description The connection. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SAMLConnection"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    adminDeleteSAMLConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connection_id: components["parameters"]["ConnectionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     adminListProjects: {

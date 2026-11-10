@@ -1626,6 +1626,72 @@ type RoleUpdate struct {
 	Permissions *[]string `json:"permissions,omitempty"`
 }
 
+// SAMLConnection defines model for SAMLConnection.
+type SAMLConnection struct {
+	AcsUrl         string              `json:"acs_url"`
+	CreatedAt      time.Time           `json:"created_at"`
+	Domains        []string            `json:"domains"`
+	EmailAttribute *string             `json:"email_attribute,omitempty"`
+	Enabled        bool                `json:"enabled"`
+	Id             openapi_types.UUID  `json:"id"`
+	IdpEntityId    string              `json:"idp_entity_id"`
+	IdpSsoUrl      string              `json:"idp_sso_url"`
+	MetadataUrl    string              `json:"metadata_url"`
+	Name           string              `json:"name"`
+	OrgId          *openapi_types.UUID `json:"org_id,omitempty"`
+
+	// SpEntityId Give these three to the IdP admin.
+	SpEntityId string    `json:"sp_entity_id"`
+	UpdatedAt  time.Time `json:"updated_at"`
+}
+
+// SAMLConnectionInput defines model for SAMLConnectionInput.
+type SAMLConnectionInput struct {
+	// DefaultRole ...with this role key.
+	DefaultRole *string `json:"default_role,omitempty"`
+
+	// Domains Email domains this IdP signs in. Each domain belongs to one connection per project.
+	Domains []string `json:"domains"`
+
+	// EmailAttribute Attribute holding the email. Null means the NameID is the email.
+	EmailAttribute *string `json:"email_attribute,omitempty"`
+	Enabled        *bool   `json:"enabled,omitempty"`
+
+	// IdpCertificate PEM signing certificates; several during rotation.
+	IdpCertificate *[]string `json:"idp_certificate,omitempty"`
+	IdpEntityId    *string   `json:"idp_entity_id,omitempty"`
+
+	// IdpMetadataXml The IdP's metadata; fills the three fields below.
+	IdpMetadataXml *string `json:"idp_metadata_xml,omitempty"`
+
+	// IdpSsoUrl HTTP-Redirect binding.
+	IdpSsoUrl *string `json:"idp_sso_url,omitempty"`
+	Name      string  `json:"name"`
+
+	// OrgId People signing in through this connection join this organization...
+	OrgId *openapi_types.UUID `json:"org_id,omitempty"`
+}
+
+// SAMLConnectionList defines model for SAMLConnectionList.
+type SAMLConnectionList struct {
+	Data []SAMLConnection `json:"data"`
+}
+
+// SSOStartRequest defines model for SSOStartRequest.
+type SSOStartRequest struct {
+	AppId        openapi_types.UUID  `json:"app_id"`
+	ConnectionId *openapi_types.UUID `json:"connection_id,omitempty"`
+
+	// Email Work email; its domain picks the connection.
+	Email *string `json:"email,omitempty"`
+
+	// RedirectUri One of the app's registered redirect URIs.
+	RedirectUri string `json:"redirect_uri"`
+
+	// State Echoed back to the redirect URI.
+	State *string `json:"state,omitempty"`
+}
+
 // Session defines model for Session.
 type Session struct {
 	// Amr Authentication methods used, for example `pwd`, `otp`.
@@ -1831,6 +1897,9 @@ type ApiKeyId = openapi_types.UUID
 // AppId defines model for AppId.
 type AppId = openapi_types.UUID
 
+// ConnectionId defines model for ConnectionId.
+type ConnectionId = openapi_types.UUID
+
 // CsrfToken defines model for CsrfToken.
 type CsrfToken = string
 
@@ -1906,6 +1975,12 @@ type Oauth2AuthorizeParams struct {
 	CodeChallengeMethod *string `form:"code_challenge_method,omitempty" json:"code_challenge_method,omitempty"`
 	Prompt              *string `form:"prompt,omitempty" json:"prompt,omitempty"`
 	MaxAge              *string `form:"max_age,omitempty" json:"max_age,omitempty"`
+}
+
+// SamlACSFormdataBody defines parameters for SamlACS.
+type SamlACSFormdataBody struct {
+	RelayState   string `form:"RelayState" json:"RelayState"`
+	SAMLResponse string `form:"SAMLResponse" json:"SAMLResponse"`
 }
 
 // AdminCreateApiKeyParams defines parameters for AdminCreateApiKey.
@@ -2061,6 +2136,9 @@ type Oauth2RevokeFormdataRequestBody = OAuthRevokeRequest
 // Oauth2TokenFormdataRequestBody defines body for Oauth2Token for application/x-www-form-urlencoded ContentType.
 type Oauth2TokenFormdataRequestBody = OAuthTokenRequest
 
+// SamlACSFormdataRequestBody defines body for SamlACS for application/x-www-form-urlencoded ContentType.
+type SamlACSFormdataRequestBody SamlACSFormdataBody
+
 // AdminCreateApiKeyJSONRequestBody defines body for AdminCreateApiKey for application/json ContentType.
 type AdminCreateApiKeyJSONRequestBody = ApiKeyInput
 
@@ -2120,6 +2198,12 @@ type AdminUpdateRoleJSONRequestBody = RoleUpdate
 
 // AdminBulkRevokeSessionsJSONRequestBody defines body for AdminBulkRevokeSessions for application/json ContentType.
 type AdminBulkRevokeSessionsJSONRequestBody = BulkRevokeRequest
+
+// AdminCreateSAMLConnectionJSONRequestBody defines body for AdminCreateSAMLConnection for application/json ContentType.
+type AdminCreateSAMLConnectionJSONRequestBody = SAMLConnectionInput
+
+// AdminUpdateSAMLConnectionJSONRequestBody defines body for AdminUpdateSAMLConnection for application/json ContentType.
+type AdminUpdateSAMLConnectionJSONRequestBody = SAMLConnectionInput
 
 // AdminCreateUserJSONRequestBody defines body for AdminCreateUser for application/json ContentType.
 type AdminCreateUserJSONRequestBody = AdminCreateUserRequest
@@ -2204,6 +2288,9 @@ type SignInWithPasswordJSONRequestBody = PasswordSignInRequest
 
 // SignUpJSONRequestBody defines body for SignUp for application/json ContentType.
 type SignUpJSONRequestBody = SignUpRequest
+
+// StartSSOJSONRequestBody defines body for StartSSO for application/json ContentType.
+type StartSSOJSONRequestBody = SSOStartRequest
 
 // RefreshTokenJSONRequestBody defines body for RefreshToken for application/json ContentType.
 type RefreshTokenJSONRequestBody = RefreshRequest
@@ -2641,6 +2728,12 @@ type ServerInterface interface {
 	// GetReadyz Readiness probe
 	// (GET /readyz)
 	GetReadyz(w http.ResponseWriter, r *http.Request)
+	// SamlACS Assertion consumer service (HTTP-POST binding)
+	// (POST /saml/{connection_id}/acs)
+	SamlACS(w http.ResponseWriter, r *http.Request, connectionId ConnectionId)
+	// GetSAMLMetadata Service provider metadata for a connection
+	// (GET /saml/{connection_id}/metadata)
+	GetSAMLMetadata(w http.ResponseWriter, r *http.Request, connectionId ConnectionId)
 	// GetJwksV1 Public signing keys (versioned alias)
 	// (GET /v1/.well-known/jwks.json)
 	GetJwksV1(w http.ResponseWriter, r *http.Request)
@@ -2797,6 +2890,21 @@ type ServerInterface interface {
 	// AdminRevokeSigningKey Revoke a compromised signing key
 	// (POST /v1/admin/signing-keys/{kid}/revoke)
 	AdminRevokeSigningKey(w http.ResponseWriter, r *http.Request, kid string)
+	// AdminListSAMLConnections List SAML connections
+	// (GET /v1/admin/sso/connections)
+	AdminListSAMLConnections(w http.ResponseWriter, r *http.Request)
+	// AdminCreateSAMLConnection Add a SAML connection
+	// (POST /v1/admin/sso/connections)
+	AdminCreateSAMLConnection(w http.ResponseWriter, r *http.Request)
+	// AdminDeleteSAMLConnection Delete a SAML connection
+	// (DELETE /v1/admin/sso/connections/{connection_id})
+	AdminDeleteSAMLConnection(w http.ResponseWriter, r *http.Request, connectionId ConnectionId)
+	// AdminGetSAMLConnection Get a SAML connection
+	// (GET /v1/admin/sso/connections/{connection_id})
+	AdminGetSAMLConnection(w http.ResponseWriter, r *http.Request, connectionId ConnectionId)
+	// AdminUpdateSAMLConnection Replace a SAML connection's settings
+	// (PUT /v1/admin/sso/connections/{connection_id})
+	AdminUpdateSAMLConnection(w http.ResponseWriter, r *http.Request, connectionId ConnectionId)
 	// AdminListUsers List and search users
 	// (GET /v1/admin/users)
 	AdminListUsers(w http.ResponseWriter, r *http.Request, params AdminListUsersParams)
@@ -3001,6 +3109,9 @@ type ServerInterface interface {
 	// SignUp Email/password sign-up
 	// (POST /v1/signup)
 	SignUp(w http.ResponseWriter, r *http.Request)
+	// StartSSO Start a SAML sign-in
+	// (POST /v1/sso/start)
+	StartSSO(w http.ResponseWriter, r *http.Request)
 	// RefreshToken Rotate the refresh token
 	// (POST /v1/token/refresh)
 	RefreshToken(w http.ResponseWriter, r *http.Request, params RefreshTokenParams)
@@ -3073,6 +3184,18 @@ func (_ Unimplemented) Oauth2UserInfoPost(w http.ResponseWriter, r *http.Request
 // GetReadyz Readiness probe
 // (GET /readyz)
 func (_ Unimplemented) GetReadyz(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SamlACS Assertion consumer service (HTTP-POST binding)
+// (POST /saml/{connection_id}/acs)
+func (_ Unimplemented) SamlACS(w http.ResponseWriter, r *http.Request, connectionId ConnectionId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetSAMLMetadata Service provider metadata for a connection
+// (GET /saml/{connection_id}/metadata)
+func (_ Unimplemented) GetSAMLMetadata(w http.ResponseWriter, r *http.Request, connectionId ConnectionId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -3385,6 +3508,36 @@ func (_ Unimplemented) AdminRotateSigningKey(w http.ResponseWriter, r *http.Requ
 // AdminRevokeSigningKey Revoke a compromised signing key
 // (POST /v1/admin/signing-keys/{kid}/revoke)
 func (_ Unimplemented) AdminRevokeSigningKey(w http.ResponseWriter, r *http.Request, kid string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminListSAMLConnections List SAML connections
+// (GET /v1/admin/sso/connections)
+func (_ Unimplemented) AdminListSAMLConnections(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminCreateSAMLConnection Add a SAML connection
+// (POST /v1/admin/sso/connections)
+func (_ Unimplemented) AdminCreateSAMLConnection(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminDeleteSAMLConnection Delete a SAML connection
+// (DELETE /v1/admin/sso/connections/{connection_id})
+func (_ Unimplemented) AdminDeleteSAMLConnection(w http.ResponseWriter, r *http.Request, connectionId ConnectionId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminGetSAMLConnection Get a SAML connection
+// (GET /v1/admin/sso/connections/{connection_id})
+func (_ Unimplemented) AdminGetSAMLConnection(w http.ResponseWriter, r *http.Request, connectionId ConnectionId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminUpdateSAMLConnection Replace a SAML connection's settings
+// (PUT /v1/admin/sso/connections/{connection_id})
+func (_ Unimplemented) AdminUpdateSAMLConnection(w http.ResponseWriter, r *http.Request, connectionId ConnectionId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -3796,6 +3949,12 @@ func (_ Unimplemented) SignUp(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// StartSSO Start a SAML sign-in
+// (POST /v1/sso/start)
+func (_ Unimplemented) StartSSO(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // RefreshToken Rotate the refresh token
 // (POST /v1/token/refresh)
 func (_ Unimplemented) RefreshToken(w http.ResponseWriter, r *http.Request, params RefreshTokenParams) {
@@ -4088,6 +4247,58 @@ func (siw *ServerInterfaceWrapper) GetReadyz(w http.ResponseWriter, r *http.Requ
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetReadyz(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SamlACS operation middleware
+func (siw *ServerInterfaceWrapper) SamlACS(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "connection_id" -------------
+	var connectionId ConnectionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "connection_id", chi.URLParam(r, "connection_id"), &connectionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "connection_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SamlACS(w, r, connectionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetSAMLMetadata operation middleware
+func (siw *ServerInterfaceWrapper) GetSAMLMetadata(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "connection_id" -------------
+	var connectionId ConnectionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "connection_id", chi.URLParam(r, "connection_id"), &connectionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "connection_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSAMLMetadata(w, r, connectionId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -5415,6 +5626,112 @@ func (siw *ServerInterfaceWrapper) AdminRevokeSigningKey(w http.ResponseWriter, 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AdminRevokeSigningKey(w, r, kid)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminListSAMLConnections operation middleware
+func (siw *ServerInterfaceWrapper) AdminListSAMLConnections(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminListSAMLConnections(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminCreateSAMLConnection operation middleware
+func (siw *ServerInterfaceWrapper) AdminCreateSAMLConnection(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminCreateSAMLConnection(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminDeleteSAMLConnection operation middleware
+func (siw *ServerInterfaceWrapper) AdminDeleteSAMLConnection(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "connection_id" -------------
+	var connectionId ConnectionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "connection_id", chi.URLParam(r, "connection_id"), &connectionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "connection_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminDeleteSAMLConnection(w, r, connectionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminGetSAMLConnection operation middleware
+func (siw *ServerInterfaceWrapper) AdminGetSAMLConnection(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "connection_id" -------------
+	var connectionId ConnectionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "connection_id", chi.URLParam(r, "connection_id"), &connectionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "connection_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminGetSAMLConnection(w, r, connectionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminUpdateSAMLConnection operation middleware
+func (siw *ServerInterfaceWrapper) AdminUpdateSAMLConnection(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "connection_id" -------------
+	var connectionId ConnectionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "connection_id", chi.URLParam(r, "connection_id"), &connectionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "connection_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminUpdateSAMLConnection(w, r, connectionId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -7124,6 +7441,20 @@ func (siw *ServerInterfaceWrapper) SignUp(w http.ResponseWriter, r *http.Request
 	handler.ServeHTTP(w, r)
 }
 
+// StartSSO operation middleware
+func (siw *ServerInterfaceWrapper) StartSSO(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StartSSO(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // RefreshToken operation middleware
 func (siw *ServerInterfaceWrapper) RefreshToken(w http.ResponseWriter, r *http.Request) {
 
@@ -7687,6 +8018,30 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/admin/apps/{app_id}/client-secret", wrapper.AdminRotateClientSecret)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/sso/start", wrapper.StartSSO)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/saml/{connection_id}/metadata", wrapper.GetSAMLMetadata)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/saml/{connection_id}/acs", wrapper.SamlACS)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/admin/sso/connections", wrapper.AdminListSAMLConnections)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/admin/sso/connections", wrapper.AdminCreateSAMLConnection)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/v1/admin/sso/connections/{connection_id}", wrapper.AdminDeleteSAMLConnection)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/admin/sso/connections/{connection_id}", wrapper.AdminGetSAMLConnection)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/v1/admin/sso/connections/{connection_id}", wrapper.AdminUpdateSAMLConnection)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/admin/projects", wrapper.AdminListProjects)
