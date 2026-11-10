@@ -81,6 +81,12 @@ const res = await auth.fetch("/api/orders"); // token attached, one retry after 
 - **Passkeys (SDK-JS-4).** `signInWithPasskey()`, `registerPasskey()` and
   `verifyMfaWithPasskey()` run the WebAuthn ceremony and handle the binary
   encoding.
+- **One-time codes (AUTH-5).** Call
+  `requestSignInCode({ email })` or `requestSignInCode({ phone })`, then
+  `verifySignInCode(codeToken, code)`. SMS goes only to numbers the user
+  verified with `addPhone(phone)` and `verifyPhone(codeToken, code)`.
+  Requests answer the same whether or not an account exists. Each code
+  works with its token only, with five tries in ten minutes.
 - **Account management.** The client also covers `requestMagicLink()`,
   `reauthenticate()`, `listIdentities()` / `linkIdentity()` /
   `unlinkIdentity()`, `listOrganizations()` / `switchOrganization()`,

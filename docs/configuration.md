@@ -103,3 +103,12 @@ proxy, so all users share one rate-limit bucket.
 | `audit.retention` | `8760h` | How long audit events are kept; `0` keeps them forever |
 | `webauthn.rp_id` | public URL host | Passkey relying-party ID: a domain shared by the server and your apps (e.g. `example.com`) |
 | `webauthn.rp_name` | `Og-Auth` | Name the browser shows when creating a passkey |
+
+## SMS (one-time sign-in codes)
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `sms.provider` | empty | `twilio`, or empty for no SMS (email codes still work) |
+| `sms.from` | | The sending number, in E.164 form |
+| `sms.twilio.account_sid` | | Twilio account SID |
+| `sms.twilio.auth_token` | | Twilio auth token. Set it with `OGAUTH_SMS_TWILIO_AUTH_TOKEN`. |
