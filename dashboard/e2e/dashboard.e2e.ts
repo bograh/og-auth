@@ -128,10 +128,16 @@ test("an operator signs in, sets up two-step verification and manages users", as
   await expect(page.getByText(`${base}/v1/oauth/google/callback`)).toBeVisible();
   await page.getByRole("link", { name: "Audit log" }).click();
   await expect(page.getByRole("cell", { name: "api_key.created" }).first()).toBeVisible();
+  await page.getByRole("link", { name: "Analytics" }).click();
+  await expect(page.getByRole("img", { name: /^Sign-ins, \d+ over 30 days$/ })).toBeVisible();
+  await expect(page.getByText("Two-step verification")).toBeVisible();
+  if (process.env["OGAUTH_SCREENSHOTS"]) await page.screenshot({ path: `${process.env["OGAUTH_SCREENSHOTS"]}/analytics.png`, fullPage: true });
+  await page.getByRole("link", { name: "Single sign-on" }).click();
+  await expect(page.getByRole("heading", { name: "Single sign-on" })).toBeVisible();
 
   // --- a reload restores the session from the cookie (CSRF-protected refresh) ---
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Audit log" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Single sign-on" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Sign in" })).toHaveCount(0);
 
   // --- sign out ---

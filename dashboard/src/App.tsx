@@ -6,6 +6,7 @@ import { OrgDetailPage, OrgsPage, RolesPage } from "./pages/Orgs";
 import { AuditPage, OperatorsPage, SecurityPage, TemplatesPage, WebhookDetailPage, WebhooksPage } from "./pages/Platform";
 import { ProjectsPage, ProjectSwitcher } from "./pages/Projects";
 import { SsoPage } from "./pages/Sso";
+import { AnalyticsPage } from "./pages/Analytics";
 import { UserDetailPage, UsersPage } from "./pages/Users";
 import { href, useRoute } from "./router";
 import { ScopeProvider, useCan, useMe } from "./scopes";
@@ -13,6 +14,7 @@ import { ScopeProvider, useCan, useMe } from "./scopes";
 // Each page is shown only to operators who can read what it shows.
 const nav = [
   { route: "users", label: "Users", scope: "users:read" },
+  { route: "analytics", label: "Analytics", scope: "users:read" },
   { route: "orgs", label: "Organizations", scope: "orgs:read" },
   { route: "roles", label: "Roles", scope: "roles:read" },
   { route: "apps", label: "Apps", scope: "apps:read" },
@@ -50,6 +52,8 @@ function Page({ route }: { route: string[] }) {
       return <ProvidersPage />;
     case "sso":
       return <SsoPage />;
+    case "analytics":
+      return <AnalyticsPage />;
     case "api-keys":
       return <ApiKeysPage />;
     case "audit":
