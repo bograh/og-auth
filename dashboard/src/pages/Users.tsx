@@ -1,5 +1,5 @@
 import { useOgAuth } from "@og-auth/react";
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent } from "react";
 
 import { adminApi, errorMessage, formatDate, timeAgo, type AdminUser, type Session } from "../api";
@@ -86,6 +86,9 @@ export function UsersPage() {
       return api<{ data: AdminUser[]; next_cursor: string | null }>(`/users?${params.toString()}`);
     },
     getNextPageParam: (last) => last.next_cursor ?? undefined,
+    // Keep the current results on screen while a new search loads, rather
+    // than flashing "Loading users…" on every keystroke.
+    placeholderData: keepPreviousData,
   });
   const rows = users.data?.pages.flatMap((p) => p.data) ?? [];
 

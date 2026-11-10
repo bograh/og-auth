@@ -111,8 +111,8 @@ test("operators can find a user and revoke one of their sessions", async () => {
 
   // Search narrows the list.
   await user.type(screen.getByLabelText("Search"), "ama");
-  await screen.findByText("ama@example.com");
-  await expect.poll(() => screen.queryByText("kofi@example.com")).toBeNull();
+  await expect.poll(() => within(screen.getByRole("table", { name: "Users" })).queryAllByRole("row")).toHaveLength(2);
+  expect(screen.queryByText("kofi@example.com")).toBeNull();
 
   await user.click(screen.getByRole("link", { name: "ama@example.com" }));
   const sessions = await screen.findByRole("table", { name: "Active sessions" });
