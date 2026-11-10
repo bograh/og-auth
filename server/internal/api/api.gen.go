@@ -198,6 +198,42 @@ func (e AuditResult) Valid() bool {
 	}
 }
 
+// Defines values for AuditSinkKind.
+const (
+	AuditSinkKindHttp AuditSinkKind = "http"
+	AuditSinkKindS3   AuditSinkKind = "s3"
+)
+
+// Valid indicates whether the value is a known member of the AuditSinkKind enum.
+func (e AuditSinkKind) Valid() bool {
+	switch e {
+	case AuditSinkKindHttp:
+		return true
+	case AuditSinkKindS3:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AuditSinkInputKind.
+const (
+	AuditSinkInputKindHttp AuditSinkInputKind = "http"
+	AuditSinkInputKindS3   AuditSinkInputKind = "s3"
+)
+
+// Valid indicates whether the value is a known member of the AuditSinkInputKind enum.
+func (e AuditSinkInputKind) Valid() bool {
+	switch e {
+	case AuditSinkInputKindHttp:
+		return true
+	case AuditSinkInputKindS3:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AuthTokensStatus.
 const (
 	Authenticated AuthTokensStatus = "authenticated"
@@ -952,6 +988,51 @@ type AuditEventList struct {
 
 // AuditResult defines model for AuditResult.
 type AuditResult string
+
+// AuditSink defines model for AuditSink.
+type AuditSink struct {
+	// Config url, or endpoint, region, bucket, prefix and access_key_id.
+	Config    map[string]interface{} `json:"config"`
+	CreatedAt time.Time              `json:"created_at"`
+
+	// Cursor Events up to here have been delivered.
+	Cursor        *time.Time         `json:"cursor,omitempty"`
+	Enabled       bool               `json:"enabled"`
+	Id            openapi_types.UUID `json:"id"`
+	Kind          AuditSinkKind      `json:"kind"`
+	LastError     *string            `json:"last_error,omitempty"`
+	LastSuccessAt *time.Time         `json:"last_success_at,omitempty"`
+	Name          string             `json:"name"`
+}
+
+// AuditSinkKind defines model for AuditSink.Kind.
+type AuditSinkKind string
+
+// AuditSinkInput defines model for AuditSinkInput.
+type AuditSinkInput struct {
+	AccessKeyId *string `json:"access_key_id,omitempty"`
+	Bucket      *string `json:"bucket,omitempty"`
+
+	// Endpoint s3 sinks, e.g. https://s3.eu-west-1.amazonaws.com
+	Endpoint        *string            `json:"endpoint,omitempty"`
+	FromBeginning   *bool              `json:"from_beginning,omitempty"`
+	Kind            AuditSinkInputKind `json:"kind"`
+	Name            string             `json:"name"`
+	Prefix          *string            `json:"prefix,omitempty"`
+	Region          *string            `json:"region,omitempty"`
+	SecretAccessKey *string            `json:"secret_access_key,omitempty"`
+
+	// Url http sinks.
+	Url *string `json:"url,omitempty"`
+}
+
+// AuditSinkInputKind defines model for AuditSinkInput.Kind.
+type AuditSinkInputKind string
+
+// AuditSinkList defines model for AuditSinkList.
+type AuditSinkList struct {
+	Data []AuditSink `json:"data"`
+}
 
 // AuthResult defines model for AuthResult.
 type AuthResult struct {
@@ -2216,6 +2297,11 @@ type AdminListAuditEventsParams struct {
 	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
+// AdminUpdateAuditSinkJSONBody defines parameters for AdminUpdateAuditSink.
+type AdminUpdateAuditSinkJSONBody struct {
+	Enabled bool `json:"enabled"`
+}
+
 // AdminSetOIDCSettingsJSONBody defines parameters for AdminSetOIDCSettings.
 type AdminSetOIDCSettingsJSONBody struct {
 	PortalAppId *openapi_types.UUID `json:"portal_app_id,omitempty"`
@@ -2396,6 +2482,12 @@ type AdminCreateAppJSONRequestBody = AppInput
 
 // AdminUpdateAppJSONRequestBody defines body for AdminUpdateApp for application/json ContentType.
 type AdminUpdateAppJSONRequestBody = AppUpdate
+
+// AdminCreateAuditSinkJSONRequestBody defines body for AdminCreateAuditSink for application/json ContentType.
+type AdminCreateAuditSinkJSONRequestBody = AuditSinkInput
+
+// AdminUpdateAuditSinkJSONRequestBody defines body for AdminUpdateAuditSink for application/json ContentType.
+type AdminUpdateAuditSinkJSONRequestBody AdminUpdateAuditSinkJSONBody
 
 // AdminSetEmailTemplateJSONRequestBody defines body for AdminSetEmailTemplate for application/json ContentType.
 type AdminSetEmailTemplateJSONRequestBody = EmailTemplateInput
@@ -3308,6 +3400,18 @@ type ServerInterface interface {
 	// AdminListAuditEvents Query the audit log
 	// (GET /v1/admin/audit-events)
 	AdminListAuditEvents(w http.ResponseWriter, r *http.Request, params AdminListAuditEventsParams)
+	// AdminListAuditSinks List SIEM sinks
+	// (GET /v1/admin/audit-sinks)
+	AdminListAuditSinks(w http.ResponseWriter, r *http.Request)
+	// AdminCreateAuditSink Stream the audit log to a SIEM
+	// (POST /v1/admin/audit-sinks)
+	AdminCreateAuditSink(w http.ResponseWriter, r *http.Request)
+	// AdminDeleteAuditSink Remove a sink
+	// (DELETE /v1/admin/audit-sinks/{sink_id})
+	AdminDeleteAuditSink(w http.ResponseWriter, r *http.Request, sinkId openapi_types.UUID)
+	// AdminUpdateAuditSink Pause or resume a sink
+	// (PATCH /v1/admin/audit-sinks/{sink_id})
+	AdminUpdateAuditSink(w http.ResponseWriter, r *http.Request, sinkId openapi_types.UUID)
 	// AdminListEmailTemplates List email templates
 	// (GET /v1/admin/email-templates)
 	AdminListEmailTemplates(w http.ResponseWriter, r *http.Request)
@@ -3896,6 +4000,30 @@ func (_ Unimplemented) AdminRotateClientSecret(w http.ResponseWriter, r *http.Re
 // AdminListAuditEvents Query the audit log
 // (GET /v1/admin/audit-events)
 func (_ Unimplemented) AdminListAuditEvents(w http.ResponseWriter, r *http.Request, params AdminListAuditEventsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminListAuditSinks List SIEM sinks
+// (GET /v1/admin/audit-sinks)
+func (_ Unimplemented) AdminListAuditSinks(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminCreateAuditSink Stream the audit log to a SIEM
+// (POST /v1/admin/audit-sinks)
+func (_ Unimplemented) AdminCreateAuditSink(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminDeleteAuditSink Remove a sink
+// (DELETE /v1/admin/audit-sinks/{sink_id})
+func (_ Unimplemented) AdminDeleteAuditSink(w http.ResponseWriter, r *http.Request, sinkId openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminUpdateAuditSink Pause or resume a sink
+// (PATCH /v1/admin/audit-sinks/{sink_id})
+func (_ Unimplemented) AdminUpdateAuditSink(w http.ResponseWriter, r *http.Request, sinkId openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -5658,6 +5786,86 @@ func (siw *ServerInterfaceWrapper) AdminListAuditEvents(w http.ResponseWriter, r
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AdminListAuditEvents(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminListAuditSinks operation middleware
+func (siw *ServerInterfaceWrapper) AdminListAuditSinks(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminListAuditSinks(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminCreateAuditSink operation middleware
+func (siw *ServerInterfaceWrapper) AdminCreateAuditSink(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminCreateAuditSink(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminDeleteAuditSink operation middleware
+func (siw *ServerInterfaceWrapper) AdminDeleteAuditSink(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "sink_id" -------------
+	var sinkId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "sink_id", chi.URLParam(r, "sink_id"), &sinkId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sink_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminDeleteAuditSink(w, r, sinkId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminUpdateAuditSink operation middleware
+func (siw *ServerInterfaceWrapper) AdminUpdateAuditSink(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "sink_id" -------------
+	var sinkId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "sink_id", chi.URLParam(r, "sink_id"), &sinkId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sink_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminUpdateAuditSink(w, r, sinkId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -9192,6 +9400,18 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/admin/analytics", wrapper.AdminAnalytics)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/admin/audit-sinks", wrapper.AdminListAuditSinks)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/admin/audit-sinks", wrapper.AdminCreateAuditSink)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/v1/admin/audit-sinks/{sink_id}", wrapper.AdminDeleteAuditSink)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/v1/admin/audit-sinks/{sink_id}", wrapper.AdminUpdateAuditSink)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/admin/hooks", wrapper.AdminListHooks)

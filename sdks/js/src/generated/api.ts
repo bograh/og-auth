@@ -2250,6 +2250,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/audit-sinks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List SIEM sinks
+         * @description Scope `audit:stream`.
+         */
+        get: operations["adminListAuditSinks"];
+        put?: never;
+        /**
+         * Stream the audit log to a SIEM
+         * @description `http`: batches of JSON lines (`application/x-ndjson`) POSTed and
+         *     signed like webhooks; the signing secret is returned once. `s3`:
+         *     gzipped JSON-lines objects under `<prefix>/YYYY/MM/DD/`. Delivery is
+         *     at least once, about every 30 seconds; use the event `id` to
+         *     de-duplicate. Starts with new events unless `from_beginning`.
+         *     Scope `audit:stream`.
+         */
+        post: operations["adminCreateAuditSink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/audit-sinks/{sink_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sink_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a sink */
+        delete: operations["adminDeleteAuditSink"];
+        options?: never;
+        head?: never;
+        /** Pause or resume a sink */
+        patch: operations["adminUpdateAuditSink"];
+        trace?: never;
+    };
     "/v1/admin/hooks": {
         parameters: {
             query?: never;
@@ -3372,6 +3421,46 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        AuditSink: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @enum {string} */
+            kind: "http" | "s3";
+            /** @description url, or endpoint, region, bucket, prefix and access_key_id. */
+            config: {
+                [key: string]: unknown;
+            };
+            enabled: boolean;
+            /**
+             * Format: date-time
+             * @description Events up to here have been delivered.
+             */
+            cursor?: string | null;
+            /** Format: date-time */
+            last_success_at?: string | null;
+            last_error?: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        AuditSinkList: {
+            data: components["schemas"]["AuditSink"][];
+        };
+        AuditSinkInput: {
+            name: string;
+            /** @enum {string} */
+            kind: "http" | "s3";
+            /** @description http sinks. */
+            url?: string;
+            /** @description s3 sinks, e.g. https://s3.eu-west-1.amazonaws.com */
+            endpoint?: string;
+            region?: string;
+            bucket?: string;
+            prefix?: string;
+            access_key_id?: string;
+            secret_access_key?: string;
+            from_beginning?: boolean;
         };
         Analytics: {
             days: {
@@ -7318,6 +7407,114 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    adminListAuditSinks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Sinks, without secrets. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditSinkList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    adminCreateAuditSink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AuditSinkInput"];
+            };
+        };
+        responses: {
+            /** @description Sink created. */
+            201: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        sink: components["schemas"]["AuditSink"];
+                        /** @description HTTP sinks only. */
+                        secret?: string;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    adminDeleteAuditSink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sink_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    adminUpdateAuditSink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sink_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    enabled: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description The sink. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditSink"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     adminListHooks: {

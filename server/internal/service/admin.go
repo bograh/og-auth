@@ -19,17 +19,19 @@ import (
 
 // API key scopes (M2M-1).
 const (
-	ScopeUsersRead        = "users:read"
-	ScopeUsersWrite       = "users:write"
-	ScopeSessionsRead     = "sessions:read"
-	ScopeSessionsWrite    = "sessions:write"
-	ScopeAppsRead         = "apps:read"
-	ScopeAppsWrite        = "apps:write"
-	ScopeProvidersRead    = "providers:read"
-	ScopeProvidersWrite   = "providers:write"
-	ScopeAPIKeysRead      = "api_keys:read" //nolint:gosec // scope names, not credentials
-	ScopeAPIKeysWrite     = "api_keys:write"
-	ScopeAuditRead        = "audit:read"
+	ScopeUsersRead      = "users:read"
+	ScopeUsersWrite     = "users:write"
+	ScopeSessionsRead   = "sessions:read"
+	ScopeSessionsWrite  = "sessions:write"
+	ScopeAppsRead       = "apps:read"
+	ScopeAppsWrite      = "apps:write"
+	ScopeProvidersRead  = "providers:read"
+	ScopeProvidersWrite = "providers:write"
+	ScopeAPIKeysRead    = "api_keys:read" //nolint:gosec // scope names, not credentials
+	ScopeAPIKeysWrite   = "api_keys:write"
+	ScopeAuditRead      = "audit:read"
+	// ScopeAuditStream manages SIEM sinks, which send the audit log out.
+	ScopeAuditStream      = "audit:stream"
 	ScopeSigningKeys      = "signing_keys:rotate"
 	ScopeRevocationsRead  = "revocations:read"
 	ScopeOrgsRead         = "orgs:read"
@@ -52,7 +54,7 @@ var AllScopes = []string{
 	ScopeSigningKeys, ScopeRevocationsRead,
 	ScopeOrgsRead, ScopeOrgsWrite, ScopeRolesRead, ScopeRolesWrite, ScopeWebhooksRead, ScopeWebhooksWrite,
 	ScopeIntrospect, ScopeUsersActions, ScopeUsersImpersonate, ScopeUsersExport, ScopeTemplatesRead, ScopeTemplatesWrite,
-	ScopeOperators, ScopeProjectsManage,
+	ScopeOperators, ScopeProjectsManage, ScopeAuditStream,
 }
 
 // instanceScopes act on the whole deployment rather than one project: the

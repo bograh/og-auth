@@ -2780,6 +2780,92 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
+  /v1/admin/audit-sinks:
+    get:
+      tags: [admin-audit]
+      operationId: adminListAuditSinks
+      summary: List SIEM sinks
+      description: Scope `audit:stream`.
+      security: *adminSecurity
+      responses:
+        "200":
+          description: Sinks, without secrets.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuditSinkList" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [admin-audit]
+      operationId: adminCreateAuditSink
+      summary: Stream the audit log to a SIEM
+      description: |
+        `http`: batches of JSON lines (`application/x-ndjson`) POSTed and
+        signed like webhooks; the signing secret is returned once. `s3`:
+        gzipped JSON-lines objects under `<prefix>/YYYY/MM/DD/`. Delivery is
+        at least once, about every 30 seconds; use the event `id` to
+        de-duplicate. Starts with new events unless `from_beginning`.
+        Scope `audit:stream`.
+      security: *adminSecurity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AuditSinkInput" }
+      responses:
+        "201":
+          description: Sink created.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sink]
+                properties:
+                  sink: { $ref: "#/components/schemas/AuditSink" }
+                  secret: { type: string, description: HTTP sinks only. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /v1/admin/audit-sinks/{sink_id}:
+    parameters:
+      - { name: sink_id, in: path, required: true, schema: { type: string, format: uuid } }
+    patch:
+      tags: [admin-audit]
+      operationId: adminUpdateAuditSink
+      summary: Pause or resume a sink
+      security: *adminSecurity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled: { type: boolean }
+      responses:
+        "200":
+          description: The sink.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuditSink" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [admin-audit]
+      operationId: adminDeleteAuditSink
+      summary: Remove a sink
+      security: *adminSecurity
+      responses:
+        "204": { description: Removed. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /v1/admin/hooks:
     get:
       tags: [admin-webhooks]
@@ -3160,7 +3246,7 @@ components:
         `roles:write`, `webhooks:read`, `webhooks:write`, `tokens:introspect`,
         `users:actions`, `users:impersonate`, `users:export`,
         `templates:read`, `templates:write`, `operators:write`,
-        `projects:manage`. `signing_keys:rotate`, `operators:write` and
+        `projects:manage`, `audit:stream`. `signing_keys:rotate`, `operators:write` and
         `projects:manage` act on the whole deployment and are only
         available to keys in the default project.
     scimToken:
@@ -4496,6 +4582,38 @@ components:
         metadata_url: { type: string }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    AuditSink:
+      type: object
+      required: [id, name, kind, config, enabled, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        kind: { type: string, enum: [http, s3] }
+        config: { type: object, additionalProperties: true, description: "url, or endpoint, region, bucket, prefix and access_key_id." }
+        enabled: { type: boolean }
+        cursor: { type: [string, "null"], format: date-time, description: Events up to here have been delivered. }
+        last_success_at: { type: [string, "null"], format: date-time }
+        last_error: { type: [string, "null"] }
+        created_at: { type: string, format: date-time }
+    AuditSinkList:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/AuditSink" } }
+    AuditSinkInput:
+      type: object
+      required: [name, kind]
+      properties:
+        name: { type: string }
+        kind: { type: string, enum: [http, s3] }
+        url: { type: string, description: http sinks. }
+        endpoint: { type: string, description: "s3 sinks, e.g. https://s3.eu-west-1.amazonaws.com" }
+        region: { type: string }
+        bucket: { type: string }
+        prefix: { type: string }
+        access_key_id: { type: string }
+        secret_access_key: { type: string }
+        from_beginning: { type: boolean }
     Analytics:
       type: object
       required: [days, totals]
