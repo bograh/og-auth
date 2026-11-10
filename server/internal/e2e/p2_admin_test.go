@@ -27,7 +27,8 @@ type receiver struct {
 	srv    *httptest.Server
 	mu     sync.Mutex
 	got    []delivery
-	failN  int
+	failN  int    // fail this many deliveries of failType with a 500
+	failOf string // the event type failN applies to
 	status int
 }
 
@@ -46,7 +47,7 @@ func newReceiver(t *testing.T) *receiver {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		r.got = append(r.got, delivery{headers: req.Header.Clone(), body: body, event: ev})
-		if r.failN > 0 {
+		if r.failN > 0 && ev["type"] == r.failOf {
 			r.failN--
 			w.WriteHeader(500)
 			return
@@ -65,13 +66,28 @@ func (r response) statusOr404() int {
 	return r.status
 }
 
-func (r *receiver) waitFor(t *testing.T, eventType string, within time.Duration) delivery {
+// waitFor returns the first delivery of eventType whose data matches every
+// key/value in want. Tests share one database and so see each other's
+// events; matching on data keeps them from picking up someone else's.
+func (r *receiver) waitFor(t *testing.T, eventType string, within time.Duration, want map[string]any) delivery {
 	t.Helper()
 	deadline := time.Now().Add(within)
+	matches := func(d delivery) bool {
+		if d.event["type"] != eventType {
+			return false
+		}
+		data, _ := d.event["data"].(map[string]any)
+		for k, v := range want {
+			if data[k] != v {
+				return false
+			}
+		}
+		return true
+	}
 	for time.Now().Before(deadline) {
 		r.mu.Lock()
 		for _, d := range r.got {
-			if d.event["type"] == eventType {
+			if matches(d) {
 				r.mu.Unlock()
 				return d
 			}
@@ -125,42 +141,58 @@ func TestWebhooks(t *testing.T) {
 	// A sign-up produces a signed user.created delivery.
 	c := e.client()
 	email := c.register(appID)
-	d := rec.waitFor(t, "user.created", 10*time.Second)
-	verifySignature(t, d, secret)
-	user := d.event["data"].(map[string]any)["user"].(map[string]any)
-	if user["email"] != email {
-		t.Fatalf("payload: %v", d.event)
+	var d delivery
+	var user map[string]any
+	deadline := time.Now().Add(10 * time.Second)
+	for user == nil || user["email"] != email {
+		if time.Now().After(deadline) {
+			t.Fatalf("no user.created delivery for %s", email)
+		}
+		rec.mu.Lock()
+		for _, got := range rec.got {
+			if got.event["type"] != "user.created" {
+				continue
+			}
+			if u, _ := got.event["data"].(map[string]any)["user"].(map[string]any); u["email"] == email {
+				d, user = got, u
+			}
+		}
+		rec.mu.Unlock()
+		time.Sleep(25 * time.Millisecond)
 	}
+	verifySignature(t, d, secret)
 	for _, leak := range []string{"argon2", "password", "private_metadata", "server_metadata"} {
 		if strings.Contains(string(d.body), leak) {
 			t.Errorf("payload contains %s", leak)
 		}
 	}
 	c.signIn(appID, email, goodPass)
-	rec.waitFor(t, "session.created", 10*time.Second)
+	sess := rec.waitFor(t, "session.created", 10*time.Second, map[string]any{"user_id": user["id"]})
+	sessionID := sess.event["data"].(map[string]any)["session_id"]
 	c.expect(204, "POST", "/v1/signout", nil)
-	rev := rec.waitFor(t, "session.revoked", 10*time.Second)
+	rev := rec.waitFor(t, "session.revoked", 10*time.Second, map[string]any{"session_id": sessionID})
 	if rev.event["data"].(map[string]any)["reason"] != "user_logout" {
 		t.Fatalf("revocation event: %v", rev.event)
 	}
 
 	// Failures are retried; the delivery log shows it; replay resends.
 	rec.mu.Lock()
-	rec.failN = 1
+	rec.failN, rec.failOf = 1, "webhook.test"
 	rec.mu.Unlock()
 	admin.expect(202, "POST", "/v1/admin/webhooks/"+hookID+"/test", nil)
-	rec.waitFor(t, "webhook.test", 10*time.Second)
-	var deliveries []any
-	deadline := time.Now().Add(15 * time.Second)
-	for time.Now().Before(deadline) {
-		deliveries = admin.expect(200, "GET", "/v1/admin/webhooks/"+hookID+"/deliveries", nil).json(t)["data"].([]any)
-		if len(deliveries) > 0 && deliveries[0].(map[string]any)["attempts"].(float64) >= 1 {
-			break
+	rec.waitFor(t, "webhook.test", 10*time.Second, nil)
+	var first map[string]any
+	deadline = time.Now().Add(15 * time.Second)
+	for first == nil && time.Now().Before(deadline) {
+		for _, raw := range admin.expect(200, "GET", "/v1/admin/webhooks/"+hookID+"/deliveries", nil).json(t)["data"].([]any) {
+			if dl := raw.(map[string]any); dl["event_type"] == "webhook.test" && dl["attempts"].(float64) >= 1 {
+				first = dl
+				break
+			}
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	first := deliveries[0].(map[string]any)
-	if first["event_type"] != "webhook.test" || first["last_status_code"] != float64(500) {
+	if first == nil || first["last_status_code"] != float64(500) {
 		t.Fatalf("delivery log: %v", first)
 	}
 	replay := admin.expect(202, "POST", "/v1/admin/webhooks/deliveries/"+first["id"].(string)+"/replay", nil).json(t)
@@ -173,7 +205,7 @@ func TestWebhooks(t *testing.T) {
 	admin.expect(201, "POST", "/v1/admin/webhooks", map[string]any{"url": filtered.srv.URL, "event_types": []string{"org.created"}})
 	e.client().register(appID)
 	admin.expect(201, "POST", "/v1/admin/orgs", map[string]any{"name": "Hooked", "slug": "hooked-" + strings.ReplaceAll(uniqueEmail("t")[2:12], "-", "")})
-	filtered.waitFor(t, "org.created", 10*time.Second)
+	filtered.waitFor(t, "org.created", 10*time.Second, nil)
 	filtered.mu.Lock()
 	for _, d := range filtered.got {
 		if d.event["type"] != "org.created" {

@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"hash/crc32"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -130,7 +131,8 @@ func newFakeIDP(t *testing.T, now func() time.Time) *fakeIDP {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		writeJSON(w, map[string]any{"id": 4242, "login": p.Sub, "name": p.Name})
+		// GitHub keys users by a numeric ID; derive one per test profile.
+		writeJSON(w, map[string]any{"id": crc32.ChecksumIEEE([]byte(p.Sub)), "login": p.Sub, "name": p.Name})
 	})
 	mux.HandleFunc("/api/user/emails", func(w http.ResponseWriter, r *http.Request) {
 		p, ok := profileFor(r)
@@ -368,7 +370,7 @@ func TestGitHubSignIn(t *testing.T) {
 	if !strings.HasPrefix(authURL, e.idp.srv.URL+"/login/oauth/authorize?") || !strings.Contains(authURL, "user%3Aemail") {
 		t.Fatalf("authorization URL: %s", authURL)
 	}
-	q := c.finishOAuth("github", e.idp.approve(t, authURL, idpProfile{Sub: "octocat", Email: email, EmailVerified: true, Name: "Octo Cat"}), state)
+	q := c.finishOAuth("github", e.idp.approve(t, authURL, idpProfile{Sub: "gh-" + email, Email: email, EmailVerified: true, Name: "Octo Cat"}), state)
 	if q.Get("og_action") != "signed_in" {
 		t.Fatalf("redirect query: %v", q)
 	}
@@ -382,7 +384,7 @@ func TestGitHubSignIn(t *testing.T) {
 	other := e.browser()
 	authURL, state = other.beginOAuth("github", appID)
 	unverified := uniqueEmail("octo-unverified")
-	if q := other.finishOAuth("github", e.idp.approve(t, authURL, idpProfile{Sub: "ghost", Email: unverified, EmailVerified: false}), state); q.Get("og_error") != "email_not_verified" {
+	if q := other.finishOAuth("github", e.idp.approve(t, authURL, idpProfile{Sub: "gh-" + unverified, Email: unverified, EmailVerified: false}), state); q.Get("og_error") != "email_not_verified" {
 		t.Fatalf("unverified primary email: %v", q)
 	}
 }
