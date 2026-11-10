@@ -15,7 +15,7 @@ import (
 var projectTables = []string{
 	"users", "apps", "oauth_providers", "api_keys", "organizations", "roles", "permissions",
 	"webhook_endpoints", "outbox_events", "email_templates", "role_permissions", "user_roles",
-	"memberships", "org_invitations", "sessions", "identities", "verification_tokens",
+	"memberships", "org_invitations", "sessions", "identities", "verification_tokens", "oauth_consents",
 }
 
 var insertRE = regexp.MustCompile(`(?is)INSERT\s+INTO\s+([a-z_]+)\s*\(([^)]*)\)`)

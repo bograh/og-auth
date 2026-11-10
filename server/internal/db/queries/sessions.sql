@@ -1,8 +1,9 @@
 -- name: CreateSession :one
 INSERT INTO sessions (id, project_id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo,
-                      created_at, last_active_at, auth_time, expires_at, idle_expires_at, impersonator_id)
+                      created_at, last_active_at, auth_time, expires_at, idle_expires_at, impersonator_id, scopes)
 VALUES (@id, @project_id, @user_id, @app_id, sqlc.narg('org_id'), @amr, @ip, @user_agent, @device_label, @geo,
-        @now, @now, @now, @expires_at, @idle_expires_at, sqlc.narg('impersonator_id'))
+        @now, @now, COALESCE(sqlc.narg('auth_time')::timestamptz, @now), @expires_at, @idle_expires_at, sqlc.narg('impersonator_id'),
+        sqlc.narg('scopes')::text[])
 RETURNING *;
 
 -- name: GetSession :one

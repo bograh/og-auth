@@ -208,3 +208,45 @@ func flipByte(segment string) string {
 	raw[len(raw)/2] ^= 0x01
 	return base64.RawURLEncoding.EncodeToString(raw)
 }
+
+func TestIDTokens(t *testing.T) {
+	ks := edKeys(t, "k1")
+	svc := New(ks, "https://auth.example.com", at(t0.Add(time.Minute)))
+	sub, client, sid := uuid.New(), uuid.New(), uuid.New()
+	tok, err := svc.IssueIDToken(context.Background(), IDToken{
+		Subject: sub, Audience: client, SessionID: sid, IssuedAt: t0, ExpiresAt: t0.Add(5 * time.Minute),
+		AuthTime: t0.Add(-time.Minute), Nonce: "n-0S6", AMR: []string{"pwd"}, ACR: "aal1",
+		Extra: map[string]any{"email": "ama@example.com", "iss": "https://evil.example"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := jwt.ParseSigned(tok, []jose.SignatureAlgorithm{jose.EdDSA})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if typ := parsed.Headers[0].ExtraHeaders[jose.HeaderType]; typ != "JWT" {
+		t.Fatalf("typ %v", typ)
+	}
+	var got map[string]any
+	if err := parsed.Claims(ks.set.Keys[0].Key, &got); err != nil {
+		t.Fatal(err)
+	}
+	// Extra claims can never override the protocol claims.
+	if got["iss"] != "https://auth.example.com" || got["sub"] != sub.String() || got["aud"] != client.String() ||
+		got["nonce"] != "n-0S6" || got["email"] != "ama@example.com" || got["sid"] != sid.String() {
+		t.Fatalf("id token claims: %v", got)
+	}
+	// An ID token is not an access token.
+	if _, err := svc.Verify(context.Background(), tok); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("an ID token verified as an access token: %v", err)
+	}
+
+	// Access tokens carry the granted scope.
+	c := claims()
+	c.Scope = "openid email"
+	at, _ := svc.Issue(context.Background(), c)
+	if v, err := svc.Verify(context.Background(), at); err != nil || v.Scope != "openid email" {
+		t.Fatalf("scope round trip: %+v %v", v, err)
+	}
+}

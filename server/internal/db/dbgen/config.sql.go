@@ -150,7 +150,7 @@ func (q *Queries) CreateOAuthProvider(ctx context.Context, arg CreateOAuthProvid
 
 const createProject = `-- name: CreateProject :one
 INSERT INTO projects (id, slug, name, created_at, updated_at) VALUES ($1, $2, $3, $4, $4)
-RETURNING id, slug, name, created_at, updated_at
+RETURNING id, slug, name, created_at, updated_at, portal_app_id
 `
 
 type CreateProjectParams struct {
@@ -174,6 +174,7 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 		&i.Name,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PortalAppID,
 	)
 	return i, err
 }
@@ -189,6 +190,23 @@ type DeleteAppParams struct {
 
 func (q *Queries) DeleteApp(ctx context.Context, arg DeleteAppParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteApp, arg.ID, arg.ProjectID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteOAuthConsent = `-- name: DeleteOAuthConsent :execrows
+DELETE FROM oauth_consents WHERE user_id = $1 AND app_id = $2
+`
+
+type DeleteOAuthConsentParams struct {
+	UserID uuid.UUID
+	AppID  uuid.UUID
+}
+
+func (q *Queries) DeleteOAuthConsent(ctx context.Context, arg DeleteOAuthConsentParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOAuthConsent, arg.UserID, arg.AppID)
 	if err != nil {
 		return 0, err
 	}
@@ -308,6 +326,29 @@ func (q *Queries) GetApp(ctx context.Context, id uuid.UUID) (App, error) {
 	return i, err
 }
 
+const getOAuthConsent = `-- name: GetOAuthConsent :one
+SELECT project_id, user_id, app_id, scopes, created_at, updated_at FROM oauth_consents WHERE user_id = $1 AND app_id = $2
+`
+
+type GetOAuthConsentParams struct {
+	UserID uuid.UUID
+	AppID  uuid.UUID
+}
+
+func (q *Queries) GetOAuthConsent(ctx context.Context, arg GetOAuthConsentParams) (OauthConsent, error) {
+	row := q.db.QueryRow(ctx, getOAuthConsent, arg.UserID, arg.AppID)
+	var i OauthConsent
+	err := row.Scan(
+		&i.ProjectID,
+		&i.UserID,
+		&i.AppID,
+		&i.Scopes,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getOAuthProvider = `-- name: GetOAuthProvider :one
 SELECT id, type, client_id, client_secret_encrypted, scopes, enabled, created_at, updated_at, project_id FROM oauth_providers WHERE id = $1 AND project_id = $2
 `
@@ -361,7 +402,7 @@ func (q *Queries) GetOAuthProviderByType(ctx context.Context, arg GetOAuthProvid
 }
 
 const getProject = `-- name: GetProject :one
-SELECT id, slug, name, created_at, updated_at FROM projects WHERE id = $1
+SELECT id, slug, name, created_at, updated_at, portal_app_id FROM projects WHERE id = $1
 `
 
 func (q *Queries) GetProject(ctx context.Context, id uuid.UUID) (Project, error) {
@@ -373,6 +414,7 @@ func (q *Queries) GetProject(ctx context.Context, id uuid.UUID) (Project, error)
 		&i.Name,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PortalAppID,
 	)
 	return i, err
 }
@@ -406,7 +448,7 @@ func (q *Queries) GetProjectApp(ctx context.Context, arg GetProjectAppParams) (A
 }
 
 const getProjectBySlug = `-- name: GetProjectBySlug :one
-SELECT id, slug, name, created_at, updated_at FROM projects WHERE slug = $1
+SELECT id, slug, name, created_at, updated_at, portal_app_id FROM projects WHERE slug = $1
 `
 
 func (q *Queries) GetProjectBySlug(ctx context.Context, slug string) (Project, error) {
@@ -418,6 +460,7 @@ func (q *Queries) GetProjectBySlug(ctx context.Context, slug string) (Project, e
 		&i.Name,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PortalAppID,
 	)
 	return i, err
 }
@@ -465,9 +508,11 @@ func (q *Queries) InsertAuditEvent(ctx context.Context, arg InsertAuditEventPara
 }
 
 const listAllowedOrigins = `-- name: ListAllowedOrigins :many
-SELECT DISTINCT unnest(allowed_origins)::text AS origin FROM apps
+SELECT DISTINCT unnest(allowed_origins)::text AS origin FROM apps WHERE type <> 'oidc'
 `
 
+// First-party apps only: these origins get credentialed CORS. Relying
+// parties (oidc) reach only the public protocol endpoints.
 func (q *Queries) ListAllowedOrigins(ctx context.Context) ([]string, error) {
 	rows, err := q.db.Query(ctx, listAllowedOrigins)
 	if err != nil {
@@ -635,6 +680,47 @@ func (q *Queries) ListAuditEvents(ctx context.Context, arg ListAuditEventsParams
 	return items, nil
 }
 
+const listOAuthConsents = `-- name: ListOAuthConsents :many
+SELECT c.app_id, c.scopes, c.created_at, c.updated_at, a.name AS app_name
+FROM oauth_consents c JOIN apps a ON a.id = c.app_id
+WHERE c.user_id = $1
+ORDER BY c.updated_at DESC
+`
+
+type ListOAuthConsentsRow struct {
+	AppID     uuid.UUID
+	Scopes    []string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	AppName   string
+}
+
+func (q *Queries) ListOAuthConsents(ctx context.Context, userID uuid.UUID) ([]ListOAuthConsentsRow, error) {
+	rows, err := q.db.Query(ctx, listOAuthConsents, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOAuthConsentsRow{}
+	for rows.Next() {
+		var i ListOAuthConsentsRow
+		if err := rows.Scan(
+			&i.AppID,
+			&i.Scopes,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.AppName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOAuthProviders = `-- name: ListOAuthProviders :many
 SELECT id, type, client_id, client_secret_encrypted, scopes, enabled, created_at, updated_at, project_id FROM oauth_providers WHERE project_id = $1 ORDER BY created_at
 `
@@ -670,7 +756,7 @@ func (q *Queries) ListOAuthProviders(ctx context.Context, projectID uuid.UUID) (
 }
 
 const listProjects = `-- name: ListProjects :many
-SELECT id, slug, name, created_at, updated_at FROM projects ORDER BY created_at
+SELECT id, slug, name, created_at, updated_at, portal_app_id FROM projects ORDER BY created_at
 `
 
 func (q *Queries) ListProjects(ctx context.Context) ([]Project, error) {
@@ -688,6 +774,7 @@ func (q *Queries) ListProjects(ctx context.Context) ([]Project, error) {
 			&i.Name,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.PortalAppID,
 		); err != nil {
 			return nil, err
 		}
@@ -715,6 +802,92 @@ func (q *Queries) RevokeApiKey(ctx context.Context, arg RevokeApiKeyParams) (int
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const revokeUserAppSessions = `-- name: RevokeUserAppSessions :many
+UPDATE sessions SET revoked_at = $1, revoked_reason = $2
+WHERE user_id = $3 AND app_id = $4 AND revoked_at IS NULL
+RETURNING id
+`
+
+type RevokeUserAppSessionsParams struct {
+	Now    *time.Time
+	Reason *string
+	UserID uuid.UUID
+	AppID  uuid.UUID
+}
+
+// Withdrawing consent signs the relying party out.
+func (q *Queries) RevokeUserAppSessions(ctx context.Context, arg RevokeUserAppSessionsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, revokeUserAppSessions,
+		arg.Now,
+		arg.Reason,
+		arg.UserID,
+		arg.AppID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const setAppClientSecret = `-- name: SetAppClientSecret :exec
+UPDATE apps SET client_secret_hash = $1, updated_at = $2
+WHERE id = $3 AND project_id = $4
+`
+
+type SetAppClientSecretParams struct {
+	ClientSecretHash []byte
+	Now              time.Time
+	ID               uuid.UUID
+	ProjectID        uuid.UUID
+}
+
+func (q *Queries) SetAppClientSecret(ctx context.Context, arg SetAppClientSecretParams) error {
+	_, err := q.db.Exec(ctx, setAppClientSecret,
+		arg.ClientSecretHash,
+		arg.Now,
+		arg.ID,
+		arg.ProjectID,
+	)
+	return err
+}
+
+const setProjectPortal = `-- name: SetProjectPortal :one
+UPDATE projects SET portal_app_id = $1, updated_at = $2 WHERE id = $3
+RETURNING id, slug, name, created_at, updated_at, portal_app_id
+`
+
+type SetProjectPortalParams struct {
+	PortalAppID *uuid.UUID
+	Now         time.Time
+	ID          uuid.UUID
+}
+
+func (q *Queries) SetProjectPortal(ctx context.Context, arg SetProjectPortalParams) (Project, error) {
+	row := q.db.QueryRow(ctx, setProjectPortal, arg.PortalAppID, arg.Now, arg.ID)
+	var i Project
+	err := row.Scan(
+		&i.ID,
+		&i.Slug,
+		&i.Name,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.PortalAppID,
+	)
+	return i, err
 }
 
 const touchApiKey = `-- name: TouchApiKey :exec
@@ -832,7 +1005,7 @@ func (q *Queries) UpdateOAuthProvider(ctx context.Context, arg UpdateOAuthProvid
 
 const updateProject = `-- name: UpdateProject :one
 UPDATE projects SET name = COALESCE($1, name), updated_at = $2 WHERE id = $3
-RETURNING id, slug, name, created_at, updated_at
+RETURNING id, slug, name, created_at, updated_at, portal_app_id
 `
 
 type UpdateProjectParams struct {
@@ -850,6 +1023,7 @@ func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (P
 		&i.Name,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.PortalAppID,
 	)
 	return i, err
 }
@@ -903,4 +1077,29 @@ func (q *Queries) UpsertApp(ctx context.Context, arg UpsertAppParams) (App, erro
 		&i.ProjectID,
 	)
 	return i, err
+}
+
+const upsertOAuthConsent = `-- name: UpsertOAuthConsent :exec
+INSERT INTO oauth_consents (project_id, user_id, app_id, scopes, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $5)
+ON CONFLICT (user_id, app_id) DO UPDATE SET scopes = EXCLUDED.scopes, updated_at = EXCLUDED.updated_at
+`
+
+type UpsertOAuthConsentParams struct {
+	ProjectID uuid.UUID
+	UserID    uuid.UUID
+	AppID     uuid.UUID
+	Scopes    []string
+	Now       time.Time
+}
+
+func (q *Queries) UpsertOAuthConsent(ctx context.Context, arg UpsertOAuthConsentParams) error {
+	_, err := q.db.Exec(ctx, upsertOAuthConsent,
+		arg.ProjectID,
+		arg.UserID,
+		arg.AppID,
+		arg.Scopes,
+		arg.Now,
+	)
+	return err
 }

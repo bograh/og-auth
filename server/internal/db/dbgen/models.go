@@ -113,6 +113,15 @@ type MfaFactor struct {
 	CredentialID    []byte
 }
 
+type OauthConsent struct {
+	ProjectID uuid.UUID
+	UserID    uuid.UUID
+	AppID     uuid.UUID
+	Scopes    []string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
 type OauthProvider struct {
 	ID                    uuid.UUID
 	Type                  string
@@ -174,11 +183,12 @@ type Permission struct {
 }
 
 type Project struct {
-	ID        uuid.UUID
-	Slug      string
-	Name      string
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	ID          uuid.UUID
+	Slug        string
+	Name        string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	PortalAppID *uuid.UUID
 }
 
 type RefreshToken struct {
@@ -235,6 +245,7 @@ type Session struct {
 	AuthTime       time.Time
 	ImpersonatorID *uuid.UUID
 	ProjectID      uuid.UUID
+	Scopes         []string
 }
 
 type SigningKey struct {

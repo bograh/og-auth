@@ -38,7 +38,9 @@ RETURNING *;
 DELETE FROM apps WHERE id = @id AND project_id = @project_id;
 
 -- name: ListAllowedOrigins :many
-SELECT DISTINCT unnest(allowed_origins)::text AS origin FROM apps;
+-- First-party apps only: these origins get credentialed CORS. Relying
+-- parties (oidc) reach only the public protocol endpoints.
+SELECT DISTINCT unnest(allowed_origins)::text AS origin FROM apps WHERE type <> 'oidc';
 
 -- name: CreateOAuthProvider :one
 INSERT INTO oauth_providers (id, project_id, type, client_id, client_secret_encrypted, scopes, enabled, created_at, updated_at)
@@ -131,3 +133,34 @@ RETURNING *;
 -- name: DeleteProject :execrows
 -- Cascades to everything the project owns.
 DELETE FROM projects WHERE id = @id;
+
+-- name: SetProjectPortal :one
+UPDATE projects SET portal_app_id = sqlc.narg('portal_app_id'), updated_at = @now WHERE id = @id
+RETURNING *;
+
+-- name: SetAppClientSecret :exec
+UPDATE apps SET client_secret_hash = sqlc.narg('client_secret_hash'), updated_at = @now
+WHERE id = @id AND project_id = @project_id;
+
+-- name: UpsertOAuthConsent :exec
+INSERT INTO oauth_consents (project_id, user_id, app_id, scopes, created_at, updated_at)
+VALUES (@project_id, @user_id, @app_id, @scopes, @now, @now)
+ON CONFLICT (user_id, app_id) DO UPDATE SET scopes = EXCLUDED.scopes, updated_at = EXCLUDED.updated_at;
+
+-- name: GetOAuthConsent :one
+SELECT * FROM oauth_consents WHERE user_id = @user_id AND app_id = @app_id;
+
+-- name: ListOAuthConsents :many
+SELECT c.app_id, c.scopes, c.created_at, c.updated_at, a.name AS app_name
+FROM oauth_consents c JOIN apps a ON a.id = c.app_id
+WHERE c.user_id = @user_id
+ORDER BY c.updated_at DESC;
+
+-- name: DeleteOAuthConsent :execrows
+DELETE FROM oauth_consents WHERE user_id = @user_id AND app_id = @app_id;
+
+-- name: RevokeUserAppSessions :many
+-- Withdrawing consent signs the relying party out.
+UPDATE sessions SET revoked_at = @now, revoked_reason = @reason
+WHERE user_id = @user_id AND app_id = @app_id AND revoked_at IS NULL
+RETURNING id;

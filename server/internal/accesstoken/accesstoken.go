@@ -54,6 +54,9 @@ type Claims struct {
 	// ProjectID is the project the session belongs to ("pid"). uuid.Nil in
 	// tokens minted before multi-project tenancy.
 	ProjectID uuid.UUID
+	// Scope lists what a third-party relying party was granted (OIDC
+	// provider mode), space-separated. Empty for first-party tokens.
+	Scope string
 }
 
 type actor struct {
@@ -71,6 +74,7 @@ type wireClaims struct {
 	Perms     []string `json:"perms,omitempty"`
 	Act       *actor   `json:"act,omitempty"`
 	ProjectID string   `json:"pid,omitempty"`
+	Scope     string   `json:"scope,omitempty"`
 }
 
 // KeySource provides the signing key and the public key set.
@@ -135,6 +139,7 @@ func (s *Service) Issue(ctx context.Context, c Claims) (string, error) {
 	if c.ProjectID != uuid.Nil {
 		wc.ProjectID = c.ProjectID.String()
 	}
+	wc.Scope = c.Scope
 	token, err := jwt.Signed(signer).Claims(wc).Serialize()
 	if err != nil {
 		return "", fmt.Errorf("accesstoken: sign: %w", err)
@@ -209,5 +214,72 @@ func (s *Service) Verify(ctx context.Context, token string) (*Claims, error) {
 		}
 		out.ProjectID = pid
 	}
+	out.Scope = wc.Scope
 	return out, nil
+}
+
+// IDToken is an OpenID Connect ID token (OIDC Core §2). Extra holds the
+// profile and email claims the granted scopes allow.
+type IDToken struct {
+	Subject   uuid.UUID
+	Audience  uuid.UUID // the relying party's client ID
+	SessionID uuid.UUID
+	IssuedAt  time.Time
+	ExpiresAt time.Time
+	AuthTime  time.Time
+	Nonce     string
+	AMR       []string
+	ACR       string
+	Extra     map[string]any
+}
+
+// IssueIDToken signs an ID token. Its typ is "JWT", so Verify, which only
+// accepts "at+jwt", never mistakes one for an access token.
+func (s *Service) IssueIDToken(ctx context.Context, t IDToken) (string, error) {
+	key, err := s.keys.Signer(ctx)
+	if err != nil {
+		return "", err
+	}
+	signer, err := jose.NewSigner(
+		jose.SigningKey{Algorithm: jose.SignatureAlgorithm(key.Alg), Key: jose.JSONWebKey{Key: key.Signer, KeyID: key.KID}},
+		(&jose.SignerOptions{}).WithType("JWT"),
+	)
+	if err != nil {
+		return "", fmt.Errorf("accesstoken: signer: %w", err)
+	}
+	claims := map[string]any{}
+	for k, v := range t.Extra {
+		claims[k] = v
+	}
+	claims["iss"] = s.issuer
+	claims["sub"] = t.Subject.String()
+	claims["aud"] = t.Audience.String()
+	claims["iat"] = t.IssuedAt.Unix()
+	claims["exp"] = t.ExpiresAt.Unix()
+	claims["auth_time"] = t.AuthTime.Unix()
+	claims["sid"] = t.SessionID.String()
+	if t.Nonce != "" {
+		claims["nonce"] = t.Nonce
+	}
+	if len(t.AMR) > 0 {
+		claims["amr"] = t.AMR
+	}
+	if t.ACR != "" {
+		claims["acr"] = t.ACR
+	}
+	token, err := jwt.Signed(signer).Claims(claims).Serialize()
+	if err != nil {
+		return "", fmt.Errorf("accesstoken: sign id token: %w", err)
+	}
+	return token, nil
+}
+
+// SigningAlg is the algorithm tokens are currently signed with, for the
+// discovery document.
+func (s *Service) SigningAlg(ctx context.Context) (string, error) {
+	key, err := s.keys.Signer(ctx)
+	if err != nil {
+		return "", err
+	}
+	return key.Alg, nil
 }
