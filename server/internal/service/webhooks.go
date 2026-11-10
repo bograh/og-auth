@@ -168,7 +168,7 @@ func (s *Service) AdminListDeliveries(ctx context.Context, endpointID uuid.UUID,
 }
 
 // AdminSendTestWebhook sends a webhook.test event to one endpoint.
-func (s *Service) AdminSendTestWebhook(ctx context.Context, meta RequestMeta, actor Actor, endpointID uuid.UUID) error {
+func (s *Service) AdminSendTestWebhook(ctx context.Context, _ RequestMeta, _ Actor, endpointID uuid.UUID) error {
 	if _, err := s.AdminGetWebhook(ctx, endpointID); err != nil {
 		return err
 	}

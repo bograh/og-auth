@@ -101,11 +101,12 @@ func (s *Service) SignInMagicLink(ctx context.Context, meta RequestMeta, appID u
 			// A new address. Someone may have registered it meanwhile; the
 			// link proves ownership either way, so sign in to that account.
 			existing, err := t.q.GetLiveUserByEmail(ctx, *vt.Email)
-			if err == nil {
+			switch {
+			case err == nil:
 				vt.UserID = &existing.ID
-			} else if !notFound(err) {
+			case !notFound(err):
 				return fmt.Errorf("service: look up user: %w", err)
-			} else {
+			default:
 				user, err = t.q.CreateUser(ctx, dbgen.CreateUserParams{
 					ID: newID(), Email: *vt.Email, EmailVerifiedAt: &now, Status: statusActive,
 					PublicMetadata: []byte("{}"), PrivateMetadata: []byte("{}"), ServerMetadata: []byte("{}"), Now: now,

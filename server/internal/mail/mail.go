@@ -175,9 +175,9 @@ func Default(kind string) (subject, text string, ok bool) {
 // built-in subject, text body and HTML body respectively.
 func NewTemplates(dir string) *Templates { return &Templates{dir: dir} }
 
-func (t *Templates) override(kind, suffix string) (string, bool) {
+func (t *Templates) override(ctx context.Context, kind, suffix string) (string, bool) {
 	if t.store != nil {
-		if o, err := t.store.EmailTemplate(context.Background(), kind); err == nil && o != nil {
+		if o, err := t.store.EmailTemplate(ctx, kind); err == nil && o != nil {
 			part := map[string]*string{".subject.txt": o.Subject, ".txt": o.Text, ".html": o.HTML}[suffix]
 			if part != nil {
 				return *part, true
@@ -196,9 +196,9 @@ func (t *Templates) override(kind, suffix string) (string, bool) {
 
 // RenderWith renders kind with o layered on top of the usual overrides,
 // for previews and for validating an edit before it is saved.
-func (t *Templates) RenderWith(kind, to string, data Data, o Override) (Message, error) {
+func (t *Templates) RenderWith(ctx context.Context, kind, to string, data Data, o Override) (Message, error) {
 	preview := &Templates{dir: t.dir, store: fixedStore{o: o, next: t.store}}
-	return preview.Render(kind, to, data)
+	return preview.Render(ctx, kind, to, data)
 }
 
 type fixedStore struct {
@@ -225,17 +225,17 @@ func (f fixedStore) EmailTemplate(ctx context.Context, kind string) (*Override, 
 }
 
 // Render produces the message of the given kind for the recipient.
-func (t *Templates) Render(kind, to string, data Data) (Message, error) {
+func (t *Templates) Render(ctx context.Context, kind, to string, data Data) (Message, error) {
 	def, ok := defaults[kind]
 	if !ok {
 		return Message{}, fmt.Errorf("mail: unknown template %q", kind)
 	}
 	subjectSrc, bodySrc := def.subject, def.body+textFooter
-	if s, ok := t.override(kind, ".subject.txt"); ok {
+	if s, ok := t.override(ctx, kind, ".subject.txt"); ok {
 		subjectSrc = s
 	}
 	customText := false
-	if s, ok := t.override(kind, ".txt"); ok {
+	if s, ok := t.override(ctx, kind, ".txt"); ok {
 		bodySrc, customText = s, true
 	}
 
@@ -254,7 +254,7 @@ func (t *Templates) Render(kind, to string, data Data) (Message, error) {
 		Text:    strings.TrimSpace(text) + "\n",
 	}
 
-	if src, ok := t.override(kind, ".html"); ok {
+	if src, ok := t.override(ctx, kind, ".html"); ok {
 		ht, err := htmltemplate.New(kind).Parse(src)
 		if err != nil {
 			return Message{}, fmt.Errorf("mail: parse %s.html: %w", kind, err)

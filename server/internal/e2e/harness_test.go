@@ -5,6 +5,7 @@ package e2e
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -128,6 +129,8 @@ func newEnv(t *testing.T, mutate ...func(*config.Config)) *env {
 	cfg.Security.Argon2 = config.Argon2{MemoryKiB: 64, Iterations: 1, Parallelism: 1}
 	// Tests give each client its own address through X-Forwarded-For.
 	cfg.Security.TrustedProxies = "127.0.0.0/8"
+	// Webhook receivers in these tests listen on loopback.
+	cfg.Security.WebhookAllowPrivate = true
 	for _, m := range mutate {
 		m(&cfg)
 	}
@@ -382,4 +385,37 @@ func redisClient(t *testing.T, e *env) *redis.Client {
 	rdb := redis.NewClient(opts)
 	t.Cleanup(func() { _ = rdb.Close() })
 	return rdb
+}
+
+// claims decodes the payload of the client's access token (unverified: the
+// server already verified it; tests only inspect it).
+func (c *client) claims() map[string]any {
+	c.t.Helper()
+	parts := strings.Split(c.access, ".")
+	if len(parts) != 3 {
+		c.t.Fatalf("not a JWT: %q", c.access)
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		c.t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		c.t.Fatal(err)
+	}
+	return m
+}
+
+// operator creates an owner operator who has signed in with MFA and
+// returns their client.
+func (e *env) operator() *client {
+	e.t.Helper()
+	email := uniqueEmail("op")
+	if _, err := e.svc.CreateAdmin(context.Background(), email, goodPass); err != nil {
+		e.t.Fatal(err)
+	}
+	c := e.client()
+	c.signIn(service.DashboardAppID, email, goodPass)
+	c.enrollTOTP()
+	return c
 }

@@ -21,6 +21,7 @@ import (
 	"github.com/og-auth/og-auth/server/internal/secrettoken"
 )
 
+// Passkey factor and method names, amr value and limits.
 const (
 	FactorWebAuthn  = "webauthn"
 	MethodWebAuthn  = "webauthn"

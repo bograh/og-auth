@@ -68,7 +68,7 @@ func (s *Service) AdminPreviewTemplate(ctx context.Context, kind string, o ogmai
 	if !knownKind(kind) {
 		return ogmail.Message{}, ErrNotFound
 	}
-	msg, err := s.Templates.RenderWith(kind, "preview@example.com", sampleData, o)
+	msg, err := s.Templates.RenderWith(ctx, kind, "preview@example.com", sampleData, o)
 	if err != nil {
 		return ogmail.Message{}, validationError(FieldError{Field: "template", Message: err.Error()})
 	}

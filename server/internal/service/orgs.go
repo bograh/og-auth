@@ -378,7 +378,7 @@ func (s *Service) ListMyOrganizations(ctx context.Context, userID uuid.UUID) ([]
 // SwitchOrganization sets (or clears, with nil) the session's active
 // organization and returns an access token reflecting it. The refresh
 // token is unchanged.
-func (s *Service) SwitchOrganization(ctx context.Context, meta RequestMeta, p *Principal, orgID *uuid.UUID) (*Tokens, error) {
+func (s *Service) SwitchOrganization(ctx context.Context, _ RequestMeta, p *Principal, orgID *uuid.UUID) (*Tokens, error) {
 	var tokens *Tokens
 	err := s.inTx(ctx, func(t *txScope) error {
 		if orgID != nil {

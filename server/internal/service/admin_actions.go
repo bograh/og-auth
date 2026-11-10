@@ -73,12 +73,13 @@ func forbidImpersonation(p *Principal) error {
 	return nil
 }
 
-// AdminDisableUser and AdminEnableUser change the account state (USR-5).
+// AdminDisableUser disables an account and signs the user out (USR-5).
 func (s *Service) AdminDisableUser(ctx context.Context, meta RequestMeta, actor Actor, id uuid.UUID) (*UserDetail, error) {
 	status := statusDisabled
 	return s.AdminUpdateUser(ctx, meta, actor, id, AdminUserInput{Status: &status})
 }
 
+// AdminEnableUser re-enables a disabled or locked account.
 func (s *Service) AdminEnableUser(ctx context.Context, meta RequestMeta, actor Actor, id uuid.UUID) (*UserDetail, error) {
 	status := statusActive
 	return s.AdminUpdateUser(ctx, meta, actor, id, AdminUserInput{Status: &status})

@@ -161,7 +161,7 @@ func (w *emailWorker) Work(ctx context.Context, job *river.Job[EmailArgs]) error
 	if err := json.Unmarshal(raw, &data); err != nil {
 		return river.JobCancel(errors.New("jobs: email payload is malformed"))
 	}
-	msg, err := w.deps.Templates.Render(job.Args.Template, job.Args.To, data)
+	msg, err := w.deps.Templates.Render(ctx, job.Args.Template, job.Args.To, data)
 	if err != nil {
 		return river.JobCancel(err)
 	}

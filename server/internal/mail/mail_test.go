@@ -1,6 +1,7 @@
 package mail
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,7 +12,7 @@ func TestRenderEveryBuiltInTemplate(t *testing.T) {
 	tpl := NewTemplates("")
 	data := Data{AppName: "Acme", Link: "https://app.example.com/?og_action=x&og_token=TOKEN123", ExpiresIn: "24 hours", Detail: "An authenticator app was added."}
 	for kind, def := range defaults {
-		msg, err := tpl.Render(kind, "dana@example.com", data)
+		msg, err := tpl.Render(context.Background(), kind, "dana@example.com", data)
 		if err != nil {
 			t.Fatalf("%s: %v", kind, err)
 		}
@@ -28,13 +29,13 @@ func TestRenderEveryBuiltInTemplate(t *testing.T) {
 			t.Errorf("%s: html part is missing the button link:\n%s", kind, msg.HTML)
 		}
 	}
-	if _, err := tpl.Render("nope", "a@b.c", data); err == nil {
+	if _, err := tpl.Render(context.Background(), "nope", "a@b.c", data); err == nil {
 		t.Error("unknown kind accepted")
 	}
 }
 
 func TestTokenShownWhenThereIsNoLink(t *testing.T) {
-	msg, err := NewTemplates("").Render(KindVerifyEmail, "a@b.c", Data{AppName: "Acme", Token: "TOK-42", ExpiresIn: "24 hours"})
+	msg, err := NewTemplates("").Render(context.Background(), KindVerifyEmail, "a@b.c", Data{AppName: "Acme", Token: "TOK-42", ExpiresIn: "24 hours"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +45,7 @@ func TestTokenShownWhenThereIsNoLink(t *testing.T) {
 }
 
 func TestHTMLEscapesAndSubjectCannotInjectHeaders(t *testing.T) {
-	msg, err := NewTemplates("").Render(KindVerifyEmail, "a@b.c", Data{
+	msg, err := NewTemplates("").Render(context.Background(), KindVerifyEmail, "a@b.c", Data{
 		AppName:   "Evil<script>alert(1)</script>\r\nBcc: attacker@example.com",
 		Link:      "javascript:alert(1)",
 		ExpiresIn: "24 hours",
@@ -74,7 +75,7 @@ func TestOverridesFromDirectory(t *testing.T) {
 	write("verify_email.txt", "Custom body: {{.Link}}")
 	tpl := NewTemplates(dir)
 
-	msg, err := tpl.Render(KindVerifyEmail, "a@b.c", Data{AppName: "Acme", Link: "https://x.test/v"})
+	msg, err := tpl.Render(context.Background(), KindVerifyEmail, "a@b.c", Data{AppName: "Acme", Link: "https://x.test/v"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,16 +84,16 @@ func TestOverridesFromDirectory(t *testing.T) {
 	}
 
 	write("verify_email.html", "<b>{{.AppName}}</b>")
-	if msg, _ = tpl.Render(KindVerifyEmail, "a@b.c", Data{AppName: "A&B"}); msg.HTML != "<b>A&amp;B</b>" {
+	if msg, _ = tpl.Render(context.Background(), KindVerifyEmail, "a@b.c", Data{AppName: "A&B"}); msg.HTML != "<b>A&amp;B</b>" {
 		t.Fatalf("html override = %q", msg.HTML)
 	}
 	// Templates without an override keep the built-in text.
-	if msg, _ = tpl.Render(KindResetPassword, "a@b.c", Data{AppName: "Acme", ExpiresIn: "1 hour"}); !strings.Contains(msg.Subject, "Reset your Acme password") {
+	if msg, _ = tpl.Render(context.Background(), KindResetPassword, "a@b.c", Data{AppName: "Acme", ExpiresIn: "1 hour"}); !strings.Contains(msg.Subject, "Reset your Acme password") {
 		t.Fatalf("built-in lost: %q", msg.Subject)
 	}
 	// A broken override is an error, not a silently empty email.
 	write("reset_password.txt", "{{.Nope}}")
-	if _, err := tpl.Render(KindResetPassword, "a@b.c", Data{AppName: "Acme"}); err == nil {
+	if _, err := tpl.Render(context.Background(), KindResetPassword, "a@b.c", Data{AppName: "Acme"}); err == nil {
 		t.Fatal("broken override rendered without error")
 	}
 }
