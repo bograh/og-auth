@@ -64,3 +64,30 @@ retired key stays in the JWKS for that long.
 |---|---|
 | `GET /healthz` | The process is running. No dependencies are checked. |
 | `GET /readyz` | `200` when PostgreSQL and Redis are reachable, otherwise `503`. |
+
+## Background jobs
+
+Email delivery, cleanup of expired sessions and tokens, audit-log
+partitions and scheduled signing-key rotation (every
+`tokens.key_rotation_interval`, default 90 days) run as background jobs on
+a PostgreSQL-backed queue.
+
+By default `og-auth serve` runs them in-process. For larger deployments,
+set `worker.enabled: false` on the API nodes and run `og-auth worker`
+separately.
+
+## Email templates
+
+Set `email.templates_dir` to override any built-in email. A template is a
+set of files named after its kind: `<kind>.subject.txt`, `<kind>.txt` and
+`<kind>.html`. The kinds are `verify_email`, `reset_password`,
+`email_change`, `account_exists`, `password_changed` and `mfa_changed`.
+
+Templates can use `{{.AppName}}`, `{{.Link}}`, `{{.Token}}`,
+`{{.ExpiresIn}}` and `{{.Detail}}`. The HTML template is auto-escaped.
+
+## Behind a reverse proxy
+
+Set `security.trusted_proxies` to the proxies' CIDRs. Otherwise
+`X-Forwarded-For` is ignored, and every request appears to come from the
+proxy, so all users share one rate-limit bucket.

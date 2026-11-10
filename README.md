@@ -5,7 +5,7 @@ binary backed by PostgreSQL and Redis, with first-party Go, TypeScript and React
 SDKs and a React admin dashboard. Sessions are first-class — every session is
 visible, attributable to a device, and revocable within seconds.
 
-> **Status:** pre-alpha (Phase 0 — foundations). Not ready for production use.
+> **Status:** MVP (Phase 1). Not yet security-reviewed or recommended for production.
 
 See [PRD.md](PRD.md) for the full product requirements.
 
@@ -19,23 +19,22 @@ See [PRD.md](PRD.md) for the full product requirements.
 | `sdks/js/` | Framework-agnostic browser SDK (`@og-auth/js`) |
 | `sdks/react/` | React SDK (`@og-auth/react`) |
 | `dashboard/` | React admin dashboard |
+| `examples/` | Runnable example apps |
+| `e2e/` | Black-box product test: the real binary, SMTP and the Go SDK |
 | `docs/` | Documentation |
 
 ## Quick start
 
 ```sh
-cp .env.example .env          # then set OGAUTH_MASTER_KEY (see below)
-docker compose up --build
-curl localhost:8080/readyz
+cp .env.example .env
+echo "OGAUTH_MASTER_KEY=$(openssl rand -base64 32)" >> .env
+docker compose up --build -d
+docker compose exec og-auth /og-auth admin create -email you@example.com
 ```
 
-Generate a master key (used to encrypt signing keys and other secrets at rest):
-
-```sh
-openssl rand -base64 32
-```
-
-Mailpit (local email inbox) is at <http://localhost:8025>.
+Then open the dashboard at <http://localhost:8080/dashboard/>. Emails land
+in Mailpit at <http://localhost:8025>. [docs/quickstart.md](docs/quickstart.md)
+continues from there to a protected Go API and a React sign-in page.
 
 ## Development
 
