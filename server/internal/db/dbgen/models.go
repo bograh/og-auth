@@ -33,6 +33,7 @@ type App struct {
 	ClientSecretHash []byte
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
+	AppUrl           *string
 }
 
 type AuditEvent struct {
@@ -87,6 +88,7 @@ type MfaFactor struct {
 	VerifiedAt      *time.Time
 	LastUsedAt      *time.Time
 	CreatedAt       time.Time
+	FailedAttempts  int32
 }
 
 type OauthProvider struct {
@@ -166,6 +168,7 @@ type User struct {
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
 	DeletedAt        *time.Time
+	AdminRole        *string
 }
 
 type VerificationToken struct {

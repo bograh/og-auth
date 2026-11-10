@@ -1,0 +1,79 @@
+-- name: CreateSession :one
+INSERT INTO sessions (id, user_id, app_id, amr, ip, user_agent, device_label, geo,
+                      created_at, last_active_at, expires_at, idle_expires_at)
+VALUES (@id, @user_id, @app_id, @amr, @ip, @user_agent, @device_label, @geo,
+        @now, @now, @expires_at, @idle_expires_at)
+RETURNING *;
+
+-- name: GetSession :one
+SELECT * FROM sessions WHERE id = @id;
+
+-- name: GetSessionForUpdate :one
+SELECT * FROM sessions WHERE id = @id FOR UPDATE;
+
+-- name: ListActiveSessionsByUser :many
+SELECT * FROM sessions
+WHERE user_id = @user_id AND revoked_at IS NULL AND expires_at > @now AND idle_expires_at > @now
+ORDER BY last_active_at DESC;
+
+-- name: ListSessionsByUser :many
+SELECT * FROM sessions WHERE user_id = @user_id ORDER BY created_at DESC LIMIT 500;
+
+-- name: RevokeSession :one
+UPDATE sessions SET revoked_at = @now, revoked_reason = @reason
+WHERE id = @id AND revoked_at IS NULL
+RETURNING *;
+
+-- name: RevokeUserSessions :many
+UPDATE sessions SET revoked_at = @now, revoked_reason = @reason
+WHERE user_id = @user_id AND revoked_at IS NULL
+  AND (sqlc.narg('except_id')::uuid IS NULL OR id <> sqlc.narg('except_id'))
+RETURNING id;
+
+-- name: RevokeAppSessions :many
+UPDATE sessions SET revoked_at = @now, revoked_reason = @reason
+WHERE app_id = @app_id AND revoked_at IS NULL
+RETURNING id;
+
+-- name: TouchSession :exec
+UPDATE sessions SET last_active_at = @now, idle_expires_at = @idle_expires_at, ip = @ip
+WHERE id = @id;
+
+-- name: SetSessionAmr :exec
+UPDATE sessions SET amr = @amr WHERE id = @id;
+
+-- name: ListSessionRevocationsSince :many
+SELECT id, revoked_at, revoked_reason FROM sessions
+WHERE revoked_at IS NOT NULL AND revoked_at >= @since
+ORDER BY revoked_at;
+
+-- name: DeleteExpiredSessions :execrows
+DELETE FROM sessions WHERE expires_at < @before OR (revoked_at IS NOT NULL AND revoked_at < @before);
+
+-- name: CreateRefreshToken :exec
+INSERT INTO refresh_tokens (id, session_id, family_id, token_hash, parent_id, expires_at, created_at)
+VALUES (@id, @session_id, @family_id, @token_hash, @parent_id, @expires_at, @now);
+
+-- name: GetRefreshTokenForUpdate :one
+SELECT * FROM refresh_tokens WHERE id = @id FOR UPDATE;
+
+-- name: MarkRefreshTokenRotated :exec
+UPDATE refresh_tokens SET rotated_at = @now WHERE id = @id;
+
+-- name: CreateVerificationToken :exec
+INSERT INTO verification_tokens (id, user_id, purpose, token_hash, email, expires_at, created_at)
+VALUES (@id, @user_id, @purpose, @token_hash, @email, @expires_at, @now);
+
+-- name: GetVerificationTokenForUpdate :one
+SELECT * FROM verification_tokens WHERE token_hash = @token_hash FOR UPDATE;
+
+-- name: ConsumeVerificationToken :exec
+UPDATE verification_tokens SET consumed_at = @now WHERE id = @id;
+
+-- name: ConsumeUserVerificationTokens :exec
+-- Invalidates every outstanding token of a purpose, e.g. older reset links.
+UPDATE verification_tokens SET consumed_at = @now
+WHERE user_id = @user_id AND purpose = @purpose AND consumed_at IS NULL;
+
+-- name: DeleteExpiredVerificationTokens :execrows
+DELETE FROM verification_tokens WHERE expires_at < @before;
