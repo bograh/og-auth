@@ -154,6 +154,12 @@ func (s *Service) signAccess(ctx context.Context, t *txScope, user dbgen.User, a
 	if user.TokensValidAfter != nil && user.TokensValidAfter.After(issuedAt) {
 		issuedAt = *user.TokensValidAfter
 	}
+	// The same applies to the global kill switch (REV-4).
+	if epoch, err := t.q.LatestRevocationEpoch(ctx); err == nil && epoch.After(issuedAt) {
+		issuedAt = epoch
+	} else if err != nil && !notFound(err) {
+		return "", 0, fmt.Errorf("service: load revocation epoch: %w", err)
+	}
 	accessExpires := minTime(now.Add(lt.access), session.ExpiresAt)
 	roles, perms, err := s.tokenAuthorization(ctx, t, user.ID, session.OrgID)
 	if err != nil {

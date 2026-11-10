@@ -307,9 +307,11 @@ func TestKillSwitchAndKeyRevocation(t *testing.T) {
 	if snap["global_valid_after"] == nil {
 		t.Fatalf("snapshot lacks the global epoch: %v", snap)
 	}
-	// People can sign in again afterwards (one second later: iat granularity).
-	e.advance(2 * time.Second)
-	admin = e.adminClient() // the kill switch ended the operator's own session too? API keys are unaffected:
+	// People can sign in again straight away, even within the same second.
+	again := e.client()
+	again.signIn(appID, again.register(appID), goodPass)
+	again.expect(200, "GET", "/v1/me", nil)
+	// API keys are not sessions: the kill switch leaves them working.
 	admin.expect(200, "GET", "/v1/admin/users", nil)
 
 	// Signing-key revocation: the key leaves the JWKS and SDKs are told.

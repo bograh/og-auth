@@ -134,6 +134,9 @@ func newEnv(t *testing.T, mutate ...func(*config.Config)) *env {
 	for _, m := range mutate {
 		m(&cfg)
 	}
+	if cfg.IsProduction() {
+		cfg.Security.WebhookAllowPrivate = false // refused in production
+	}
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)
 	}
