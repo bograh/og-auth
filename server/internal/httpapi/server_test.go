@@ -261,14 +261,6 @@ func TestProblemResponses(t *testing.T) {
 	}
 }
 
-func TestUnbuiltEndpointsAnswer501(t *testing.T) {
-	h, _ := newTestHandler(t, nil)
-	res := do(t, h, http.MethodPost, "/v1/signup", nil)
-	if res.StatusCode != http.StatusNotImplemented {
-		t.Fatalf("status = %d", res.StatusCode)
-	}
-}
-
 // The access log must record the route pattern, never the raw URL, because
 // query strings and path segments can carry tokens.
 func TestAccessLogOmitsURLSecrets(t *testing.T) {

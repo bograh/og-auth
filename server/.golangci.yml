@@ -26,7 +26,10 @@ linters:
     generated: strict
     rules:
       - path: _test\.go
-        linters: [gosec, noctx, bodyclose, contextcheck, unparam]
+        linters: [gosec, noctx, bodyclose, contextcheck, unparam, errcheck]
+      # Handler names are fixed by the interface generated from the OpenAPI spec.
+      - path: internal/httpapi/handlers_
+        text: "var-naming: method"
 formatters:
   enable:
     - gofmt

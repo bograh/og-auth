@@ -27,7 +27,7 @@ const (
 	ScopeAppsWrite       = "apps:write"
 	ScopeProvidersRead   = "providers:read"
 	ScopeProvidersWrite  = "providers:write"
-	ScopeAPIKeysRead     = "api_keys:read"
+	ScopeAPIKeysRead     = "api_keys:read" //nolint:gosec // scope names, not credentials
 	ScopeAPIKeysWrite    = "api_keys:write"
 	ScopeAuditRead       = "audit:read"
 	ScopeSigningKeys     = "signing_keys:rotate"
@@ -144,7 +144,7 @@ func pageSize(n int) int32 {
 	if n <= 0 {
 		return defaultPageSize
 	}
-	return int32(min(n, maxPageSize)) //nolint:gosec // bounded
+	return int32(min(n, maxPageSize))
 }
 
 // UserFilter selects users for the admin list (USR-3).

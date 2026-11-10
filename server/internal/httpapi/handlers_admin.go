@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/og-auth/og-auth/server/internal/api"
@@ -402,7 +403,7 @@ func (s *Server) AdminCreateApiKey(w http.ResponseWriter, r *http.Request, _ api
 	}
 	// An API key may not mint a key more powerful than itself.
 	for _, sc := range req.Scopes {
-		if !a.Can(sc) {
+		if slices.Contains(service.AllScopes, sc) && !a.Can(sc) {
 			s.fail(w, r, &service.Error{Status: http.StatusForbidden, Code: "insufficient_scope",
 				Detail: "An API key cannot grant a scope it does not hold."})
 			return

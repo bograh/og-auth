@@ -236,7 +236,7 @@ func (s *Server) cookieName(base string) string {
 }
 
 func (s *Server) newCookie(base, value string, expires time.Time) *http.Cookie {
-	c := &http.Cookie{
+	c := &http.Cookie{ //nolint:gosec // Secure is off only when the server itself is on plain http (local development)
 		Name: s.cookieName(base), Value: value, Path: "/",
 		HttpOnly: true, Secure: s.secureCookies, SameSite: s.sameSite,
 	}

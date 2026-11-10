@@ -121,7 +121,7 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger, opts Opti
 		}
 	}
 
-	hasher, err := password.NewHasher(password.Params{
+	hasher, err := password.NewHasher(password.Params{ //nolint:contextcheck // one-off startup work
 		MemoryKiB:   uint32(cfg.Security.Argon2.MemoryKiB),  //nolint:gosec // range-checked by config validation
 		Iterations:  uint32(cfg.Security.Argon2.Iterations), //nolint:gosec // range-checked by config validation
 		Parallelism: uint8(cfg.Security.Argon2.Parallelism), //nolint:gosec // range-checked by config validation

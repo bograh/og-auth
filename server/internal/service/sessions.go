@@ -261,7 +261,7 @@ func (s *Service) storeGraceReplay(ctx context.Context, oldTokenID uuid.UUID, to
 	if s.Redis == nil || grace <= 0 {
 		return
 	}
-	raw, err := json.Marshal(tokens)
+	raw, err := json.Marshal(tokens) //nolint:gosec // sealed below before it is stored
 	if err != nil {
 		return
 	}

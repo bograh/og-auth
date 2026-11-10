@@ -371,6 +371,7 @@ func (s *Service) EnrollTOTP(ctx context.Context, meta RequestMeta, p *Principal
 	if err != nil {
 		return nil, err
 	}
+	s.audit(ctx, meta, auditEntry{Actor: userActor(p.User.ID), Action: "mfa.enrollment_started", TargetType: "user", TargetID: p.User.ID.String()})
 
 	issuer := "Og-Auth"
 	if u, err := url.Parse(s.Config.Issuer()); err == nil && u.Hostname() != "" {
