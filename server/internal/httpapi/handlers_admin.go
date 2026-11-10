@@ -475,12 +475,19 @@ func (s *Server) AdminRotateSigningKey(w http.ResponseWriter, r *http.Request) {
 
 // AdminListAuditEvents handles GET /v1/admin/audit-events.
 func (s *Server) AdminListAuditEvents(w http.ResponseWriter, r *http.Request, params api.AdminListAuditEventsParams) {
-	if _, ok := s.admin(w, r, service.ScopeAuditRead); !ok {
+	a, ok := s.admin(w, r, service.ScopeAuditRead)
+	if !ok {
 		return
 	}
 	f := service.AuditFilter{
 		ActorID: optStr(params.ActorId), TargetID: optStr(params.TargetId), Action: optStr(params.Action),
 		Since: params.Since, Until: params.Until, Cursor: optStr(params.Cursor),
+		Instance: params.Instance != nil && *params.Instance,
+	}
+	// Deployment-level events span every project.
+	if f.Instance && !a.CanManageProjects() {
+		s.fail(w, r, service.ErrForbidden)
+		return
 	}
 	if params.Result != nil {
 		f.Result = string(*params.Result)

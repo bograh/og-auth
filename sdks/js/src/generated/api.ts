@@ -852,7 +852,9 @@ export interface paths {
         };
         /**
          * Query the audit log
-         * @description Newest first. The audit log is append-only; there is no write API.
+         * @description Newest first, for the current project. The audit log is append-only;
+         *     there is no write API. `instance=true` lists deployment-level events
+         *     instead (projects, signing keys, operators); owners and admins only.
          */
         get: operations["adminListAuditEvents"];
         put?: never;
@@ -1658,6 +1660,55 @@ export interface paths {
          * @description The key cannot change. Tokens pick up new permissions at their next refresh.
          */
         patch: operations["adminUpdateRole"];
+        trace?: never;
+    };
+    "/v1/admin/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List projects
+         * @description Every project for operators and `projects:manage` keys; a project's own API key sees only its project.
+         */
+        get: operations["adminListProjects"];
+        put?: never;
+        /**
+         * Create a project
+         * @description Owners and admins, or a default-project key with `projects:manage`. The project starts empty.
+         */
+        post: operations["adminCreateProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/projects/{project_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a project and everything in it
+         * @description Deletes the project's users, apps, sessions, organizations, keys and
+         *     webhooks. Its users are signed out at once. The default project
+         *     cannot be deleted.
+         */
+        delete: operations["adminDeleteProject"];
+        options?: never;
+        head?: never;
+        /** Rename a project */
+        patch: operations["adminUpdateProject"];
         trace?: never;
     };
     "/v1/admin/webhooks": {
@@ -2535,8 +2586,10 @@ export interface components {
             app_id?: string;
             /** Format: uuid */
             org_id?: string;
-            /** @description Emergency kill switch. */
+            /** @description Emergency kill switch for the current project. */
             all?: boolean;
+            /** @description Kill switch for every project at once. Owners only, from a dashboard session. */
+            instance?: boolean;
         };
         BulkRevokeResult: {
             revoked: number;
@@ -2600,6 +2653,30 @@ export interface components {
             actor_id: string;
             role?: string | null;
             scopes: string[];
+            project?: components["schemas"]["Project"];
+            can_manage_projects?: boolean;
+        };
+        Project: {
+            /** Format: uuid */
+            id: string;
+            /** @example acme */
+            slug: string;
+            name: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        ProjectList: {
+            data: components["schemas"]["Project"][];
+        };
+        ProjectInput: {
+            /** @description Permanent. */
+            slug: string;
+            name: string;
+        };
+        ProjectUpdate: {
+            name?: string;
         };
         Webhook: {
             /** Format: uuid */
@@ -2857,6 +2934,7 @@ export interface components {
         ProviderId: string;
         ApiKeyId: string;
         OrgId: string;
+        ProjectId: string;
         WebhookId: string;
         IdentityId: string;
         TemplateKind: string;
@@ -4159,6 +4237,7 @@ export interface operations {
     adminListAuditEvents: {
         parameters: {
             query?: {
+                instance?: boolean;
                 actor_id?: string;
                 target_id?: string;
                 action?: string;
@@ -5324,6 +5403,109 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    adminListProjects: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Projects, oldest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    adminCreateProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectInput"];
+            };
+        };
+        responses: {
+            /** @description Project created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    adminDeleteProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    adminUpdateProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectUpdate"];
+            };
+        };
+        responses: {
+            /** @description Updated project. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];

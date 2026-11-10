@@ -112,7 +112,7 @@ func (s *Service) oauthConfig(ctx context.Context, providerType string) (*oauth2
 	if _, known := defaultOAuthEndpoints[providerType]; !known {
 		return nil, errProviderNotFound
 	}
-	row, err := s.q.GetOAuthProviderByType(ctx, providerType)
+	row, err := s.q.GetOAuthProviderByType(ctx, dbgen.GetOAuthProviderByTypeParams{Type: providerType, ProjectID: mustProject(ctx)})
 	if notFound(err) || (err == nil && !row.Enabled) {
 		return nil, errProviderNotFound
 	} else if err != nil {
@@ -168,7 +168,7 @@ func (s *Service) beginOAuth(ctx context.Context, meta RequestMeta, providerType
 	if s.Redis == nil {
 		return "", errOAuthUnavailable
 	}
-	app, err := s.getApp(ctx, appID)
+	ctx, app, err := s.enterApp(ctx, appID)
 	if err != nil {
 		return "", err
 	}
@@ -248,10 +248,16 @@ func (s *Service) CompleteOAuth(ctx context.Context, meta RequestMeta, providerT
 	if json.Unmarshal(raw, &st) != nil || st.Provider != providerType {
 		return nil, errBadState
 	}
+	// The app named in the state decides the project, and with it which
+	// provider credentials exchange the code.
+	ctx, app, appErr := s.enterApp(ctx, st.AppID)
 	fail := func(code string) (*OAuthResult, error) {
 		s.audit(ctx, meta, auditEntry{Actor: anonymous, Action: "signin.social", Result: resultFailure,
 			Details: map[string]any{"provider": providerType, "reason": code}})
 		return &OAuthResult{RedirectURL: redirectWith(st, map[string]string{"og_error": code})}, nil
+	}
+	if appErr != nil {
+		return fail("unknown_app")
 	}
 	if providerError != "" || code == "" {
 		return fail("access_denied")
@@ -282,10 +288,6 @@ func (s *Service) CompleteOAuth(ctx context.Context, meta RequestMeta, providerT
 		return fail("profile_failed")
 	}
 
-	app, err := s.getApp(ctx, st.AppID)
-	if err != nil {
-		return fail("unknown_app")
-	}
 	if st.LinkUserID != nil {
 		failure, err := s.linkIdentity(ctx, meta, *st.LinkUserID, providerType, profile, app)
 		if err != nil {
@@ -423,9 +425,9 @@ func (s *Service) resolveSocialUser(ctx context.Context, meta RequestMeta, provi
 	var user dbgen.User
 	var failure string
 	err := s.inTx(ctx, func(t *txScope) error {
-		identity, err := t.q.GetIdentityByProviderSubject(ctx, dbgen.GetIdentityByProviderSubjectParams{Provider: providerType, ProviderSubject: profile.Subject})
+		identity, err := t.q.GetIdentityByProviderSubject(ctx, dbgen.GetIdentityByProviderSubjectParams{ProjectID: mustProject(ctx), Provider: providerType, ProviderSubject: profile.Subject})
 		if err == nil {
-			user, err = t.q.GetUser(ctx, identity.UserID)
+			user, err = t.q.GetUser(ctx, dbgen.GetUserParams{ID: identity.UserID, ProjectID: mustProject(ctx)})
 			if err != nil {
 				return fmt.Errorf("service: load user: %w", err)
 			}
@@ -441,7 +443,7 @@ func (s *Service) resolveSocialUser(ctx context.Context, meta RequestMeta, provi
 		// (AUTH-8). Both the provider and Og-Auth must have verified the
 		// address: if Og-Auth has not, whoever registered it may not own it,
 		// and linking would hand them the real owner's sign-ins.
-		if existing, err := t.q.GetLiveUserByEmail(ctx, email); err == nil {
+		if existing, err := t.q.GetLiveUserByEmail(ctx, dbgen.GetLiveUserByEmailParams{Email: email, ProjectID: mustProject(ctx)}); err == nil {
 			if !s.Config.Security.AutoLinkVerifiedEmail || existing.EmailVerifiedAt == nil {
 				failure = "account_exists"
 				return nil
@@ -460,7 +462,7 @@ func (s *Service) resolveSocialUser(ctx context.Context, meta RequestMeta, provi
 		}
 
 		now := s.now()
-		user, err = t.q.CreateUser(ctx, dbgen.CreateUserParams{
+		user, err = t.q.CreateUser(ctx, dbgen.CreateUserParams{ProjectID: mustProject(ctx),
 			ID: newID(), Email: email, EmailVerifiedAt: &now, Status: statusActive,
 			DisplayName: strPtr(truncate(profile.Name, 200)), AvatarUrl: strPtr(truncate(profile.AvatarURL, 2048)),
 			PublicMetadata: []byte("{}"), PrivateMetadata: []byte("{}"), ServerMetadata: []byte("{}"), Now: now,
@@ -469,7 +471,7 @@ func (s *Service) resolveSocialUser(ctx context.Context, meta RequestMeta, provi
 			return fmt.Errorf("service: create user: %w", err)
 		}
 		rawProfile, _ := json.Marshal(map[string]string{"name": profile.Name, "avatar_url": profile.AvatarURL})
-		if _, err := t.q.CreateIdentity(ctx, dbgen.CreateIdentityParams{
+		if _, err := t.q.CreateIdentity(ctx, dbgen.CreateIdentityParams{ProjectID: mustProject(ctx),
 			ID: newID(), UserID: user.ID, Provider: providerType, ProviderSubject: profile.Subject,
 			ProviderEmail: &email, RawProfile: rawProfile, Now: now,
 		}); err != nil {
@@ -492,7 +494,7 @@ func (s *Service) resolveSocialUser(ctx context.Context, meta RequestMeta, provi
 // and tells them by email, so a link they did not make is noticed.
 func (s *Service) createLinkedIdentity(ctx context.Context, t *txScope, meta RequestMeta, user dbgen.User, providerType string, profile *socialProfile, email string) error {
 	rawProfile, _ := json.Marshal(map[string]string{"name": profile.Name, "avatar_url": profile.AvatarURL})
-	if _, err := t.q.CreateIdentity(ctx, dbgen.CreateIdentityParams{
+	if _, err := t.q.CreateIdentity(ctx, dbgen.CreateIdentityParams{ProjectID: mustProject(ctx),
 		ID: newID(), UserID: user.ID, Provider: providerType, ProviderSubject: profile.Subject,
 		ProviderEmail: &email, RawProfile: rawProfile, Now: s.now(),
 	}); err != nil {
@@ -516,7 +518,7 @@ func (s *Service) createLinkedIdentity(ctx context.Context, t *txScope, meta Req
 func (s *Service) linkIdentity(ctx context.Context, meta RequestMeta, userID uuid.UUID, providerType string, profile *socialProfile, _ dbgen.App) (string, error) {
 	var failure string
 	err := s.inTx(ctx, func(t *txScope) error {
-		if existing, err := t.q.GetIdentityByProviderSubject(ctx, dbgen.GetIdentityByProviderSubjectParams{Provider: providerType, ProviderSubject: profile.Subject}); err == nil {
+		if existing, err := t.q.GetIdentityByProviderSubject(ctx, dbgen.GetIdentityByProviderSubjectParams{ProjectID: mustProject(ctx), Provider: providerType, ProviderSubject: profile.Subject}); err == nil {
 			if existing.UserID != userID {
 				failure = "identity_in_use"
 			}
@@ -524,7 +526,7 @@ func (s *Service) linkIdentity(ctx context.Context, meta RequestMeta, userID uui
 		} else if !notFound(err) {
 			return fmt.Errorf("service: load identity: %w", err)
 		}
-		user, err := t.q.GetUser(ctx, userID)
+		user, err := t.q.GetUser(ctx, dbgen.GetUserParams{ID: userID, ProjectID: mustProject(ctx)})
 		if err != nil || user.Status != statusActive {
 			failure = "account_disabled"
 			return nil //nolint:nilerr // reported to the user as a failure code

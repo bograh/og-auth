@@ -93,12 +93,12 @@ func (w *dispatchWorker) Work(ctx context.Context, job *river.Job[DispatchArgs])
 	}
 	var endpoints []dbgen.WebhookEndpoint
 	if job.Args.EndpointID != nil {
-		ep, err := q.GetWebhookEndpoint(ctx, *job.Args.EndpointID)
+		ep, err := q.GetWebhookEndpoint(ctx, dbgen.GetWebhookEndpointParams{ID: *job.Args.EndpointID, ProjectID: event.ProjectID})
 		if err != nil {
 			return river.JobCancel(errors.New("jobs: test endpoint no longer exists"))
 		}
 		endpoints = []dbgen.WebhookEndpoint{ep}
-	} else if endpoints, err = q.ListEndpointsForEvent(ctx, event.Type); err != nil {
+	} else if endpoints, err = q.ListEndpointsForEvent(ctx, dbgen.ListEndpointsForEventParams{Type: event.Type, ProjectID: event.ProjectID}); err != nil {
 		return err
 	}
 	now := time.Now()
@@ -155,15 +155,16 @@ func (w *deliverWorker) Work(ctx context.Context, job *river.Job[DeliverArgs]) e
 		_ = q.MarkDeliveryDead(ctx, dbgen.MarkDeliveryDeadParams{ID: d.ID, Now: now})
 		return river.JobCancel(errors.New("jobs: webhook delivery gave up after 24 h"))
 	}
-	ep, err := q.GetWebhookEndpoint(ctx, d.EndpointID)
+	event, err := q.GetOutboxEvent(ctx, d.EventID)
+	if err != nil {
+		return river.JobCancel(errors.New("jobs: event no longer exists"))
+	}
+	// Endpoints only ever receive their own project's events.
+	ep, err := q.GetWebhookEndpoint(ctx, dbgen.GetWebhookEndpointParams{ID: d.EndpointID, ProjectID: event.ProjectID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil // endpoint deleted
 	} else if err != nil {
 		return err
-	}
-	event, err := q.GetOutboxEvent(ctx, d.EventID)
-	if err != nil {
-		return river.JobCancel(errors.New("jobs: event no longer exists"))
 	}
 	secret, err := w.deps.Sealer.Open(ctx, ep.SecretEncrypted, EndpointAAD(ep.ID))
 	if err != nil {

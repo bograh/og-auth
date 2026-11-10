@@ -1,0 +1,267 @@
+package service
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"regexp"
+	"strings"
+
+	"github.com/google/uuid"
+
+	"github.com/og-auth/og-auth/server/internal/db/dbgen"
+	"github.com/og-auth/og-auth/server/internal/tenant"
+)
+
+// DefaultProjectID is the project that existing data moved into, and the
+// home of dashboard operators and the dashboard app. Fixed by migration
+// 00012.
+var DefaultProjectID = tenant.Default
+
+// Projects (multi-project tenancy) isolate user pools inside one
+// deployment. Every request runs in exactly one project:
+//
+//   - public flows take it from the app they name, or from the session;
+//   - API keys belong to one project;
+//   - operators pick one with the Og-Auth-Project header (default project
+//     when absent).
+//
+// The project travels in the context. Code that needs it calls projectOf,
+// which fails closed when it is missing, so a forgotten WithProject is a
+// loud error rather than a silent write into the wrong project.
+
+// WithProject returns ctx scoped to a project.
+func WithProject(ctx context.Context, id uuid.UUID) context.Context { return tenant.With(ctx, id) }
+
+// ProjectFrom returns the project ctx is scoped to, if any.
+func ProjectFrom(ctx context.Context) (uuid.UUID, bool) { return tenant.From(ctx) }
+
+// instanceScope drops the project from ctx, for instance-level audit
+// entries (projects, signing keys, operators).
+func instanceScope(ctx context.Context) context.Context { return WithProject(ctx, uuid.Nil) }
+
+// errNoProject means code ran without a project scope: a bug, never a
+// client error.
+var errNoProject = fmt.Errorf("service: no project in context")
+
+// projectOf returns the context's project or errNoProject.
+func projectOf(ctx context.Context) (uuid.UUID, error) {
+	if id, ok := ProjectFrom(ctx); ok {
+		return id, nil
+	}
+	return uuid.Nil, errNoProject
+}
+
+// mustProject is projectOf for call sites whose context was scoped by the
+// caller (handlers behind the admin middleware, flows that loaded an app).
+// It returns uuid.Nil when unscoped, which matches no rows.
+func mustProject(ctx context.Context) uuid.UUID {
+	id, _ := ProjectFrom(ctx)
+	return id
+}
+
+const (
+	// ScopeProjectsManage lets a default-project API key create, update and
+	// delete projects, and act inside any project with its other scopes.
+	ScopeProjectsManage = "projects:manage"
+	// ProjectHeader selects the project for operators and for API keys
+	// holding projects:manage.
+	ProjectHeader = "Og-Auth-Project"
+)
+
+var (
+	projectSlugRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+
+	errProjectNotFound = newError(http.StatusNotFound, "project_not_found", "No project has that ID or slug.")
+	errProjectAccess   = newError(http.StatusForbidden, "project_forbidden", "This API key belongs to another project.")
+)
+
+// ResolveProject finds a project by ID or slug.
+func (s *Service) ResolveProject(ctx context.Context, ref string) (dbgen.Project, error) {
+	ref = strings.TrimSpace(ref)
+	var (
+		p   dbgen.Project
+		err error
+	)
+	if id, perr := uuid.Parse(ref); perr == nil {
+		p, err = s.q.GetProject(ctx, id)
+	} else {
+		p, err = s.q.GetProjectBySlug(ctx, strings.ToLower(ref))
+	}
+	if notFound(err) {
+		return p, errProjectNotFound
+	} else if err != nil {
+		return p, fmt.Errorf("service: load project: %w", err)
+	}
+	return p, nil
+}
+
+// ScopeAdmin picks the project an admin request acts in. ref is the
+// Og-Auth-Project header ("" when absent).
+//
+// Operators may act in any project. An API key acts in its own project; a
+// key from the default project holding projects:manage may name any other.
+func (s *Service) ScopeAdmin(ctx context.Context, p *AdminPrincipal, ref string) (context.Context, error) {
+	home := DefaultProjectID
+	if p.apiKey {
+		home = p.project
+	}
+	if ref == "" {
+		return WithProject(ctx, home), nil
+	}
+	proj, err := s.ResolveProject(ctx, ref)
+	if err != nil {
+		return ctx, err
+	}
+	if p.apiKey && proj.ID != home && (home != DefaultProjectID || !p.Can(ScopeProjectsManage)) {
+		return ctx, errProjectAccess
+	}
+	return WithProject(ctx, proj.ID), nil
+}
+
+// CanManageProjects reports whether the caller may create and delete
+// projects and read deployment-level audit events.
+func (p *AdminPrincipal) CanManageProjects() bool { return p.canManageProjects() }
+
+// CurrentProject returns the project ctx is scoped to.
+func (s *Service) CurrentProject(ctx context.Context) (dbgen.Project, error) {
+	id, err := projectOf(ctx)
+	if err != nil {
+		return dbgen.Project{}, err
+	}
+	p, err := s.q.GetProject(ctx, id)
+	if err != nil {
+		return p, fmt.Errorf("service: load project: %w", err)
+	}
+	return p, nil
+}
+
+// canManageProjects: owners and admins, or a projects:manage key from the
+// default project.
+func (p *AdminPrincipal) canManageProjects() bool {
+	if p.apiKey {
+		return p.project == DefaultProjectID && p.Can(ScopeProjectsManage)
+	}
+	return p.role == adminRoleOwner || p.role == "admin"
+}
+
+// ProjectInput creates or updates a project.
+type ProjectInput struct {
+	Slug string
+	Name *string
+}
+
+// AdminListProjects lists every project.
+func (s *Service) AdminListProjects(ctx context.Context, p *AdminPrincipal) ([]dbgen.Project, error) {
+	if p.apiKey && !p.canManageProjects() {
+		// A project-bound key sees only its own project.
+		proj, err := s.q.GetProject(ctx, p.project)
+		if err != nil {
+			return nil, fmt.Errorf("service: load project: %w", err)
+		}
+		return []dbgen.Project{proj}, nil
+	}
+	out, err := s.q.ListProjects(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("service: list projects: %w", err)
+	}
+	return out, nil
+}
+
+// AdminCreateProject creates an empty project.
+func (s *Service) AdminCreateProject(ctx context.Context, meta RequestMeta, p *AdminPrincipal, in ProjectInput) (dbgen.Project, error) {
+	if !p.canManageProjects() {
+		return dbgen.Project{}, ErrForbidden
+	}
+	slug := strings.ToLower(strings.TrimSpace(in.Slug))
+	name := ""
+	if in.Name != nil {
+		name = strings.TrimSpace(*in.Name)
+	}
+	var fields []FieldError
+	if !projectSlugRE.MatchString(slug) {
+		fields = append(fields, FieldError{Field: "slug", Message: "Use 1–63 lowercase letters, digits and hyphens, starting with a letter or digit."})
+	}
+	if name == "" || len(name) > 200 {
+		fields = append(fields, FieldError{Field: "name", Message: "Enter a name of up to 200 characters."})
+	}
+	if len(fields) > 0 {
+		return dbgen.Project{}, validationError(fields...)
+	}
+	id, err := uuid.NewV7()
+	if err != nil {
+		return dbgen.Project{}, fmt.Errorf("service: project id: %w", err)
+	}
+	proj, err := s.q.CreateProject(ctx, dbgen.CreateProjectParams{ID: id, Slug: slug, Name: name, Now: s.now()})
+	if isUniqueViolation(err) {
+		return proj, validationError(FieldError{Field: "slug", Message: "Another project uses this slug."})
+	} else if err != nil {
+		return proj, fmt.Errorf("service: create project: %w", err)
+	}
+	s.audit(instanceScope(ctx), meta, auditEntry{Actor: p.Actor, Action: "project.created", TargetType: "project", TargetID: id.String(),
+		Details: map[string]any{"slug": slug}})
+	return proj, nil
+}
+
+// AdminUpdateProject renames a project. Slugs are permanent: they appear in
+// configuration and client code.
+func (s *Service) AdminUpdateProject(ctx context.Context, meta RequestMeta, p *AdminPrincipal, id uuid.UUID, in ProjectInput) (dbgen.Project, error) {
+	if !p.canManageProjects() {
+		return dbgen.Project{}, ErrForbidden
+	}
+	if in.Name != nil {
+		if n := strings.TrimSpace(*in.Name); n == "" || len(n) > 200 {
+			return dbgen.Project{}, validationError(FieldError{Field: "name", Message: "Enter a name of up to 200 characters."})
+		}
+		trimmed := strings.TrimSpace(*in.Name)
+		in.Name = &trimmed
+	}
+	proj, err := s.q.UpdateProject(ctx, dbgen.UpdateProjectParams{ID: id, Name: in.Name, Now: s.now()})
+	if notFound(err) {
+		return proj, errProjectNotFound
+	} else if err != nil {
+		return proj, fmt.Errorf("service: update project: %w", err)
+	}
+	s.audit(instanceScope(ctx), meta, auditEntry{Actor: p.Actor, Action: "project.updated", TargetType: "project", TargetID: id.String()})
+	return proj, nil
+}
+
+// AdminDeleteProject deletes a project and everything in it: users, apps,
+// sessions, keys, webhooks. Live access tokens stop working at once, because
+// their sessions are gone. The default project cannot be deleted.
+func (s *Service) AdminDeleteProject(ctx context.Context, meta RequestMeta, p *AdminPrincipal, id uuid.UUID) error {
+	if !p.canManageProjects() {
+		return ErrForbidden
+	}
+	if id == DefaultProjectID {
+		return newError(http.StatusConflict, "default_project", "The default project holds the operators and cannot be deleted.")
+	}
+	var revoked []uuid.UUID
+	now := s.now()
+	err := s.inTx(ctx, func(t *txScope) error {
+		// Revoke first so strict-mode SDKs hear about it; the cascade then
+		// removes the rows.
+		rows, err := t.q.RevokeAllSessions(ctx, dbgen.RevokeAllSessionsParams{ProjectID: &id, Now: &now, Reason: strPtr(ReasonAdmin)})
+		if err != nil {
+			return fmt.Errorf("service: revoke project sessions: %w", err)
+		}
+		for _, r := range rows {
+			revoked = append(revoked, r.ID)
+		}
+		n, err := t.q.DeleteProject(ctx, id)
+		if err != nil {
+			return fmt.Errorf("service: delete project: %w", err)
+		}
+		if n == 0 {
+			return errProjectNotFound
+		}
+		t.onCommit(func(ctx context.Context) { s.publishSessionRevocations(ctx, id, revoked, ReasonAdmin) })
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	s.audit(instanceScope(ctx), meta, auditEntry{Actor: p.Actor, Action: "project.deleted", TargetType: "project", TargetID: id.String(),
+		Details: map[string]any{"sessions_revoked": len(revoked)}})
+	return nil
+}

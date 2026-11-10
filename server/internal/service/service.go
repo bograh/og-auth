@@ -173,6 +173,16 @@ type txScope struct {
 	// err is set by steps that cannot fail the caller directly (emit); it
 	// rolls the transaction back.
 	err error
+	// project, when set by enter, scopes the post-commit callbacks.
+	project uuid.UUID
+}
+
+// enter scopes the rest of a transaction, and its post-commit callbacks, to
+// project. For flows that only learn their project inside the transaction,
+// e.g. from a verification token.
+func (t *txScope) enter(ctx context.Context, project uuid.UUID) context.Context {
+	t.project = project
+	return WithProject(ctx, project)
 }
 
 // onCommit registers fn to run after a successful commit. Use it for effects
@@ -202,6 +212,9 @@ func (s *Service) inTx(ctx context.Context, fn func(t *txScope) error) error {
 		return fmt.Errorf("service: commit: %w", err)
 	}
 	post := context.WithoutCancel(ctx)
+	if scope.project != uuid.Nil {
+		post = WithProject(post, scope.project)
+	}
 	for _, f := range scope.after {
 		f(post)
 	}
@@ -278,8 +291,13 @@ func (s *Service) audit(ctx context.Context, meta RequestMeta, e auditEntry) {
 	if e.Result == "" {
 		e.Result = resultSuccess
 	}
+	// Unscoped entries are instance-level (signing keys, projects).
+	var project *uuid.UUID
+	if p, ok := ProjectFrom(ctx); ok {
+		project = &p
+	}
 	err = s.q.InsertAuditEvent(context.WithoutCancel(ctx), dbgen.InsertAuditEventParams{
-		ID: id, OccurredAt: s.now(), ActorType: e.Actor.Type, ActorID: strPtr(e.Actor.ID),
+		ProjectID: project, ID: id, OccurredAt: s.now(), ActorType: e.Actor.Type, ActorID: strPtr(e.Actor.ID),
 		Action: e.Action, TargetType: strPtr(e.TargetType), TargetID: strPtr(e.TargetID),
 		Ip: meta.ipPtr(), UserAgent: meta.uaPtr(), RequestID: strPtr(meta.RequestID),
 		Result: e.Result, Details: details,
@@ -354,16 +372,27 @@ func (s *Service) allowIP(ctx context.Context, scope string, meta RequestMeta, l
 	return s.allow(ctx, scope+":ip", meta.IP.String(), limit, time.Minute)
 }
 
-// getApp loads an app that end users can sign in to.
-func (s *Service) getApp(ctx context.Context, id uuid.UUID) (dbgen.App, error) {
+// enterApp loads an app that end users can sign in to and scopes ctx to
+// its project. Public flows start here: the app decides the project. When
+// ctx is already scoped (an admin request, a signed-in user), an app from any
+// other project is unknown.
+func (s *Service) enterApp(ctx context.Context, id uuid.UUID) (context.Context, dbgen.App, error) {
 	app, err := s.q.GetApp(ctx, id)
 	if notFound(err) || (err == nil && app.Type == "m2m") {
-		return dbgen.App{}, ErrUnknownApp
+		return ctx, dbgen.App{}, ErrUnknownApp
 	}
 	if err != nil {
-		return dbgen.App{}, fmt.Errorf("service: load app: %w", err)
+		return ctx, dbgen.App{}, fmt.Errorf("service: load app: %w", err)
 	}
-	return app, nil
+	if cur, ok := ProjectFrom(ctx); ok && cur != app.ProjectID {
+		return ctx, dbgen.App{}, ErrUnknownApp
+	}
+	return WithProject(ctx, app.ProjectID), app, nil
+}
+
+// acctKey is the rate-limit key for an email address, per project.
+func acctKey(ctx context.Context, email string) string {
+	return limitKey(mustProject(ctx).String(), email)
 }
 
 // actionLink builds the URL emailed to the user. The SDK on the app's page

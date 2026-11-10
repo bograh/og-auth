@@ -84,7 +84,7 @@ func (s *Service) AdminCreateWebhook(ctx context.Context, meta RequestMeta, acto
 	if in.Description != nil {
 		description = *in.Description
 	}
-	ep, err := s.q.CreateWebhookEndpoint(ctx, dbgen.CreateWebhookEndpointParams{
+	ep, err := s.q.CreateWebhookEndpoint(ctx, dbgen.CreateWebhookEndpointParams{ProjectID: mustProject(ctx),
 		ID: id, Url: *in.URL, Description: description, SecretEncrypted: sealed,
 		EventTypes: emptyIfNil(in.EventTypes), Enabled: in.Enabled == nil || *in.Enabled, Now: s.now(),
 	})
@@ -97,7 +97,7 @@ func (s *Service) AdminCreateWebhook(ctx context.Context, meta RequestMeta, acto
 
 // AdminListWebhooks lists endpoints, without secrets.
 func (s *Service) AdminListWebhooks(ctx context.Context) ([]dbgen.WebhookEndpoint, error) {
-	eps, err := s.q.ListWebhookEndpoints(ctx)
+	eps, err := s.q.ListWebhookEndpoints(ctx, mustProject(ctx))
 	if err != nil {
 		return nil, fmt.Errorf("service: list webhooks: %w", err)
 	}
@@ -106,7 +106,7 @@ func (s *Service) AdminListWebhooks(ctx context.Context) ([]dbgen.WebhookEndpoin
 
 // AdminGetWebhook loads an endpoint.
 func (s *Service) AdminGetWebhook(ctx context.Context, id uuid.UUID) (dbgen.WebhookEndpoint, error) {
-	ep, err := s.q.GetWebhookEndpoint(ctx, id)
+	ep, err := s.q.GetWebhookEndpoint(ctx, dbgen.GetWebhookEndpointParams{ID: id, ProjectID: mustProject(ctx)})
 	if notFound(err) {
 		return dbgen.WebhookEndpoint{}, ErrNotFound
 	} else if err != nil {
@@ -121,7 +121,7 @@ func (s *Service) AdminUpdateWebhook(ctx context.Context, meta RequestMeta, acto
 	if verr := s.validateWebhook(in); verr != nil {
 		return dbgen.WebhookEndpoint{}, "", verr
 	}
-	p := dbgen.UpdateWebhookEndpointParams{ID: id, Url: in.URL, Description: in.Description, EventTypes: in.EventTypes, Enabled: in.Enabled, Now: s.now()}
+	p := dbgen.UpdateWebhookEndpointParams{ProjectID: mustProject(ctx), ID: id, Url: in.URL, Description: in.Description, EventTypes: in.EventTypes, Enabled: in.Enabled, Now: s.now()}
 	secret := ""
 	if rotateSecret {
 		secret = newWebhookSecret()
@@ -144,7 +144,7 @@ func (s *Service) AdminUpdateWebhook(ctx context.Context, meta RequestMeta, acto
 
 // AdminDeleteWebhook removes an endpoint and its delivery log.
 func (s *Service) AdminDeleteWebhook(ctx context.Context, meta RequestMeta, actor Actor, id uuid.UUID) error {
-	n, err := s.q.DeleteWebhookEndpoint(ctx, id)
+	n, err := s.q.DeleteWebhookEndpoint(ctx, dbgen.DeleteWebhookEndpointParams{ID: id, ProjectID: mustProject(ctx)})
 	if err != nil {
 		return fmt.Errorf("service: delete webhook: %w", err)
 	}
@@ -174,7 +174,7 @@ func (s *Service) AdminSendTestWebhook(ctx context.Context, _ RequestMeta, _ Act
 	}
 	return s.inTx(ctx, func(t *txScope) error {
 		id := newID()
-		if err := t.q.InsertOutboxEvent(ctx, dbgen.InsertOutboxEventParams{
+		if err := t.q.InsertOutboxEvent(ctx, dbgen.InsertOutboxEventParams{ProjectID: mustProject(ctx),
 			ID: id, Type: EventWebhookTest, Payload: []byte(`{"message":"This is a test event from Og-Auth."}`), OccurredAt: s.now(),
 		}); err != nil {
 			return fmt.Errorf("service: store test event: %w", err)
@@ -187,7 +187,7 @@ func (s *Service) AdminSendTestWebhook(ctx context.Context, _ RequestMeta, _ Act
 func (s *Service) AdminReplayDelivery(ctx context.Context, meta RequestMeta, actor Actor, deliveryID uuid.UUID) (dbgen.WebhookDelivery, error) {
 	var replay dbgen.WebhookDelivery
 	err := s.inTx(ctx, func(t *txScope) error {
-		d, err := t.q.GetWebhookDelivery(ctx, deliveryID)
+		d, err := t.q.GetProjectWebhookDelivery(ctx, dbgen.GetProjectWebhookDeliveryParams{ID: deliveryID, ProjectID: mustProject(ctx)})
 		if notFound(err) {
 			return ErrNotFound
 		} else if err != nil {

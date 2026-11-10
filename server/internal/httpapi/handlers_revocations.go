@@ -35,7 +35,7 @@ func (s *Server) GetRevocations(w http.ResponseWriter, r *http.Request, params a
 		return
 	}
 	now := time.Now().UTC()
-	events, err := s.deps.Service.RevocationsSince(r.Context(), s.snapshotSince(params.Since, now))
+	events, err := s.deps.Service.ProjectRevocationsSince(r.Context(), s.snapshotSince(params.Since, now))
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -104,6 +104,7 @@ func (s *Server) StreamRevocations(w http.ResponseWriter, r *http.Request, param
 
 	// Subscribe before reading the backlog so nothing falls in between;
 	// overlap is harmless because revocations are idempotent for clients.
+	project, _ := service.ProjectFrom(r.Context())
 	events, cancel := s.deps.Hub.Subscribe()
 	defer cancel()
 	metrics.RevocationStreams.Inc()
@@ -117,7 +118,7 @@ func (s *Server) StreamRevocations(w http.ResponseWriter, r *http.Request, param
 			resume = &t
 		}
 	}
-	backlog, err := s.deps.Service.RevocationsSince(r.Context(), s.snapshotSince(resume, now))
+	backlog, err := s.deps.Service.ProjectRevocationsSince(r.Context(), s.snapshotSince(resume, now))
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -153,6 +154,9 @@ func (s *Server) StreamRevocations(w http.ResponseWriter, r *http.Request, param
 		case ev, ok := <-events:
 			if !ok {
 				return // fell behind; the client reconnects and resyncs
+			}
+			if !ev.AppliesTo(project) {
+				continue // another project's revocation
 			}
 			if writeSSE(w, ev) != nil || rc.Flush() != nil {
 				return

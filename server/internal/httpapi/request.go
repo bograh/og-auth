@@ -188,39 +188,98 @@ func (s *Server) trusted(addr netip.Addr) bool {
 	return false
 }
 
-// user authenticates an end user from the bearer access token.
-func (s *Server) user(w http.ResponseWriter, r *http.Request) (*service.Principal, bool) {
-	token := bearer(r)
-	if token == "" || secrettoken.IsAPIKey(token) {
-		s.fail(w, r, service.ErrUnauthenticated)
-		return nil, false
-	}
-	p, err := s.deps.Service.Authenticate(r.Context(), token)
-	if err != nil {
-		s.fail(w, r, err)
-		return nil, false
-	}
-	return p, true
+// authContext authenticates a bearer token, when there is one, before the
+// handler runs, and scopes the request to the caller's project (multi-project
+// tenancy). Failures are recorded, not returned: only handlers that need a
+// caller ask for it through s.user or s.admin, so a stray header on a public
+// endpoint changes nothing.
+//
+// Admin paths accept API keys and operator tokens, and honour the
+// Og-Auth-Project header; every other path accepts end-user access tokens.
+func (s *Server) authContext(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		token := bearer(r)
+		// Only the API authenticates callers; health checks, discovery and
+		// the dashboard's static files never touch the database for a header.
+		if token == "" || !strings.HasPrefix(r.URL.Path, "/v1/") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		ctx := r.Context()
+		var c caller
+		switch {
+		case isAdminPath(r.URL.Path):
+			c.admin, c.err = s.deps.Service.AuthenticateAdmin(ctx, token)
+			if c.err == nil {
+				ctx, c.err = s.deps.Service.ScopeAdmin(ctx, c.admin, r.Header.Get(service.ProjectHeader))
+			}
+		case secrettoken.IsAPIKey(token):
+			c.err = service.ErrUnauthenticated // API keys only open the Admin API
+		default:
+			c.user, c.err = s.deps.Service.Authenticate(ctx, token)
+			if c.err == nil {
+				ctx = service.WithProject(ctx, c.user.Session.ProjectID)
+			}
+		}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, callerKey{}, &c)))
+	})
 }
 
-// admin authenticates an Admin API caller and checks the required scope.
-func (s *Server) admin(w http.ResponseWriter, r *http.Request, scope string) (*service.AdminPrincipal, bool) {
-	token := bearer(r)
-	if token == "" {
+func isAdminPath(path string) bool {
+	return strings.HasPrefix(path, "/v1/admin/") || path == "/v1/admin" || strings.HasPrefix(path, "/v1/revocations")
+}
+
+type callerKey struct{}
+
+// caller is what authContext found.
+type caller struct {
+	user  *service.Principal
+	admin *service.AdminPrincipal
+	err   error
+}
+
+func callerOf(r *http.Request) *caller {
+	c, _ := r.Context().Value(callerKey{}).(*caller)
+	return c
+}
+
+// user returns the authenticated end user.
+func (s *Server) user(w http.ResponseWriter, r *http.Request) (*service.Principal, bool) {
+	c := callerOf(r)
+	switch {
+	case c == nil:
+		s.fail(w, r, service.ErrUnauthenticated)
+		return nil, false
+	case c.err != nil:
+		s.fail(w, r, c.err)
+		return nil, false
+	case c.user == nil:
 		s.fail(w, r, service.ErrUnauthenticated)
 		return nil, false
 	}
-	a, err := s.deps.Service.AuthenticateAdmin(r.Context(), token)
-	if err != nil {
-		s.fail(w, r, err)
+	return c.user, true
+}
+
+// admin returns the authenticated Admin API caller after checking scope.
+func (s *Server) admin(w http.ResponseWriter, r *http.Request, scope string) (*service.AdminPrincipal, bool) {
+	c := callerOf(r)
+	switch {
+	case c == nil:
+		s.fail(w, r, service.ErrUnauthenticated)
+		return nil, false
+	case c.err != nil:
+		s.fail(w, r, c.err)
+		return nil, false
+	case c.admin == nil:
+		s.fail(w, r, service.ErrUnauthenticated)
 		return nil, false
 	}
-	if !a.Can(scope) {
+	if !c.admin.Can(scope) {
 		s.fail(w, r, &service.Error{Status: http.StatusForbidden, Code: "insufficient_scope",
 			Detail: "This API key lacks the " + scope + " scope."})
 		return nil, false
 	}
-	return a, true
+	return c.admin, true
 }
 
 // --- cookies and CSRF ------------------------------------------------------

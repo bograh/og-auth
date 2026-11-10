@@ -82,7 +82,7 @@ func (s *Service) newVerificationToken(ctx context.Context, q *dbgen.Queries, us
 		return "", fmt.Errorf("service: invalidate old tokens: %w", err)
 	}
 	token, hash := secrettoken.NewOpaque()
-	if err := q.CreateVerificationToken(ctx, dbgen.CreateVerificationTokenParams{
+	if err := q.CreateVerificationToken(ctx, dbgen.CreateVerificationTokenParams{ProjectID: mustProject(ctx),
 		ID: newID(), UserID: &userID, Purpose: purpose, TokenHash: hash, Email: &email, ExpiresAt: now.Add(ttl), Now: now,
 	}); err != nil {
 		return "", fmt.Errorf("service: store verification token: %w", err)
@@ -114,7 +114,7 @@ func (s *Service) SignUp(ctx context.Context, meta RequestMeta, in SignUpInput) 
 	if len(in.DisplayName) > 200 || len(in.Locale) > 35 {
 		return validationError(FieldError{Field: "display_name", Message: "That value is too long."})
 	}
-	app, err := s.getApp(ctx, in.AppID)
+	ctx, app, err := s.enterApp(ctx, in.AppID)
 	if err != nil {
 		return err
 	}
@@ -128,7 +128,7 @@ func (s *Service) SignUp(ctx context.Context, meta RequestMeta, in SignUpInput) 
 	}
 
 	err = s.inTx(ctx, func(t *txScope) error {
-		existing, err := t.q.GetLiveUserByEmail(ctx, email)
+		existing, err := t.q.GetLiveUserByEmail(ctx, dbgen.GetLiveUserByEmailParams{Email: email, ProjectID: mustProject(ctx)})
 		switch {
 		case err == nil && existing.Status == "unverified":
 			// Nobody has proven they own this address yet. Replace the
@@ -149,7 +149,7 @@ func (s *Service) SignUp(ctx context.Context, meta RequestMeta, in SignUpInput) 
 			return fmt.Errorf("service: look up user: %w", err)
 		}
 
-		user, err := t.q.CreateUser(ctx, dbgen.CreateUserParams{
+		user, err := t.q.CreateUser(ctx, dbgen.CreateUserParams{ProjectID: mustProject(ctx),
 			ID: newID(), Email: email, Status: "unverified",
 			DisplayName: strPtr(in.DisplayName), Locale: strPtr(in.Locale),
 			PublicMetadata: []byte("{}"), PrivateMetadata: []byte("{}"), ServerMetadata: []byte("{}"), Now: s.now(),
@@ -157,7 +157,7 @@ func (s *Service) SignUp(ctx context.Context, meta RequestMeta, in SignUpInput) 
 		if err != nil {
 			return fmt.Errorf("service: create user: %w", err)
 		}
-		if _, err := t.q.CreateIdentity(ctx, dbgen.CreateIdentityParams{
+		if _, err := t.q.CreateIdentity(ctx, dbgen.CreateIdentityParams{ProjectID: mustProject(ctx),
 			ID: newID(), UserID: user.ID, Provider: providerPassword, ProviderSubject: user.ID.String(),
 			ProviderEmail: &email, RawProfile: []byte("{}"), Now: s.now(),
 		}); err != nil {
@@ -190,16 +190,16 @@ func (s *Service) ResendVerification(ctx context.Context, meta RequestMeta, appI
 	if !ok {
 		return validationError(FieldError{Field: "email", Message: "Enter a valid email address."})
 	}
-	app, err := s.getApp(ctx, appID)
+	ctx, app, err := s.enterApp(ctx, appID)
 	if err != nil {
 		return err
 	}
-	if err := s.allow(ctx, "resend:acct", limitKey(email), 3, 10*time.Minute); err != nil {
+	if err := s.allow(ctx, "resend:acct", acctKey(ctx, email), 3, 10*time.Minute); err != nil {
 		return nil //nolint:nilerr // do not reveal per-address throttling
 	}
 	s.background(ctx, "resend verification", func(ctx context.Context) error {
 		return s.inTx(ctx, func(t *txScope) error {
-			user, err := t.q.GetLiveUserByEmail(ctx, email)
+			user, err := t.q.GetLiveUserByEmail(ctx, dbgen.GetLiveUserByEmailParams{Email: email, ProjectID: mustProject(ctx)})
 			if notFound(err) || (err == nil && user.Status != "unverified") {
 				return nil
 			} else if err != nil {
@@ -247,7 +247,8 @@ func (s *Service) VerifyEmail(ctx context.Context, meta RequestMeta, raw string)
 		if err != nil {
 			return err
 		}
-		user, err := t.q.GetUserForUpdate(ctx, *vt.UserID)
+		ctx := t.enter(ctx, vt.ProjectID)
+		user, err := t.q.GetUserForUpdate(ctx, dbgen.GetUserForUpdateParams{ID: *vt.UserID, ProjectID: mustProject(ctx)})
 		if err != nil || user.DeletedAt != nil || vt.Email == nil {
 			return ErrInvalidToken
 		}
@@ -261,7 +262,7 @@ func (s *Service) VerifyEmail(ctx context.Context, meta RequestMeta, raw string)
 			if _, err := t.q.MarkUserEmailVerified(ctx, dbgen.MarkUserEmailVerifiedParams{ID: user.ID, Now: &now}); err != nil {
 				return fmt.Errorf("service: mark email verified: %w", err)
 			}
-			if verified, err := t.q.GetUser(ctx, user.ID); err == nil {
+			if verified, err := t.q.GetUser(ctx, dbgen.GetUserParams{ID: user.ID, ProjectID: mustProject(ctx)}); err == nil {
 				t.emit(ctx, EventUserUpdated, userPayload(verified))
 			}
 			t.onCommit(func(ctx context.Context) {
@@ -271,14 +272,14 @@ func (s *Service) VerifyEmail(ctx context.Context, meta RequestMeta, raw string)
 		}
 
 		// Email change: the new address may have been taken in the meantime.
-		if _, err := t.q.UpdateUser(ctx, dbgen.UpdateUserParams{
+		if _, err := t.q.UpdateUser(ctx, dbgen.UpdateUserParams{ProjectID: mustProject(ctx),
 			ID: user.ID, Now: now, SetEmail: true, Email: *vt.Email, SetEmailVerifiedAt: true, EmailVerifiedAt: &now, Status: user.Status,
 		}); isUniqueViolation(err) {
 			return ErrInvalidToken
 		} else if err != nil {
 			return fmt.Errorf("service: change email: %w", err)
 		}
-		if changed, err := t.q.GetUser(ctx, user.ID); err == nil {
+		if changed, err := t.q.GetUser(ctx, dbgen.GetUserParams{ID: user.ID, ProjectID: mustProject(ctx)}); err == nil {
 			t.emit(ctx, EventUserUpdated, userPayload(changed))
 		}
 		t.onCommit(func(ctx context.Context) {
@@ -321,16 +322,16 @@ func (s *Service) ForgotPassword(ctx context.Context, meta RequestMeta, appID uu
 	if !ok {
 		return validationError(FieldError{Field: "email", Message: "Enter a valid email address."})
 	}
-	app, err := s.getApp(ctx, appID)
+	ctx, app, err := s.enterApp(ctx, appID)
 	if err != nil {
 		return err
 	}
-	if err := s.allow(ctx, "forgot:acct", limitKey(email), 3, 10*time.Minute); err != nil {
+	if err := s.allow(ctx, "forgot:acct", acctKey(ctx, email), 3, 10*time.Minute); err != nil {
 		return nil //nolint:nilerr // do not reveal per-address throttling
 	}
 	s.background(ctx, "password reset email", func(ctx context.Context) error {
 		return s.inTx(ctx, func(t *txScope) error {
-			user, err := t.q.GetLiveUserByEmail(ctx, email)
+			user, err := t.q.GetLiveUserByEmail(ctx, dbgen.GetLiveUserByEmailParams{Email: email, ProjectID: mustProject(ctx)})
 			if notFound(err) || (err == nil && user.Status == "disabled") {
 				return nil
 			} else if err != nil {
@@ -369,18 +370,19 @@ func (s *Service) ResetPassword(ctx context.Context, meta RequestMeta, raw, newP
 		if err != nil {
 			return err
 		}
-		user, err := t.q.GetUserForUpdate(ctx, *vt.UserID)
+		ctx := t.enter(ctx, vt.ProjectID)
+		user, err := t.q.GetUserForUpdate(ctx, dbgen.GetUserForUpdateParams{ID: *vt.UserID, ProjectID: mustProject(ctx)})
 		if err != nil || user.DeletedAt != nil || user.Status == "disabled" {
 			return ErrInvalidToken
 		}
 		if err := s.storePassword(ctx, t.q, user.ID, hash); err != nil {
 			return err
 		}
-		if _, err := t.q.GetIdentityByProviderSubject(ctx, dbgen.GetIdentityByProviderSubjectParams{
+		if _, err := t.q.GetIdentityByProviderSubject(ctx, dbgen.GetIdentityByProviderSubjectParams{ProjectID: mustProject(ctx),
 			Provider: providerPassword, ProviderSubject: user.ID.String(),
 		}); notFound(err) {
 			// A social-only account gaining a password.
-			if _, err := t.q.CreateIdentity(ctx, dbgen.CreateIdentityParams{
+			if _, err := t.q.CreateIdentity(ctx, dbgen.CreateIdentityParams{ProjectID: mustProject(ctx),
 				ID: newID(), UserID: user.ID, Provider: providerPassword, ProviderSubject: user.ID.String(),
 				ProviderEmail: &user.Email, RawProfile: []byte("{}"), Now: s.now(),
 			}); err != nil {
@@ -442,15 +444,15 @@ func (s *Service) SignInPassword(ctx context.Context, meta RequestMeta, appID uu
 		s.Hasher.VerifyDummy(ctx, pw)
 		return nil, ErrInvalidCredentials
 	}
-	if err := s.allow(ctx, "signin:acct", limitKey(email), 5, time.Minute); err != nil {
-		return nil, err
-	}
-	app, err := s.getApp(ctx, appID)
+	ctx, app, err := s.enterApp(ctx, appID)
 	if err != nil {
 		return nil, err
 	}
+	if err := s.allow(ctx, "signin:acct", acctKey(ctx, email), 5, time.Minute); err != nil {
+		return nil, err
+	}
 
-	user, err := s.q.GetLiveUserByEmail(ctx, email)
+	user, err := s.q.GetLiveUserByEmail(ctx, dbgen.GetLiveUserByEmailParams{Email: email, ProjectID: mustProject(ctx)})
 	if notFound(err) {
 		s.Hasher.VerifyDummy(ctx, pw)
 		s.audit(ctx, meta, auditEntry{Actor: anonymous, Action: "signin.password", Result: resultFailure, Details: map[string]any{"reason": "unknown_account"}})
@@ -548,7 +550,7 @@ type ProfileUpdate struct {
 
 // UpdateProfile changes the caller's own profile (USR-6).
 func (s *Service) UpdateProfile(ctx context.Context, meta RequestMeta, p *Principal, in ProfileUpdate) (dbgen.User, error) {
-	params := dbgen.UpdateUserParams{ID: p.User.ID, Now: s.now(), Email: p.User.Email, Status: p.User.Status}
+	params := dbgen.UpdateUserParams{ProjectID: mustProject(ctx), ID: p.User.ID, Now: s.now(), Email: p.User.Email, Status: p.User.Status}
 	set := func(src **string, flag *bool, dst **string) {
 		if src != nil {
 			*flag, *dst = true, *src
@@ -648,7 +650,7 @@ func (s *Service) ChangeEmail(ctx context.Context, meta RequestMeta, p *Principa
 		return fmt.Errorf("service: load app: %w", err)
 	}
 	return s.inTx(ctx, func(t *txScope) error {
-		if _, err := t.q.GetLiveUserByEmail(ctx, email); err == nil {
+		if _, err := t.q.GetLiveUserByEmail(ctx, dbgen.GetLiveUserByEmailParams{Email: email, ProjectID: mustProject(ctx)}); err == nil {
 			return nil // taken: stay silent (SEC-5)
 		} else if !notFound(err) {
 			return fmt.Errorf("service: look up user: %w", err)
@@ -704,7 +706,7 @@ func (s *Service) deleteUserTx(ctx context.Context, t *txScope, meta RequestMeta
 		}
 		n, err = t.q.EraseUser(ctx, dbgen.EraseUserParams{ID: userID, Now: now})
 	} else {
-		n, err = t.q.SoftDeleteUser(ctx, dbgen.SoftDeleteUserParams{ID: userID, Now: &now})
+		n, err = t.q.SoftDeleteUser(ctx, dbgen.SoftDeleteUserParams{ProjectID: mustProject(ctx), ID: userID, Now: &now})
 	}
 	if err != nil {
 		return fmt.Errorf("service: delete user: %w", err)

@@ -91,7 +91,7 @@ func NewHandler(deps Deps) http.Handler {
 		s.secureCookies = u.Scheme == "https"
 	}
 	r := chi.NewRouter()
-	r.Use(requestID, accessLog(deps.Logger), recoverer(deps.Logger), securityHeaders(deps.HSTS), s.cors, limitBody)
+	r.Use(requestID, accessLog(deps.Logger), recoverer(deps.Logger), securityHeaders(deps.HSTS), s.cors, limitBody, s.authContext)
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, r, http.StatusNotFound, "not_found", "")
 	})

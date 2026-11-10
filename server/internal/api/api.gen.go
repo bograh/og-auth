@@ -596,10 +596,12 @@ type AdminCreateUserRequest struct {
 
 // AdminIdentity defines model for AdminIdentity.
 type AdminIdentity struct {
-	ActorId   string                 `json:"actor_id"`
-	ActorType AdminIdentityActorType `json:"actor_type"`
-	Role      *string                `json:"role,omitempty"`
-	Scopes    []string               `json:"scopes"`
+	ActorId           string                 `json:"actor_id"`
+	ActorType         AdminIdentityActorType `json:"actor_type"`
+	CanManageProjects *bool                  `json:"can_manage_projects,omitempty"`
+	Project           *Project               `json:"project,omitempty"`
+	Role              *string                `json:"role,omitempty"`
+	Scopes            []string               `json:"scopes"`
 }
 
 // AdminIdentityActorType defines model for AdminIdentity.ActorType.
@@ -805,10 +807,13 @@ type AuthorizationUrl struct {
 
 // BulkRevokeRequest defines model for BulkRevokeRequest.
 type BulkRevokeRequest struct {
-	// All Emergency kill switch.
+	// All Emergency kill switch for the current project.
 	All   *bool               `json:"all,omitempty"`
 	AppId *openapi_types.UUID `json:"app_id,omitempty"`
-	OrgId *openapi_types.UUID `json:"org_id,omitempty"`
+
+	// Instance Kill switch for every project at once. Owners only, from a dashboard session.
+	Instance *bool               `json:"instance,omitempty"`
+	OrgId    *openapi_types.UUID `json:"org_id,omitempty"`
 }
 
 // BulkRevokeResult defines model for BulkRevokeResult.
@@ -1288,6 +1293,35 @@ type Problem struct {
 	Type string `json:"type"`
 }
 
+// Project defines model for Project.
+type Project struct {
+	CreatedAt time.Time          `json:"created_at"`
+	Id        openapi_types.UUID `json:"id"`
+	Name      string             `json:"name"`
+
+	// Slug Examples: acme
+	Slug      string    `json:"slug"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// ProjectInput defines model for ProjectInput.
+type ProjectInput struct {
+	Name string `json:"name"`
+
+	// Slug Permanent.
+	Slug string `json:"slug"`
+}
+
+// ProjectList defines model for ProjectList.
+type ProjectList struct {
+	Data []Project `json:"data"`
+}
+
+// ProjectUpdate defines model for ProjectUpdate.
+type ProjectUpdate struct {
+	Name *string `json:"name,omitempty"`
+}
+
 // ProviderInput defines model for ProviderInput.
 type ProviderInput struct {
 	ClientId     string       `json:"client_id"`
@@ -1651,6 +1685,9 @@ type Limit = int
 // OrgId defines model for OrgId.
 type OrgId = openapi_types.UUID
 
+// ProjectId defines model for ProjectId.
+type ProjectId = openapi_types.UUID
+
 // Provider defines model for Provider.
 type Provider = string
 
@@ -1706,6 +1743,7 @@ type AdminCreateAppParams struct {
 
 // AdminListAuditEventsParams defines parameters for AdminListAuditEvents.
 type AdminListAuditEventsParams struct {
+	Instance *bool        `form:"instance,omitempty" json:"instance,omitempty"`
 	ActorId  *string      `form:"actor_id,omitempty" json:"actor_id,omitempty"`
 	TargetId *string      `form:"target_id,omitempty" json:"target_id,omitempty"`
 	Action   *string      `form:"action,omitempty" json:"action,omitempty"`
@@ -1861,6 +1899,12 @@ type AdminInviteOrgMemberJSONRequestBody = InvitationInput
 
 // AdminSetOrgMemberJSONRequestBody defines body for AdminSetOrgMember for application/json ContentType.
 type AdminSetOrgMemberJSONRequestBody = RoleRef
+
+// AdminCreateProjectJSONRequestBody defines body for AdminCreateProject for application/json ContentType.
+type AdminCreateProjectJSONRequestBody = ProjectInput
+
+// AdminUpdateProjectJSONRequestBody defines body for AdminUpdateProject for application/json ContentType.
+type AdminUpdateProjectJSONRequestBody = ProjectUpdate
 
 // AdminCreateProviderJSONRequestBody defines body for AdminCreateProvider for application/json ContentType.
 type AdminCreateProviderJSONRequestBody = ProviderInput
@@ -2175,6 +2219,18 @@ type ServerInterface interface {
 	// AdminSetOrgMember Add a member or change their role
 	// (PUT /v1/admin/orgs/{org_id}/members/{user_id})
 	AdminSetOrgMember(w http.ResponseWriter, r *http.Request, orgId OrgId, userId UserId)
+	// AdminListProjects List projects
+	// (GET /v1/admin/projects)
+	AdminListProjects(w http.ResponseWriter, r *http.Request)
+	// AdminCreateProject Create a project
+	// (POST /v1/admin/projects)
+	AdminCreateProject(w http.ResponseWriter, r *http.Request)
+	// AdminDeleteProject Delete a project and everything in it
+	// (DELETE /v1/admin/projects/{project_id})
+	AdminDeleteProject(w http.ResponseWriter, r *http.Request, projectId ProjectId)
+	// AdminUpdateProject Rename a project
+	// (PATCH /v1/admin/projects/{project_id})
+	AdminUpdateProject(w http.ResponseWriter, r *http.Request, projectId ProjectId)
 	// AdminListProviders List OAuth providers
 	// (GET /v1/admin/providers)
 	AdminListProviders(w http.ResponseWriter, r *http.Request)
@@ -2625,6 +2681,30 @@ func (_ Unimplemented) AdminRemoveOrgMember(w http.ResponseWriter, r *http.Reque
 // AdminSetOrgMember Add a member or change their role
 // (PUT /v1/admin/orgs/{org_id}/members/{user_id})
 func (_ Unimplemented) AdminSetOrgMember(w http.ResponseWriter, r *http.Request, orgId OrgId, userId UserId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminListProjects List projects
+// (GET /v1/admin/projects)
+func (_ Unimplemented) AdminListProjects(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminCreateProject Create a project
+// (POST /v1/admin/projects)
+func (_ Unimplemented) AdminCreateProject(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminDeleteProject Delete a project and everything in it
+// (DELETE /v1/admin/projects/{project_id})
+func (_ Unimplemented) AdminDeleteProject(w http.ResponseWriter, r *http.Request, projectId ProjectId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminUpdateProject Rename a project
+// (PATCH /v1/admin/projects/{project_id})
+func (_ Unimplemented) AdminUpdateProject(w http.ResponseWriter, r *http.Request, projectId ProjectId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -3440,6 +3520,19 @@ func (siw *ServerInterfaceWrapper) AdminListAuditEvents(w http.ResponseWriter, r
 	// Parameter object where we will unmarshal all parameters from the context
 	var params AdminListAuditEventsParams
 
+	// ------------- Optional query parameter "instance" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "instance", r.URL.Query(), &params.Instance, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "instance"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "instance", Err: err})
+		}
+		return
+	}
+
 	// ------------- Optional query parameter "actor_id" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "actor_id", r.URL.Query(), &params.ActorId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
@@ -4027,6 +4120,86 @@ func (siw *ServerInterfaceWrapper) AdminSetOrgMember(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AdminSetOrgMember(w, r, orgId, userId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminListProjects operation middleware
+func (siw *ServerInterfaceWrapper) AdminListProjects(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminListProjects(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminCreateProject operation middleware
+func (siw *ServerInterfaceWrapper) AdminCreateProject(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminCreateProject(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminDeleteProject operation middleware
+func (siw *ServerInterfaceWrapper) AdminDeleteProject(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "project_id" -------------
+	var projectId ProjectId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "project_id", chi.URLParam(r, "project_id"), &projectId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminDeleteProject(w, r, projectId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminUpdateProject operation middleware
+func (siw *ServerInterfaceWrapper) AdminUpdateProject(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "project_id" -------------
+	var projectId ProjectId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "project_id", chi.URLParam(r, "project_id"), &projectId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminUpdateProject(w, r, projectId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -6472,6 +6645,18 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Patch(options.BaseURL+"/v1/admin/roles/{role_id}", wrapper.AdminUpdateRole)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/admin/projects", wrapper.AdminListProjects)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/admin/projects", wrapper.AdminCreateProject)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/v1/admin/projects/{project_id}", wrapper.AdminDeleteProject)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/v1/admin/projects/{project_id}", wrapper.AdminUpdateProject)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/admin/webhooks", wrapper.AdminListWebhooks)

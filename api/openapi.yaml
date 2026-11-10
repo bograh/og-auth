@@ -21,6 +21,21 @@ info:
     Browser apps (`spa`, `web`) receive the refresh token only as an
     `HttpOnly; Secure; SameSite=Lax` cookie and keep the access token in
     memory. Native apps receive both tokens in the response body.
+
+    **Projects**
+
+    One deployment can host several projects: isolated user pools, each with
+    its own apps, users, organizations, roles, webhooks, providers, email
+    templates and API keys. Email addresses are unique per project.
+
+    - Public endpoints need no project: the `app_id` decides it.
+    - An API key acts in its own project.
+    - Operators (dashboard sessions) choose one with the `Og-Auth-Project`
+      header, by ID or slug. Without it they act in the `default` project.
+      A default-project API key holding `projects:manage` may also name
+      any project.
+    - Access tokens carry the project in `pid`. Signing keys and the JWKS
+      are shared by all projects; `aud` (the app) keeps tokens apart.
   license:
     name: Apache-2.0
     identifier: Apache-2.0
@@ -42,6 +57,8 @@ tags:
     description: Admin API — users and their sessions.
   - name: admin-config
     description: Admin API — apps, providers, API keys and signing keys.
+  - name: admin-projects
+    description: Admin API — projects (multi-project tenancy).
   - name: admin-audit
     description: Admin API — audit log.
   - name: admin-orgs
@@ -1057,9 +1074,15 @@ paths:
       tags: [admin-audit]
       operationId: adminListAuditEvents
       summary: Query the audit log
-      description: Newest first. The audit log is append-only; there is no write API.
+      description: |
+        Newest first, for the current project. The audit log is append-only;
+        there is no write API. `instance=true` lists deployment-level events
+        instead (projects, signing keys, operators); owners and admins only.
       security: *adminSecurity
       parameters:
+        - name: instance
+          in: query
+          schema: { type: boolean }
         - name: actor_id
           in: query
           schema: { type: string, maxLength: 128 }
@@ -1983,6 +2006,81 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
 
+  /v1/admin/projects:
+    get:
+      tags: [admin-projects]
+      operationId: adminListProjects
+      summary: List projects
+      description: Every project for operators and `projects:manage` keys; a project's own API key sees only its project.
+      security: *adminSecurity
+      responses:
+        "200":
+          description: Projects, oldest first.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProjectList" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [admin-projects]
+      operationId: adminCreateProject
+      summary: Create a project
+      description: Owners and admins, or a default-project key with `projects:manage`. The project starts empty.
+      security: *adminSecurity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProjectInput" }
+      responses:
+        "201":
+          description: Project created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /v1/admin/projects/{project_id}:
+    parameters:
+      - $ref: "#/components/parameters/ProjectId"
+    patch:
+      tags: [admin-projects]
+      operationId: adminUpdateProject
+      summary: Rename a project
+      security: *adminSecurity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProjectUpdate" }
+      responses:
+        "200":
+          description: Updated project.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+    delete:
+      tags: [admin-projects]
+      operationId: adminDeleteProject
+      summary: Delete a project and everything in it
+      description: |
+        Deletes the project's users, apps, sessions, organizations, keys and
+        webhooks. Its users are signed out at once. The default project
+        cannot be deleted.
+      security: *adminSecurity
+      responses:
+        "204": { description: Deleted. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
   /v1/admin/webhooks:
     get:
       tags: [admin-webhooks]
@@ -2220,7 +2318,10 @@ components:
         `revocations:read`, `orgs:read`, `orgs:write`, `roles:read`,
         `roles:write`, `webhooks:read`, `webhooks:write`, `tokens:introspect`,
         `users:actions`, `users:impersonate`, `users:export`,
-        `templates:read`, `templates:write`, `operators:write`.
+        `templates:read`, `templates:write`, `operators:write`,
+        `projects:manage`. `signing_keys:rotate`, `operators:write` and
+        `projects:manage` act on the whole deployment and are only
+        available to keys in the default project.
     refreshCookie:
       type: apiKey
       in: cookie
@@ -2274,6 +2375,11 @@ components:
       schema: { type: string, format: uuid }
     OrgId:
       name: org_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    ProjectId:
+      name: project_id
       in: path
       required: true
       schema: { type: string, format: uuid }
@@ -3364,7 +3470,10 @@ components:
       properties:
         app_id: { type: string, format: uuid }
         org_id: { type: string, format: uuid }
-        all: { type: boolean, description: Emergency kill switch. }
+        all: { type: boolean, description: Emergency kill switch for the current project. }
+        instance:
+          type: boolean
+          description: Kill switch for every project at once. Owners only, from a dashboard session.
     BulkRevokeResult:
       type: object
       required: [revoked]
@@ -3445,6 +3554,32 @@ components:
         actor_id: { type: string }
         role: { type: [string, "null"] }
         scopes: { type: array, items: { type: string } }
+        project: { $ref: "#/components/schemas/Project" }
+        can_manage_projects: { type: boolean }
+    Project:
+      type: object
+      required: [id, slug, name, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,62}$", examples: [acme] }
+        name: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    ProjectList:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/Project" } }
+    ProjectInput:
+      type: object
+      required: [slug, name]
+      properties:
+        slug: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,62}$", description: Permanent. }
+        name: { type: string, minLength: 1, maxLength: 200 }
+    ProjectUpdate:
+      type: object
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
     Webhook:
       type: object
       required: [id, url, description, event_types, enabled, created_at, updated_at]

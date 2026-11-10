@@ -84,7 +84,7 @@ func (s *Service) AdminImportUsers(ctx context.Context, meta RequestMeta, actor 
 			}
 		}
 		err := s.inTx(ctx, func(t *txScope) error {
-			if _, err := t.q.GetLiveUserByEmail(ctx, email); err == nil {
+			if _, err := t.q.GetLiveUserByEmail(ctx, dbgen.GetLiveUserByEmailParams{Email: email, ProjectID: mustProject(ctx)}); err == nil {
 				res.Skipped++
 				return nil
 			} else if !notFound(err) {
@@ -95,7 +95,7 @@ func (s *Service) AdminImportUsers(ctx context.Context, meta RequestMeta, actor 
 			if row.CreatedAt != nil && row.CreatedAt.Before(now) {
 				createdAt = row.CreatedAt.UTC().Truncate(time.Microsecond)
 			}
-			params := dbgen.CreateUserParams{
+			params := dbgen.CreateUserParams{ProjectID: mustProject(ctx),
 				ID: newID(), Email: email, Status: statusUnverified, Now: createdAt,
 				DisplayName: row.DisplayName, Phone: row.Phone, Locale: row.Locale,
 				PublicMetadata: orEmptyObject(row.PublicMetadata), PrivateMetadata: orEmptyObject(row.PrivateMetadata), ServerMetadata: orEmptyObject(row.ServerMetadata),
@@ -108,7 +108,7 @@ func (s *Service) AdminImportUsers(ctx context.Context, meta RequestMeta, actor 
 				return err
 			}
 			if row.PasswordHash != nil {
-				if _, err := t.q.CreateIdentity(ctx, dbgen.CreateIdentityParams{
+				if _, err := t.q.CreateIdentity(ctx, dbgen.CreateIdentityParams{ProjectID: mustProject(ctx),
 					ID: newID(), UserID: user.ID, Provider: providerPassword, ProviderSubject: user.ID.String(),
 					ProviderEmail: &email, RawProfile: []byte("{}"), Now: now,
 				}); err != nil {
@@ -165,7 +165,7 @@ func (s *Service) AdminExportUsers(ctx context.Context, meta RequestMeta, actor 
 	var afterID *uuid.UUID
 	n := 0
 	for {
-		page, err := s.q.ListAllUsersPage(ctx, dbgen.ListAllUsersPageParams{AfterCreatedAt: after, AfterID: afterID, Lim: 500})
+		page, err := s.q.ListAllUsersPage(ctx, dbgen.ListAllUsersPageParams{ProjectID: mustProject(ctx), AfterCreatedAt: after, AfterID: afterID, Lim: 500})
 		if err != nil {
 			return n, fmt.Errorf("service: export users: %w", err)
 		}
@@ -199,7 +199,7 @@ type PersonalData struct {
 // ExportPersonalData collects a user's data for a GDPR access request.
 // selfService hides server-only metadata, which is never shown to users.
 func (s *Service) ExportPersonalData(ctx context.Context, userID uuid.UUID, selfService bool) (*PersonalData, error) {
-	user, err := s.q.GetUser(ctx, userID)
+	user, err := s.q.GetUser(ctx, dbgen.GetUserParams{ID: userID, ProjectID: mustProject(ctx)})
 	if notFound(err) {
 		return nil, ErrNotFound
 	} else if err != nil {
@@ -242,7 +242,7 @@ func (s *Service) ExportPersonalData(ctx context.Context, userID uuid.UUID, self
 	for _, o := range orgs {
 		out.Memberships = append(out.Memberships, map[string]any{"org_id": o.Org.ID, "name": o.Org.Name, "role": o.Role})
 	}
-	if out.AuditEvents, err = s.q.ListAuditEventsForUser(ctx, userID.String()); err != nil {
+	if out.AuditEvents, err = s.q.ListAuditEventsForUser(ctx, dbgen.ListAuditEventsForUserParams{UserID: userID.String(), ProjectID: mustProject(ctx)}); err != nil {
 		return nil, fmt.Errorf("service: list audit events: %w", err)
 	}
 	return out, nil

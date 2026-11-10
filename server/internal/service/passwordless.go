@@ -33,17 +33,17 @@ func (s *Service) RequestMagicLink(ctx context.Context, meta RequestMeta, appID 
 	if !ok {
 		return validationError(FieldError{Field: "email", Message: "Enter a valid email address."})
 	}
-	app, err := s.getApp(ctx, appID)
+	ctx, app, err := s.enterApp(ctx, appID)
 	if err != nil {
 		return err
 	}
-	if err := s.allow(ctx, "magic:acct", limitKey(email), 3, 10*time.Minute); err != nil {
+	if err := s.allow(ctx, "magic:acct", acctKey(ctx, email), 3, 10*time.Minute); err != nil {
 		return nil //nolint:nilerr // do not reveal per-address throttling
 	}
 	s.background(ctx, "magic link email", func(ctx context.Context) error {
 		return s.inTx(ctx, func(t *txScope) error {
 			var userID *uuid.UUID
-			user, err := t.q.GetLiveUserByEmail(ctx, email)
+			user, err := t.q.GetLiveUserByEmail(ctx, dbgen.GetLiveUserByEmailParams{Email: email, ProjectID: mustProject(ctx)})
 			switch {
 			case err == nil && (user.Status == statusDisabled || user.Status == statusLocked):
 				return nil
@@ -59,7 +59,7 @@ func (s *Service) RequestMagicLink(ctx context.Context, meta RequestMeta, appID 
 				}
 			}
 			token, hash := secrettoken.NewOpaque()
-			if err := t.q.CreateVerificationToken(ctx, dbgen.CreateVerificationTokenParams{
+			if err := t.q.CreateVerificationToken(ctx, dbgen.CreateVerificationTokenParams{ProjectID: mustProject(ctx),
 				ID: newID(), UserID: userID, Purpose: purposeMagicLink, TokenHash: hash, Email: &email,
 				ExpiresAt: now.Add(magicLinkTTL), Now: now,
 			}); err != nil {
@@ -83,7 +83,7 @@ func (s *Service) SignInMagicLink(ctx context.Context, meta RequestMeta, appID u
 	if err := s.allowIP(ctx, "magic:verify", meta, 30); err != nil {
 		return nil, err
 	}
-	app, err := s.getApp(ctx, appID)
+	ctx, app, err := s.enterApp(ctx, appID)
 	if err != nil {
 		return nil, err
 	}
@@ -93,6 +93,10 @@ func (s *Service) SignInMagicLink(ctx context.Context, meta RequestMeta, appID u
 		if err != nil {
 			return err
 		}
+		// A link only signs in to apps of the project that sent it.
+		if vt.ProjectID != app.ProjectID {
+			return ErrInvalidToken
+		}
 		if vt.Email == nil {
 			return ErrInvalidToken
 		}
@@ -100,21 +104,21 @@ func (s *Service) SignInMagicLink(ctx context.Context, meta RequestMeta, appID u
 		if vt.UserID == nil {
 			// A new address. Someone may have registered it meanwhile; the
 			// link proves ownership either way, so sign in to that account.
-			existing, err := t.q.GetLiveUserByEmail(ctx, *vt.Email)
+			existing, err := t.q.GetLiveUserByEmail(ctx, dbgen.GetLiveUserByEmailParams{Email: *vt.Email, ProjectID: mustProject(ctx)})
 			switch {
 			case err == nil:
 				vt.UserID = &existing.ID
 			case !notFound(err):
 				return fmt.Errorf("service: look up user: %w", err)
 			default:
-				user, err = t.q.CreateUser(ctx, dbgen.CreateUserParams{
+				user, err = t.q.CreateUser(ctx, dbgen.CreateUserParams{ProjectID: mustProject(ctx),
 					ID: newID(), Email: *vt.Email, EmailVerifiedAt: &now, Status: statusActive,
 					PublicMetadata: []byte("{}"), PrivateMetadata: []byte("{}"), ServerMetadata: []byte("{}"), Now: now,
 				})
 				if err != nil {
 					return fmt.Errorf("service: create user: %w", err)
 				}
-				if _, err := t.q.CreateIdentity(ctx, dbgen.CreateIdentityParams{
+				if _, err := t.q.CreateIdentity(ctx, dbgen.CreateIdentityParams{ProjectID: mustProject(ctx),
 					ID: newID(), UserID: user.ID, Provider: providerEmail, ProviderSubject: user.ID.String(),
 					ProviderEmail: vt.Email, RawProfile: []byte("{}"), Now: now,
 				}); err != nil {
@@ -128,7 +132,7 @@ func (s *Service) SignInMagicLink(ctx context.Context, meta RequestMeta, appID u
 				return nil
 			}
 		}
-		user, err = t.q.GetUserForUpdate(ctx, *vt.UserID)
+		user, err = t.q.GetUserForUpdate(ctx, dbgen.GetUserForUpdateParams{ID: *vt.UserID, ProjectID: mustProject(ctx)})
 		if err != nil || user.DeletedAt != nil || !sameEmail(*vt.Email, user.Email) {
 			return ErrInvalidToken
 		}
@@ -246,7 +250,7 @@ func (s *Service) UnlinkIdentity(ctx context.Context, meta RequestMeta, p *Princ
 		return err
 	}
 	return s.inTx(ctx, func(t *txScope) error {
-		if _, err := t.q.GetUserForUpdate(ctx, p.User.ID); err != nil {
+		if _, err := t.q.GetUserForUpdate(ctx, dbgen.GetUserForUpdateParams{ID: p.User.ID, ProjectID: mustProject(ctx)}); err != nil {
 			return fmt.Errorf("service: lock user: %w", err)
 		}
 		ids, err := t.q.ListIdentitiesByUser(ctx, p.User.ID)

@@ -46,6 +46,14 @@ type Event struct {
 	At     time.Time `json:"at"`
 	Reason string    `json:"reason,omitempty"`
 	Kid    string    `json:"kid,omitempty"`
+	// Project the revocation belongs to; uuid.Nil for instance-wide events
+	// (the instance kill switch, signing keys), which apply to every project.
+	Project uuid.UUID `json:"project,omitzero"`
+}
+
+// AppliesTo reports whether a subscriber scoped to project should see ev.
+func (e Event) AppliesTo(project uuid.UUID) bool {
+	return e.Project == uuid.Nil || e.Project == project
 }
 
 func (e Event) key() string {

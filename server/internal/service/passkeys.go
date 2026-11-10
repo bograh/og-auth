@@ -245,7 +245,8 @@ func (s *Service) BeginPasskeySignIn(ctx context.Context, meta RequestMeta, appI
 	if err := s.allowIP(ctx, "passkey", meta, 30); err != nil {
 		return nil, err
 	}
-	if _, err := s.getApp(ctx, appID); err != nil {
+	ctx, _, err := s.enterApp(ctx, appID)
+	if err != nil {
 		return nil, err
 	}
 	rp, err := s.relyingParty(ctx)
@@ -308,7 +309,7 @@ func (s *Service) FinishPasskeySignIn(ctx context.Context, meta RequestMeta, cha
 	if err != nil {
 		return nil, errPasskeyFailed
 	}
-	app, err := s.getApp(ctx, *st.AppID)
+	ctx, app, err := s.enterApp(ctx, *st.AppID)
 	if err != nil {
 		return nil, err
 	}
@@ -319,7 +320,7 @@ func (s *Service) FinishPasskeySignIn(ctx context.Context, meta RequestMeta, cha
 	var user dbgen.User
 	var userVerified bool
 	err = s.inTx(ctx, func(t *txScope) error {
-		factor, err := t.q.GetPasskeyByCredentialID(ctx, parsed.RawID)
+		factor, err := t.q.GetPasskeyByCredentialID(ctx, dbgen.GetPasskeyByCredentialIDParams{CredentialID: parsed.RawID, ProjectID: mustProject(ctx)})
 		if err != nil {
 			return errPasskeyFailed
 		}
@@ -327,7 +328,7 @@ func (s *Service) FinishPasskeySignIn(ctx context.Context, meta RequestMeta, cha
 		if len(parsed.Response.UserHandle) > 0 && !bytes.Equal(parsed.Response.UserHandle, factor.UserID[:]) {
 			return errPasskeyFailed
 		}
-		if user, err = t.q.GetUser(ctx, factor.UserID); err != nil {
+		if user, err = t.q.GetUser(ctx, dbgen.GetUserParams{ID: factor.UserID, ProjectID: mustProject(ctx)}); err != nil {
 			return errPasskeyFailed
 		}
 		session := st.Session
@@ -376,7 +377,12 @@ func (s *Service) BeginPasskeyMFA(ctx context.Context, mfaToken string) (*Passke
 	if json.Unmarshal(raw, &state) != nil {
 		return nil, ErrInvalidMFA
 	}
-	user, err := s.q.GetUser(ctx, state.UserID)
+	app, err := s.q.GetApp(ctx, state.AppID)
+	if err != nil {
+		return nil, ErrInvalidMFA
+	}
+	ctx = WithProject(ctx, app.ProjectID)
+	user, err := s.q.GetUser(ctx, dbgen.GetUserParams{ID: state.UserID, ProjectID: app.ProjectID})
 	if err != nil {
 		return nil, ErrInvalidMFA
 	}
@@ -417,7 +423,7 @@ func (s *Service) checkPasskeyFactor(ctx context.Context, t *txScope, userID uui
 	if err != nil {
 		return false, err
 	}
-	user, err := t.q.GetUser(ctx, userID)
+	user, err := t.q.GetUser(ctx, dbgen.GetUserParams{ID: userID, ProjectID: mustProject(ctx)})
 	if err != nil {
 		return false, err
 	}

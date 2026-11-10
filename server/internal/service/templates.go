@@ -17,7 +17,7 @@ func NewTemplateStore(q *dbgen.Queries) *TemplateStore { return &TemplateStore{q
 
 // EmailTemplate implements mail.Store.
 func (st *TemplateStore) EmailTemplate(ctx context.Context, kind string) (*ogmail.Override, error) {
-	row, err := st.q.GetEmailTemplate(ctx, kind)
+	row, err := st.q.GetEmailTemplate(ctx, dbgen.GetEmailTemplateParams{Kind: kind, ProjectID: mustProject(ctx)})
 	if notFound(err) {
 		return nil, nil //nolint:nilnil // no override is a normal outcome
 	} else if err != nil {
@@ -42,7 +42,7 @@ type TemplateView struct {
 
 // AdminListTemplates lists every email template.
 func (s *Service) AdminListTemplates(ctx context.Context) ([]TemplateView, error) {
-	rows, err := s.q.ListEmailTemplates(ctx)
+	rows, err := s.q.ListEmailTemplates(ctx, mustProject(ctx))
 	if err != nil {
 		return nil, fmt.Errorf("service: list templates: %w", err)
 	}
@@ -85,7 +85,7 @@ func (s *Service) AdminSetTemplate(ctx context.Context, meta RequestMeta, actor 
 			return dbgen.EmailTemplate{}, validationError(FieldError{Field: "template", Message: "Each part must be under 64 KB."})
 		}
 	}
-	row, err := s.q.UpsertEmailTemplate(ctx, dbgen.UpsertEmailTemplateParams{
+	row, err := s.q.UpsertEmailTemplate(ctx, dbgen.UpsertEmailTemplateParams{ProjectID: mustProject(ctx),
 		Kind: kind, Subject: o.Subject, TextBody: o.Text, HtmlBody: o.HTML, UpdatedBy: strPtr(actor.ID), Now: s.now(),
 	})
 	if err != nil {
@@ -100,7 +100,7 @@ func (s *Service) AdminDeleteTemplate(ctx context.Context, meta RequestMeta, act
 	if !knownKind(kind) {
 		return ErrNotFound
 	}
-	if _, err := s.q.DeleteEmailTemplate(ctx, kind); err != nil {
+	if _, err := s.q.DeleteEmailTemplate(ctx, dbgen.DeleteEmailTemplateParams{Kind: kind, ProjectID: mustProject(ctx)}); err != nil {
 		return fmt.Errorf("service: delete template: %w", err)
 	}
 	s.audit(ctx, meta, auditEntry{Actor: actor, Action: "email_template.reset", TargetType: "email_template", TargetID: kind})

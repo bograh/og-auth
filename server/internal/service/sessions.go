@@ -95,7 +95,9 @@ func (s *Service) startSession(ctx context.Context, t *txScope, user dbgen.User,
 	now := s.now()
 	lt := s.lifetimesFor(app)
 	expires := now.Add(lt.absolute)
-	session, err := t.q.CreateSession(ctx, dbgen.CreateSessionParams{
+	// The (project_id, user_id) and (project_id, app_id) foreign keys refuse
+	// a session joining a user and an app from different projects.
+	session, err := t.q.CreateSession(ctx, dbgen.CreateSessionParams{ProjectID: app.ProjectID,
 		ID: newID(), UserID: user.ID, AppID: app.ID, Amr: amr,
 		Ip: meta.ipPtr(), UserAgent: meta.uaPtr(), DeviceLabel: strPtr(deviceLabel(meta.UserAgent)),
 		Now: now, ExpiresAt: expires, IdleExpiresAt: minTime(now.Add(lt.idle), expires),
@@ -157,7 +159,7 @@ func (s *Service) signAccess(ctx context.Context, t *txScope, user dbgen.User, a
 		issuedAt = *user.TokensValidAfter
 	}
 	// The same applies to the global kill switch (REV-4).
-	if epoch, err := t.q.LatestRevocationEpoch(ctx); err == nil && epoch.After(issuedAt) {
+	if epoch, err := t.q.LatestRevocationEpoch(ctx, app.ProjectID); err == nil && epoch.After(issuedAt) {
 		issuedAt = epoch
 	} else if err != nil && !notFound(err) {
 		return "", 0, fmt.Errorf("service: load revocation epoch: %w", err)
@@ -175,6 +177,7 @@ func (s *Service) signAccess(ctx context.Context, t *txScope, user dbgen.User, a
 		Subject: user.ID, Audience: app.ID, SessionID: session.ID,
 		IssuedAt: issuedAt, ExpiresAt: accessExpires, AuthTime: session.AuthTime, AMR: session.Amr,
 		ACR: acr, OrgID: session.OrgID, Roles: roles, Permissions: perms, ActorID: session.ImpersonatorID,
+		ProjectID: session.ProjectID,
 	})
 	if err != nil {
 		return "", 0, err
@@ -253,6 +256,7 @@ func (s *Service) refresh(ctx context.Context, meta RequestMeta, raw string) (*T
 		if err != nil {
 			return fmt.Errorf("service: load session: %w", err)
 		}
+		ctx := t.enter(ctx, session.ProjectID)
 		now := s.now()
 		if !sessionLive(session, now) {
 			return ErrInvalidRefresh
@@ -279,7 +283,7 @@ func (s *Service) refresh(ctx context.Context, meta RequestMeta, raw string) (*T
 			return ErrInvalidRefresh
 		}
 
-		user, err := t.q.GetUser(ctx, session.UserID)
+		user, err := t.q.GetUser(ctx, dbgen.GetUserParams{ID: session.UserID, ProjectID: mustProject(ctx)})
 		if err != nil {
 			return fmt.Errorf("service: load user: %w", err)
 		}
@@ -306,7 +310,7 @@ func (s *Service) refresh(ctx context.Context, meta RequestMeta, raw string) (*T
 		}
 		if session.OrgID != nil {
 			// Removed from the organization since: carry on without it.
-			if _, err := t.q.GetMembership(ctx, dbgen.GetMembershipParams{OrgID: *session.OrgID, UserID: user.ID}); notFound(err) {
+			if _, err := t.q.GetMembership(ctx, dbgen.GetMembershipParams{ProjectID: mustProject(ctx), OrgID: *session.OrgID, UserID: user.ID}); notFound(err) {
 				if session, err = t.q.SetSessionOrg(ctx, dbgen.SetSessionOrgParams{ID: session.ID}); err != nil {
 					return fmt.Errorf("service: clear session org: %w", err)
 				}
@@ -373,9 +377,9 @@ func (s *Service) takeGraceReplay(ctx context.Context, oldTokenID uuid.UUID) *To
 // session does not exist; revoking an already-revoked session is a no-op.
 func (s *Service) revokeSessionTx(ctx context.Context, t *txScope, meta RequestMeta, sid uuid.UUID, reason string, actor Actor) error {
 	now := s.now()
-	session, err := t.q.RevokeSession(ctx, dbgen.RevokeSessionParams{ID: sid, Now: &now, Reason: &reason})
+	session, err := t.q.RevokeSession(ctx, dbgen.RevokeSessionParams{ProjectID: mustProject(ctx), ID: sid, Now: &now, Reason: &reason})
 	if notFound(err) {
-		if _, err := t.q.GetSession(ctx, sid); notFound(err) {
+		if _, err := t.q.GetProjectSession(ctx, dbgen.GetProjectSessionParams{ID: sid, ProjectID: mustProject(ctx)}); notFound(err) {
 			return ErrNotFound
 		} else if err != nil {
 			return fmt.Errorf("service: load session: %w", err)
@@ -387,7 +391,7 @@ func (s *Service) revokeSessionTx(ctx context.Context, t *txScope, meta RequestM
 	t.emit(ctx, EventSessionRevoked, sessionPayload(session.ID, session.UserID, &session.AppID, reason))
 	t.onCommit(func(context.Context) { metrics.Revocations.WithLabelValues(reason).Inc() })
 	t.onCommit(func(ctx context.Context) {
-		s.Hub.Publish(ctx, revocation.Event{Type: revocation.TypeSession, ID: session.ID, At: now, Reason: reason})
+		s.Hub.Publish(ctx, revocation.Event{Type: revocation.TypeSession, ID: session.ID, At: now, Reason: reason, Project: session.ProjectID})
 		s.audit(ctx, meta, auditEntry{Actor: actor, Action: "session.revoked", TargetType: "session", TargetID: session.ID.String(),
 			Details: map[string]any{"reason": reason, "user_id": session.UserID}})
 	})
@@ -414,10 +418,10 @@ func (s *Service) revokeUserSessionsTx(ctx context.Context, t *txScope, meta Req
 		if err := t.q.SetUserTokensValidAfter(ctx, dbgen.SetUserTokensValidAfterParams{ID: userID, TokensValidAfter: &validAfter}); err != nil {
 			return fmt.Errorf("service: set tokens_valid_after: %w", err)
 		}
-		events = append(events, revocation.Event{Type: revocation.TypeUser, ID: userID, At: validAfter, Reason: reason})
+		events = append(events, revocation.Event{Type: revocation.TypeUser, ID: userID, At: validAfter, Reason: reason, Project: mustProject(ctx)})
 	} else {
 		for _, id := range ids {
-			events = append(events, revocation.Event{Type: revocation.TypeSession, ID: id, At: now, Reason: reason})
+			events = append(events, revocation.Event{Type: revocation.TypeSession, ID: id, At: now, Reason: reason, Project: mustProject(ctx)})
 		}
 	}
 	for _, id := range ids {
@@ -467,7 +471,10 @@ func (s *Service) Authenticate(ctx context.Context, bearer string) (*Principal, 
 	if !sessionLive(session, now) || session.UserID != claims.Subject || session.AppID != claims.Audience {
 		return nil, ErrUnauthenticated
 	}
-	user, err := s.q.GetUser(ctx, session.UserID)
+	if claims.ProjectID != uuid.Nil && claims.ProjectID != session.ProjectID {
+		return nil, ErrUnauthenticated
+	}
+	user, err := s.q.GetUser(ctx, dbgen.GetUserParams{ID: session.UserID, ProjectID: session.ProjectID})
 	if notFound(err) {
 		return nil, ErrUnauthenticated
 	} else if err != nil {
@@ -479,7 +486,7 @@ func (s *Service) Authenticate(ctx context.Context, bearer string) (*Principal, 
 	if user.TokensValidAfter != nil && claims.IssuedAt.Before(*user.TokensValidAfter) {
 		return nil, ErrUnauthenticated
 	}
-	if epoch, err := s.q.LatestRevocationEpoch(ctx); err == nil && claims.IssuedAt.Before(epoch) {
+	if epoch, err := s.q.LatestRevocationEpoch(ctx, session.ProjectID); err == nil && claims.IssuedAt.Before(epoch) {
 		return nil, ErrUnauthenticated
 	} else if err != nil && !notFound(err) {
 		return nil, fmt.Errorf("service: load revocation epoch: %w", err)
@@ -491,10 +498,9 @@ func (s *Service) Authenticate(ctx context.Context, bearer string) (*Principal, 
 // that, a refresh token. It is idempotent and never reports whether the
 // credentials were valid.
 func (s *Service) SignOut(ctx context.Context, meta RequestMeta, bearer, refresh string) error {
-	var sid uuid.UUID
-	var userID uuid.UUID
+	var sid, userID, project uuid.UUID
 	if p, err := s.Authenticate(ctx, bearer); err == nil {
-		sid, userID = p.Session.ID, p.User.ID
+		sid, userID, project = p.Session.ID, p.User.ID, p.Session.ProjectID
 	} else if tokenID, hash, ok := secrettoken.ParseRefresh(refresh); ok {
 		err := s.inTx(ctx, func(t *txScope) error {
 			rt, err := t.q.GetRefreshTokenForUpdate(ctx, tokenID)
@@ -505,7 +511,7 @@ func (s *Service) SignOut(ctx context.Context, meta RequestMeta, bearer, refresh
 			if err != nil {
 				return nil //nolint:nilerr // session already gone
 			}
-			sid, userID = session.ID, session.UserID
+			sid, userID, project = session.ID, session.UserID, session.ProjectID
 			return nil
 		})
 		if err != nil {
@@ -515,6 +521,7 @@ func (s *Service) SignOut(ctx context.Context, meta RequestMeta, bearer, refresh
 	if sid == uuid.Nil {
 		return nil
 	}
+	ctx = WithProject(ctx, project)
 	return s.inTx(ctx, func(t *txScope) error {
 		return s.revokeSessionTx(ctx, t, meta, sid, ReasonUserLogout, userActor(userID))
 	})
@@ -555,31 +562,63 @@ func (s *Service) RevokeOwnSessions(ctx context.Context, meta RequestMeta, p *Pr
 }
 
 // RevocationsSince implements revocation.Source from PostgreSQL, the source
-// of truth (§6.6).
+// of truth (§6.6), across every project. Each event names its project.
 func (s *Service) RevocationsSince(ctx context.Context, since time.Time) ([]revocation.Event, error) {
-	sessions, err := s.q.ListSessionRevocationsSince(ctx, &since)
+	return s.revocationsSince(ctx, nil, since)
+}
+
+// ProjectRevocationsSince is the revocation snapshot for SDKs of the
+// context's project: its own revocations plus instance-wide ones.
+func (s *Service) ProjectRevocationsSince(ctx context.Context, since time.Time) ([]revocation.Event, error) {
+	project, err := projectOf(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.revocationsSince(ctx, &project, since)
+}
+
+func (s *Service) revocationsSince(ctx context.Context, project *uuid.UUID, since time.Time) ([]revocation.Event, error) {
+	sessions, err := s.q.ListSessionRevocationsSince(ctx, dbgen.ListSessionRevocationsSinceParams{ProjectID: project, Since: &since})
 	if err != nil {
 		return nil, fmt.Errorf("service: list session revocations: %w", err)
 	}
-	users, err := s.q.ListUserRevocationsSince(ctx, &since)
+	users, err := s.q.ListUserRevocationsSince(ctx, dbgen.ListUserRevocationsSinceParams{ProjectID: project, Since: &since})
 	if err != nil {
 		return nil, fmt.Errorf("service: list user revocations: %w", err)
 	}
 	events := make([]revocation.Event, 0, len(sessions)+len(users))
 	for _, r := range sessions {
-		ev := revocation.Event{Type: revocation.TypeSession, ID: r.ID, At: *r.RevokedAt}
+		ev := revocation.Event{Type: revocation.TypeSession, ID: r.ID, At: *r.RevokedAt, Project: r.ProjectID}
 		if r.RevokedReason != nil {
 			ev.Reason = *r.RevokedReason
 		}
 		events = append(events, ev)
 	}
 	for _, r := range users {
-		events = append(events, revocation.Event{Type: revocation.TypeUser, ID: r.ID, At: *r.TokensValidAfter})
+		events = append(events, revocation.Event{Type: revocation.TypeUser, ID: r.ID, At: *r.TokensValidAfter, Project: r.ProjectID})
 	}
-	if epoch, err := s.q.LatestRevocationEpoch(ctx); err == nil && !epoch.Before(since) {
-		events = append(events, revocation.Event{Type: revocation.TypeGlobal, At: epoch})
-	} else if err != nil && !notFound(err) {
-		return nil, fmt.Errorf("service: load revocation epoch: %w", err)
+	if project != nil {
+		// One project: the latest epoch that applies to it, its own or the
+		// instance's.
+		epoch, err := s.q.LatestRevocationEpoch(ctx, *project)
+		if err != nil {
+			return nil, fmt.Errorf("service: load revocation epoch: %w", err)
+		}
+		if !epoch.Before(since) {
+			events = append(events, revocation.Event{Type: revocation.TypeGlobal, At: epoch, Project: *project})
+		}
+	} else {
+		epochs, err := s.q.ListRevocationEpochsSince(ctx, since)
+		if err != nil {
+			return nil, fmt.Errorf("service: list revocation epochs: %w", err)
+		}
+		for _, e := range epochs {
+			ev := revocation.Event{Type: revocation.TypeGlobal, At: e.ValidAfter}
+			if e.ProjectID != nil {
+				ev.Project = *e.ProjectID
+			}
+			events = append(events, ev)
+		}
 	}
 	revokedKeys, err := s.Keys.RevokedSince(ctx, since)
 	if err != nil {
@@ -642,8 +681,17 @@ func deviceLabel(ua string) string {
 	return "Unknown device"
 }
 
+// publishSessionRevoked announces one revocation to the context's project.
 func (s *Service) publishSessionRevoked(ctx context.Context, sid uuid.UUID, at time.Time, reason string) {
-	s.Hub.Publish(ctx, revocation.Event{Type: revocation.TypeSession, ID: sid, At: at, Reason: reason})
+	s.Hub.Publish(ctx, revocation.Event{Type: revocation.TypeSession, ID: sid, At: at, Reason: reason, Project: mustProject(ctx)})
+}
+
+// publishSessionRevocations announces many revocations in one project.
+func (s *Service) publishSessionRevocations(ctx context.Context, project uuid.UUID, ids []uuid.UUID, reason string) {
+	at := s.now()
+	for _, id := range ids {
+		s.Hub.Publish(ctx, revocation.Event{Type: revocation.TypeSession, ID: id, At: at, Reason: reason, Project: project})
+	}
 }
 
 // signInMethod names the first factor for metrics.

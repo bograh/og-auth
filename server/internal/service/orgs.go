@@ -61,7 +61,7 @@ func (s *Service) AdminCreateOrg(ctx context.Context, meta RequestMeta, actor Ac
 	}
 	var org dbgen.Organization
 	err := s.inTx(ctx, func(t *txScope) (err error) {
-		org, err = t.q.CreateOrganization(ctx, dbgen.CreateOrganizationParams{
+		org, err = t.q.CreateOrganization(ctx, dbgen.CreateOrganizationParams{ProjectID: mustProject(ctx),
 			ID: newID(), Name: strings.TrimSpace(*in.Name), Slug: *in.Slug, Metadata: orEmptyObject(in.Metadata), Now: s.now(),
 		})
 		if err != nil {
@@ -81,7 +81,7 @@ func (s *Service) AdminCreateOrg(ctx context.Context, meta RequestMeta, actor Ac
 
 // AdminGetOrg loads an organization.
 func (s *Service) AdminGetOrg(ctx context.Context, id uuid.UUID) (dbgen.Organization, error) {
-	org, err := s.q.GetOrganization(ctx, id)
+	org, err := s.q.GetOrganization(ctx, dbgen.GetOrganizationParams{ID: id, ProjectID: mustProject(ctx)})
 	if notFound(err) {
 		return dbgen.Organization{}, ErrNotFound
 	} else if err != nil {
@@ -92,7 +92,7 @@ func (s *Service) AdminGetOrg(ctx context.Context, id uuid.UUID) (dbgen.Organiza
 
 // AdminListOrgs lists organizations, optionally filtered by slug prefix or name.
 func (s *Service) AdminListOrgs(ctx context.Context, query string, limit int) ([]dbgen.Organization, error) {
-	orgs, err := s.q.ListOrganizations(ctx, dbgen.ListOrganizationsParams{Query: strPtr(strings.TrimSpace(query)), Lim: pageSize(limit)})
+	orgs, err := s.q.ListOrganizations(ctx, dbgen.ListOrganizationsParams{ProjectID: mustProject(ctx), Query: strPtr(strings.TrimSpace(query)), Lim: pageSize(limit)})
 	if err != nil {
 		return nil, fmt.Errorf("service: list orgs: %w", err)
 	}
@@ -104,7 +104,7 @@ func (s *Service) AdminUpdateOrg(ctx context.Context, meta RequestMeta, actor Ac
 	if verr := validateOrg(in); verr != nil {
 		return dbgen.Organization{}, verr
 	}
-	p := dbgen.UpdateOrganizationParams{ID: id, Slug: in.Slug, Metadata: in.Metadata, Now: s.now()}
+	p := dbgen.UpdateOrganizationParams{ProjectID: mustProject(ctx), ID: id, Slug: in.Slug, Metadata: in.Metadata, Now: s.now()}
 	if in.Name != nil {
 		name := strings.TrimSpace(*in.Name)
 		p.Name = &name
@@ -127,7 +127,7 @@ func (s *Service) AdminUpdateOrg(ctx context.Context, meta RequestMeta, actor Ac
 // no longer exists.
 func (s *Service) AdminDeleteOrg(ctx context.Context, meta RequestMeta, actor Actor, id uuid.UUID) error {
 	return s.inTx(ctx, func(t *txScope) error {
-		org, err := t.q.GetOrganization(ctx, id)
+		org, err := t.q.GetOrganization(ctx, dbgen.GetOrganizationParams{ID: id, ProjectID: mustProject(ctx)})
 		if notFound(err) {
 			return ErrNotFound
 		} else if err != nil {
@@ -136,7 +136,7 @@ func (s *Service) AdminDeleteOrg(ctx context.Context, meta RequestMeta, actor Ac
 		if err := s.revokeOrgSessionsTx(ctx, t, meta, id, nil, ReasonAdmin, actor); err != nil {
 			return err
 		}
-		if _, err := t.q.DeleteOrganization(ctx, id); err != nil {
+		if _, err := t.q.DeleteOrganization(ctx, dbgen.DeleteOrganizationParams{ID: id, ProjectID: mustProject(ctx)}); err != nil {
 			return fmt.Errorf("service: delete org: %w", err)
 		}
 		t.emit(ctx, EventOrgDeleted, orgPayload(org))
@@ -151,7 +151,7 @@ func (s *Service) AdminDeleteOrg(ctx context.Context, meta RequestMeta, actor Ac
 // optionally only one user's (REV-4).
 func (s *Service) revokeOrgSessionsTx(ctx context.Context, t *txScope, meta RequestMeta, orgID uuid.UUID, userID *uuid.UUID, reason string, actor Actor) error {
 	now := s.now()
-	ids, err := t.q.RevokeOrgSessions(ctx, dbgen.RevokeOrgSessionsParams{OrgID: &orgID, UserID: userID, Now: &now, Reason: &reason})
+	ids, err := t.q.RevokeOrgSessions(ctx, dbgen.RevokeOrgSessionsParams{ProjectID: mustProject(ctx), OrgID: &orgID, UserID: userID, Now: &now, Reason: &reason})
 	if err != nil {
 		return fmt.Errorf("service: revoke org sessions: %w", err)
 	}
@@ -171,7 +171,7 @@ func (s *Service) revokeOrgSessionsTx(ctx context.Context, t *txScope, meta Requ
 }
 
 func (s *Service) roleByKey(ctx context.Context, q *dbgen.Queries, key string) (dbgen.Role, error) {
-	role, err := q.GetRoleByKey(ctx, key)
+	role, err := q.GetRoleByKey(ctx, dbgen.GetRoleByKeyParams{Key: key, ProjectID: mustProject(ctx)})
 	if notFound(err) {
 		return dbgen.Role{}, errUnknownRole
 	} else if err != nil {
@@ -184,12 +184,12 @@ func (s *Service) roleByKey(ctx context.Context, q *dbgen.Queries, key string) (
 func (s *Service) AdminSetMember(ctx context.Context, meta RequestMeta, actor Actor, orgID, userID uuid.UUID, roleKey string) (dbgen.Membership, error) {
 	var m dbgen.Membership
 	err := s.inTx(ctx, func(t *txScope) error {
-		if _, err := t.q.GetOrganization(ctx, orgID); notFound(err) {
+		if _, err := t.q.GetOrganization(ctx, dbgen.GetOrganizationParams{ID: orgID, ProjectID: mustProject(ctx)}); notFound(err) {
 			return ErrNotFound
 		} else if err != nil {
 			return fmt.Errorf("service: load org: %w", err)
 		}
-		if u, err := t.q.GetUser(ctx, userID); notFound(err) || (err == nil && u.DeletedAt != nil) {
+		if u, err := t.q.GetUser(ctx, dbgen.GetUserParams{ID: userID, ProjectID: mustProject(ctx)}); notFound(err) || (err == nil && u.DeletedAt != nil) {
 			return validationError(FieldError{Field: "user_id", Message: "No such user."})
 		} else if err != nil {
 			return fmt.Errorf("service: load user: %w", err)
@@ -198,8 +198,8 @@ func (s *Service) AdminSetMember(ctx context.Context, meta RequestMeta, actor Ac
 		if err != nil {
 			return err
 		}
-		_, existed := t.q.GetMembership(ctx, dbgen.GetMembershipParams{OrgID: orgID, UserID: userID})
-		if m, err = t.q.UpsertMembership(ctx, dbgen.UpsertMembershipParams{OrgID: orgID, UserID: userID, RoleID: role.ID, Now: s.now()}); err != nil {
+		_, existed := t.q.GetMembership(ctx, dbgen.GetMembershipParams{ProjectID: mustProject(ctx), OrgID: orgID, UserID: userID})
+		if m, err = t.q.UpsertMembership(ctx, dbgen.UpsertMembershipParams{ProjectID: mustProject(ctx), OrgID: orgID, UserID: userID, RoleID: role.ID, Now: s.now()}); err != nil {
 			return fmt.Errorf("service: set membership: %w", err)
 		}
 		event := EventOrgMemberAdded
@@ -220,7 +220,7 @@ func (s *Service) AdminSetMember(ctx context.Context, meta RequestMeta, actor Ac
 // sessions acting for it.
 func (s *Service) AdminRemoveMember(ctx context.Context, meta RequestMeta, actor Actor, orgID, userID uuid.UUID) error {
 	return s.inTx(ctx, func(t *txScope) error {
-		n, err := t.q.DeleteMembership(ctx, dbgen.DeleteMembershipParams{OrgID: orgID, UserID: userID})
+		n, err := t.q.DeleteMembership(ctx, dbgen.DeleteMembershipParams{ProjectID: mustProject(ctx), OrgID: orgID, UserID: userID})
 		if err != nil {
 			return fmt.Errorf("service: delete membership: %w", err)
 		}
@@ -244,7 +244,7 @@ func (s *Service) AdminListMembers(ctx context.Context, orgID uuid.UUID) ([]dbge
 	if _, err := s.AdminGetOrg(ctx, orgID); err != nil {
 		return nil, err
 	}
-	rows, err := s.q.ListOrgMembers(ctx, orgID)
+	rows, err := s.q.ListOrgMembers(ctx, dbgen.ListOrgMembersParams{OrgID: orgID, ProjectID: mustProject(ctx)})
 	if err != nil {
 		return nil, fmt.Errorf("service: list members: %w", err)
 	}
@@ -258,13 +258,13 @@ func (s *Service) AdminInvite(ctx context.Context, meta RequestMeta, actor Actor
 	if !ok {
 		return dbgen.OrgInvitation{}, validationError(FieldError{Field: "email", Message: "Enter a valid email address."})
 	}
-	app, err := s.getApp(ctx, appID)
+	ctx, app, err := s.enterApp(ctx, appID)
 	if err != nil {
 		return dbgen.OrgInvitation{}, err
 	}
 	var inv dbgen.OrgInvitation
 	err = s.inTx(ctx, func(t *txScope) error {
-		org, err := t.q.GetOrganization(ctx, orgID)
+		org, err := t.q.GetOrganization(ctx, dbgen.GetOrganizationParams{ID: orgID, ProjectID: mustProject(ctx)})
 		if notFound(err) {
 			return ErrNotFound
 		} else if err != nil {
@@ -276,7 +276,7 @@ func (s *Service) AdminInvite(ctx context.Context, meta RequestMeta, actor Actor
 		}
 		token, hash := secrettoken.NewOpaque()
 		now := s.now()
-		inv, err = t.q.CreateInvitation(ctx, dbgen.CreateInvitationParams{
+		inv, err = t.q.CreateInvitation(ctx, dbgen.CreateInvitationParams{ProjectID: mustProject(ctx),
 			ID: newID(), OrgID: orgID, Email: email, RoleID: role.ID, TokenHash: hash, InvitedBy: strPtr(actor.ID),
 			ExpiresAt: now.Add(invitationTTL), Now: now,
 		})
@@ -296,7 +296,7 @@ func (s *Service) AdminInvite(ctx context.Context, meta RequestMeta, actor Actor
 
 // AdminListInvitations lists an organization's pending invitations.
 func (s *Service) AdminListInvitations(ctx context.Context, orgID uuid.UUID) ([]dbgen.ListOrgInvitationsRow, error) {
-	rows, err := s.q.ListOrgInvitations(ctx, dbgen.ListOrgInvitationsParams{OrgID: orgID, Now: s.now()})
+	rows, err := s.q.ListOrgInvitations(ctx, dbgen.ListOrgInvitationsParams{ProjectID: mustProject(ctx), OrgID: orgID, Now: s.now()})
 	if err != nil {
 		return nil, fmt.Errorf("service: list invitations: %w", err)
 	}
@@ -305,7 +305,7 @@ func (s *Service) AdminListInvitations(ctx context.Context, orgID uuid.UUID) ([]
 
 // AdminRevokeInvitation cancels a pending invitation.
 func (s *Service) AdminRevokeInvitation(ctx context.Context, meta RequestMeta, actor Actor, orgID, invitationID uuid.UUID) error {
-	n, err := s.q.DeleteInvitation(ctx, dbgen.DeleteInvitationParams{ID: invitationID, OrgID: orgID})
+	n, err := s.q.DeleteInvitation(ctx, dbgen.DeleteInvitationParams{ProjectID: mustProject(ctx), ID: invitationID, OrgID: orgID})
 	if err != nil {
 		return fmt.Errorf("service: delete invitation: %w", err)
 	}
@@ -331,16 +331,17 @@ func (s *Service) AcceptInvitation(ctx context.Context, meta RequestMeta, p *Pri
 		} else if err != nil {
 			return fmt.Errorf("service: load invitation: %w", err)
 		}
-		if inv.AcceptedAt != nil || !s.now().Before(inv.ExpiresAt) {
+		// An invitation only admits users of its own project.
+		if inv.AcceptedAt != nil || !s.now().Before(inv.ExpiresAt) || inv.ProjectID != p.Session.ProjectID {
 			return ErrInvalidToken
 		}
 		if p.User.EmailVerifiedAt == nil || !sameEmail(inv.Email, p.User.Email) {
 			return newError(http.StatusForbidden, "invitation_email_mismatch", "This invitation was sent to a different email address. Sign in with that address to accept it.")
 		}
-		if org, err = t.q.GetOrganization(ctx, inv.OrgID); err != nil {
+		if org, err = t.q.GetOrganization(ctx, dbgen.GetOrganizationParams{ID: inv.OrgID, ProjectID: mustProject(ctx)}); err != nil {
 			return ErrInvalidToken
 		}
-		if _, err := t.q.UpsertMembership(ctx, dbgen.UpsertMembershipParams{OrgID: inv.OrgID, UserID: p.User.ID, RoleID: inv.RoleID, Now: s.now()}); err != nil {
+		if _, err := t.q.UpsertMembership(ctx, dbgen.UpsertMembershipParams{ProjectID: mustProject(ctx), OrgID: inv.OrgID, UserID: p.User.ID, RoleID: inv.RoleID, Now: s.now()}); err != nil {
 			return fmt.Errorf("service: add member: %w", err)
 		}
 		now := s.now()
@@ -382,7 +383,7 @@ func (s *Service) SwitchOrganization(ctx context.Context, _ RequestMeta, p *Prin
 	var tokens *Tokens
 	err := s.inTx(ctx, func(t *txScope) error {
 		if orgID != nil {
-			if _, err := t.q.GetMembership(ctx, dbgen.GetMembershipParams{OrgID: *orgID, UserID: p.User.ID}); notFound(err) {
+			if _, err := t.q.GetMembership(ctx, dbgen.GetMembershipParams{ProjectID: mustProject(ctx), OrgID: *orgID, UserID: p.User.ID}); notFound(err) {
 				return errNotMember
 			} else if err != nil {
 				return fmt.Errorf("service: load membership: %w", err)
@@ -441,12 +442,12 @@ func validateRole(in RoleInput) *Error {
 // permission keys that do not exist yet.
 func (s *Service) setRolePermissions(ctx context.Context, q *dbgen.Queries, roleID uuid.UUID, perms []string) error {
 	for _, p := range perms {
-		if err := q.CreatePermission(ctx, dbgen.CreatePermissionParams{Key: p, Description: ""}); err != nil {
+		if err := q.CreatePermission(ctx, dbgen.CreatePermissionParams{ProjectID: mustProject(ctx), Key: p, Description: ""}); err != nil {
 			return fmt.Errorf("service: create permission: %w", err)
 		}
 	}
 	slices.Sort(perms)
-	if err := q.SetRolePermissions(ctx, dbgen.SetRolePermissionsParams{RoleID: roleID, Permissions: slices.Compact(perms)}); err != nil {
+	if err := q.SetRolePermissions(ctx, dbgen.SetRolePermissionsParams{ProjectID: mustProject(ctx), RoleID: roleID, Permissions: slices.Compact(perms)}); err != nil {
 		return fmt.Errorf("service: set role permissions: %w", err)
 	}
 	return nil
@@ -466,7 +467,7 @@ func (s *Service) AdminCreateRole(ctx context.Context, meta RequestMeta, actor A
 		if in.Description != nil {
 			description = *in.Description
 		}
-		role, err := t.q.CreateRole(ctx, dbgen.CreateRoleParams{ID: newID(), Key: *in.Key, Name: strings.TrimSpace(*in.Name), Description: description, Now: s.now()})
+		role, err := t.q.CreateRole(ctx, dbgen.CreateRoleParams{ProjectID: mustProject(ctx), ID: newID(), Key: *in.Key, Name: strings.TrimSpace(*in.Name), Description: description, Now: s.now()})
 		if err != nil {
 			return err
 		}
@@ -487,11 +488,11 @@ func (s *Service) AdminCreateRole(ctx context.Context, meta RequestMeta, actor A
 
 // AdminListRoles lists roles with their permissions.
 func (s *Service) AdminListRoles(ctx context.Context) ([]RoleWithPermissions, error) {
-	roles, err := s.q.ListRoles(ctx)
+	roles, err := s.q.ListRoles(ctx, mustProject(ctx))
 	if err != nil {
 		return nil, fmt.Errorf("service: list roles: %w", err)
 	}
-	grants, err := s.q.ListRolePermissions(ctx)
+	grants, err := s.q.ListRolePermissions(ctx, mustProject(ctx))
 	if err != nil {
 		return nil, fmt.Errorf("service: list role permissions: %w", err)
 	}
@@ -513,7 +514,7 @@ func (s *Service) AdminUpdateRole(ctx context.Context, meta RequestMeta, actor A
 		return verr
 	}
 	err := s.inTx(ctx, func(t *txScope) error {
-		if _, err := t.q.UpdateRole(ctx, dbgen.UpdateRoleParams{ID: id, Name: in.Name, Description: in.Description, Now: s.now()}); notFound(err) {
+		if _, err := t.q.UpdateRole(ctx, dbgen.UpdateRoleParams{ProjectID: mustProject(ctx), ID: id, Name: in.Name, Description: in.Description, Now: s.now()}); notFound(err) {
 			return ErrNotFound
 		} else if err != nil {
 			return fmt.Errorf("service: update role: %w", err)
@@ -531,7 +532,7 @@ func (s *Service) AdminUpdateRole(ctx context.Context, meta RequestMeta, actor A
 
 // AdminDeleteRole deletes a role that no organization member holds.
 func (s *Service) AdminDeleteRole(ctx context.Context, meta RequestMeta, actor Actor, id uuid.UUID) error {
-	n, err := s.q.DeleteRole(ctx, id)
+	n, err := s.q.DeleteRole(ctx, dbgen.DeleteRoleParams{ID: id, ProjectID: mustProject(ctx)})
 	if err != nil {
 		if isForeignKeyViolation(err) {
 			return errRoleInUse
@@ -560,12 +561,12 @@ func (s *Service) AdminGrantRole(ctx context.Context, meta RequestMeta, actor Ac
 	if err != nil {
 		return err
 	}
-	if _, err := s.q.GetUser(ctx, userID); notFound(err) {
+	if _, err := s.q.GetUser(ctx, dbgen.GetUserParams{ID: userID, ProjectID: mustProject(ctx)}); notFound(err) {
 		return ErrNotFound
 	} else if err != nil {
 		return fmt.Errorf("service: load user: %w", err)
 	}
-	if err := s.q.GrantUserRole(ctx, dbgen.GrantUserRoleParams{UserID: userID, RoleID: role.ID, Now: s.now()}); err != nil {
+	if err := s.q.GrantUserRole(ctx, dbgen.GrantUserRoleParams{ProjectID: mustProject(ctx), UserID: userID, RoleID: role.ID, Now: s.now()}); err != nil {
 		return fmt.Errorf("service: grant role: %w", err)
 	}
 	s.audit(ctx, meta, auditEntry{Actor: actor, Action: "role.granted", TargetType: "user", TargetID: userID.String(), Details: map[string]any{"role": roleKey}})
@@ -578,7 +579,7 @@ func (s *Service) AdminRevokeRole(ctx context.Context, meta RequestMeta, actor A
 	if err != nil {
 		return err
 	}
-	n, err := s.q.RevokeUserRole(ctx, dbgen.RevokeUserRoleParams{UserID: userID, RoleID: role.ID})
+	n, err := s.q.RevokeUserRole(ctx, dbgen.RevokeUserRoleParams{ProjectID: mustProject(ctx), UserID: userID, RoleID: role.ID})
 	if err != nil {
 		return fmt.Errorf("service: revoke role: %w", err)
 	}

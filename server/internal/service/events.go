@@ -58,8 +58,15 @@ func (t *txScope) emit(ctx context.Context, eventType string, data any) {
 		t.err = fmt.Errorf("service: encode %s event: %w", eventType, err)
 		return
 	}
+	// The project decides whose webhooks see the event. Unscoped code is a
+	// bug; refusing the change beats delivering it to the wrong tenant.
+	project, err := projectOf(ctx)
+	if err != nil {
+		t.err = fmt.Errorf("service: %s event: %w", eventType, err)
+		return
+	}
 	id := newID()
-	if err := t.q.InsertOutboxEvent(ctx, dbgen.InsertOutboxEventParams{
+	if err := t.q.InsertOutboxEvent(ctx, dbgen.InsertOutboxEventParams{ProjectID: project,
 		ID: id, Type: eventType, Payload: payload, OccurredAt: time.Now().UTC(),
 	}); err != nil {
 		t.err = fmt.Errorf("service: store %s event: %w", eventType, err)

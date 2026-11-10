@@ -51,6 +51,9 @@ type Claims struct {
 	// ActorID is set when an operator is impersonating the user: the
 	// operator's user ID (RFC 8693 "act" claim).
 	ActorID *uuid.UUID
+	// ProjectID is the project the session belongs to ("pid"). uuid.Nil in
+	// tokens minted before multi-project tenancy.
+	ProjectID uuid.UUID
 }
 
 type actor struct {
@@ -67,6 +70,7 @@ type wireClaims struct {
 	Roles     []string `json:"roles,omitempty"`
 	Perms     []string `json:"perms,omitempty"`
 	Act       *actor   `json:"act,omitempty"`
+	ProjectID string   `json:"pid,omitempty"`
 }
 
 // KeySource provides the signing key and the public key set.
@@ -127,6 +131,9 @@ func (s *Service) Issue(ctx context.Context, c Claims) (string, error) {
 	}
 	if c.ActorID != nil {
 		wc.Act = &actor{Sub: c.ActorID.String()}
+	}
+	if c.ProjectID != uuid.Nil {
+		wc.ProjectID = c.ProjectID.String()
 	}
 	token, err := jwt.Signed(signer).Claims(wc).Serialize()
 	if err != nil {
@@ -194,6 +201,13 @@ func (s *Service) Verify(ctx context.Context, token string) (*Claims, error) {
 			return nil, ErrInvalid
 		}
 		out.ActorID = &act
+	}
+	if wc.ProjectID != "" {
+		pid, err := uuid.Parse(wc.ProjectID)
+		if err != nil {
+			return nil, ErrInvalid
+		}
+		out.ProjectID = pid
 	}
 	return out, nil
 }

@@ -26,19 +26,19 @@ func (s *Server) adminUser(w http.ResponseWriter, r *http.Request, detail *servi
 
 // AdminWhoAmI handles GET /v1/admin/me.
 func (s *Server) AdminWhoAmI(w http.ResponseWriter, r *http.Request) {
-	token := bearer(r)
-	if token == "" {
-		s.fail(w, r, service.ErrUnauthenticated)
-		return
-	}
-	a, err := s.deps.Service.AuthenticateAdmin(r.Context(), token)
-	if err != nil {
-		s.fail(w, r, err)
+	a, ok := s.adminAny(w, r)
+	if !ok {
 		return
 	}
 	out := api.AdminIdentity{ActorType: api.AdminIdentityActorType(a.Actor.Type), ActorId: a.Actor.ID, Scopes: a.Scopes()}
 	if role := a.Role(); role != "" {
 		out.Role = &role
+	}
+	manage := a.CanManageProjects()
+	out.CanManageProjects = &manage
+	if p, err := s.deps.Service.CurrentProject(r.Context()); err == nil {
+		proj := toProject(p)
+		out.Project = &proj
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -269,11 +269,13 @@ func (s *Server) AdminBulkRevokeSessions(w http.ResponseWriter, r *http.Request)
 		AppID *uuid.UUID `json:"app_id"`
 		OrgID *uuid.UUID `json:"org_id"`
 		All   bool       `json:"all"`
+		// Instance signs out every project (owners only).
+		Instance bool `json:"instance"`
 	}
 	if !s.decode(w, r, &req) {
 		return
 	}
-	n, err := s.deps.Service.AdminBulkRevoke(r.Context(), s.meta(r), a.Actor, service.BulkRevokeInput{AppID: req.AppID, OrgID: req.OrgID, All: req.All})
+	n, err := s.deps.Service.AdminBulkRevoke(r.Context(), s.meta(r), a, service.BulkRevokeInput{AppID: req.AppID, OrgID: req.OrgID, All: req.All, Instance: req.Instance})
 	if err != nil {
 		s.fail(w, r, err)
 		return

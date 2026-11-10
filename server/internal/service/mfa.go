@@ -109,12 +109,13 @@ func (s *Service) VerifyMFA(ctx context.Context, meta RequestMeta, token, method
 
 	var tokens *Tokens
 	err = s.inTx(ctx, func(t *txScope) error {
-		user, err := t.q.GetUser(ctx, state.UserID)
-		if err != nil || user.Status != "active" {
-			return ErrInvalidMFA
-		}
 		app, err := t.q.GetApp(ctx, state.AppID)
 		if err != nil {
+			return ErrInvalidMFA
+		}
+		ctx := t.enter(ctx, app.ProjectID)
+		user, err := t.q.GetUser(ctx, dbgen.GetUserParams{ID: state.UserID, ProjectID: app.ProjectID})
+		if err != nil || user.Status != "active" {
 			return ErrInvalidMFA
 		}
 		ok, err := s.checkSecondFactor(ctx, t, user.ID, method, code)

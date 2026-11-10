@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -22,6 +23,7 @@ import (
 	"github.com/og-auth/og-auth/server/internal/db/dbgen"
 	"github.com/og-auth/og-auth/server/internal/envelope"
 	"github.com/og-auth/og-auth/server/internal/mail"
+	"github.com/og-auth/og-auth/server/internal/tenant"
 	"github.com/og-auth/og-auth/server/internal/webhook"
 )
 
@@ -34,6 +36,9 @@ type EmailArgs struct {
 	To       string `json:"to"`
 	Template string `json:"template"`
 	Sealed   []byte `json:"sealed"`
+	// Project picks the project's template overrides. Zero for jobs queued
+	// before multi-project tenancy (the default project's).
+	Project uuid.UUID `json:"project,omitzero"`
 }
 
 // Kind implements river.JobArgs.
@@ -140,7 +145,8 @@ func (r *Runner) EnqueueEmail(ctx context.Context, tx pgx.Tx, to, kind string, d
 	if err != nil {
 		return err
 	}
-	if _, err := r.client.InsertTx(ctx, tx, EmailArgs{To: to, Template: kind, Sealed: sealed}, nil); err != nil {
+	project, _ := tenant.From(ctx)
+	if _, err := r.client.InsertTx(ctx, tx, EmailArgs{To: to, Template: kind, Sealed: sealed, Project: project}, nil); err != nil {
 		return fmt.Errorf("jobs: enqueue email: %w", err)
 	}
 	return nil
@@ -161,7 +167,11 @@ func (w *emailWorker) Work(ctx context.Context, job *river.Job[EmailArgs]) error
 	if err := json.Unmarshal(raw, &data); err != nil {
 		return river.JobCancel(errors.New("jobs: email payload is malformed"))
 	}
-	msg, err := w.deps.Templates.Render(ctx, job.Args.Template, job.Args.To, data)
+	project := job.Args.Project
+	if project == uuid.Nil {
+		project = tenant.Default
+	}
+	msg, err := w.deps.Templates.Render(tenant.With(ctx, project), job.Args.Template, job.Args.To, data)
 	if err != nil {
 		return river.JobCancel(err)
 	}

@@ -89,7 +89,7 @@ func (s *Service) AdminEnableUser(ctx context.Context, meta RequestMeta, actor A
 // for someone who lost their phone, and signs them out everywhere.
 func (s *Service) AdminResetMFA(ctx context.Context, meta RequestMeta, actor Actor, id uuid.UUID) error {
 	return s.inTx(ctx, func(t *txScope) error {
-		user, err := t.q.GetUserForUpdate(ctx, id)
+		user, err := t.q.GetUserForUpdate(ctx, dbgen.GetUserForUpdateParams{ID: id, ProjectID: mustProject(ctx)})
 		if notFound(err) || (err == nil && user.DeletedAt != nil) {
 			return ErrNotFound
 		} else if err != nil {
@@ -102,12 +102,12 @@ func (s *Service) AdminResetMFA(ctx context.Context, meta RequestMeta, actor Act
 // AdminForcePasswordReset removes the user's password, signs them out
 // everywhere and emails a reset link: the next sign-in needs a new password.
 func (s *Service) AdminForcePasswordReset(ctx context.Context, meta RequestMeta, actor Actor, id, appID uuid.UUID) error {
-	app, err := s.getApp(ctx, appID)
+	ctx, app, err := s.enterApp(ctx, appID)
 	if err != nil {
 		return err
 	}
 	return s.inTx(ctx, func(t *txScope) error {
-		user, err := t.q.GetUserForUpdate(ctx, id)
+		user, err := t.q.GetUserForUpdate(ctx, dbgen.GetUserForUpdateParams{ID: id, ProjectID: mustProject(ctx)})
 		if notFound(err) || (err == nil && user.DeletedAt != nil) {
 			return ErrNotFound
 		} else if err != nil {
@@ -158,13 +158,13 @@ func (s *Service) AdminImpersonate(ctx context.Context, meta RequestMeta, a *Adm
 	if err != nil {
 		return nil, ErrForbidden
 	}
-	app, err := s.getApp(ctx, appID)
+	ctx, app, err := s.enterApp(ctx, appID)
 	if err != nil {
 		return nil, err
 	}
 	var res *ImpersonationResult
 	err = s.inTx(ctx, func(t *txScope) error {
-		user, err := t.q.GetUser(ctx, userID)
+		user, err := t.q.GetUser(ctx, dbgen.GetUserParams{ID: userID, ProjectID: mustProject(ctx)})
 		if notFound(err) || (err == nil && user.DeletedAt != nil) {
 			return ErrNotFound
 		} else if err != nil {
@@ -177,7 +177,7 @@ func (s *Service) AdminImpersonate(ctx context.Context, meta RequestMeta, a *Adm
 			return newError(http.StatusConflict, "user_not_active", "Only active users can be impersonated.")
 		}
 		now := s.now()
-		session, err := t.q.CreateSession(ctx, dbgen.CreateSessionParams{
+		session, err := t.q.CreateSession(ctx, dbgen.CreateSessionParams{ProjectID: mustProject(ctx),
 			ID: newID(), UserID: user.ID, AppID: app.ID, Amr: []string{amrImpersonation},
 			Ip: meta.ipPtr(), UserAgent: meta.uaPtr(), DeviceLabel: strPtr("Support session"),
 			Now: now, ExpiresAt: now.Add(duration), IdleExpiresAt: now.Add(duration), ImpersonatorID: &operatorID,
@@ -205,21 +205,29 @@ func (s *Service) AdminImpersonate(ctx context.Context, meta RequestMeta, a *Adm
 type BulkRevokeInput struct {
 	AppID *uuid.UUID
 	OrgID *uuid.UUID
-	// All is the emergency kill switch.
+	// All is the emergency kill switch for the current project.
 	All bool
+	// Instance is the kill switch for every project at once. Owners only,
+	// from a dashboard session.
+	Instance bool
 }
 
-// AdminBulkRevoke revokes every session of an app, an organization, or
-// everyone. It returns how many sessions were revoked.
-func (s *Service) AdminBulkRevoke(ctx context.Context, meta RequestMeta, actor Actor, in BulkRevokeInput) (int, error) {
+// AdminBulkRevoke revokes every session of an app, an organization, the
+// project, or the whole instance. It returns how many sessions were revoked.
+func (s *Service) AdminBulkRevoke(ctx context.Context, meta RequestMeta, a *AdminPrincipal, in BulkRevokeInput) (int, error) {
+	actor := a.Actor
+	project := mustProject(ctx)
+	if in.Instance && (a.apiKey || a.role != adminRoleOwner) {
+		return 0, newError(http.StatusForbidden, "owner_required", "Only an owner can sign out every project at once.")
+	}
 	chosen := 0
-	for _, set := range []bool{in.AppID != nil, in.OrgID != nil, in.All} {
+	for _, set := range []bool{in.AppID != nil, in.OrgID != nil, in.All, in.Instance} {
 		if set {
 			chosen++
 		}
 	}
 	if chosen != 1 {
-		return 0, validationError(FieldError{Field: "app_id", Message: "Set exactly one of app_id, org_id or all."})
+		return 0, validationError(FieldError{Field: "app_id", Message: "Set exactly one of app_id, org_id, all or instance."})
 	}
 	count := 0
 	err := s.inTx(ctx, func(t *txScope) error {
@@ -229,25 +237,46 @@ func (s *Service) AdminBulkRevoke(ctx context.Context, meta RequestMeta, actor A
 		var err error
 		switch {
 		case in.AppID != nil:
-			ids, err = t.q.RevokeAppSessions(ctx, dbgen.RevokeAppSessionsParams{AppID: *in.AppID, Now: &now, Reason: &reason})
+			if _, err := t.q.GetProjectApp(ctx, dbgen.GetProjectAppParams{ID: *in.AppID, ProjectID: project}); notFound(err) {
+				return ErrNotFound
+			} else if err != nil {
+				return fmt.Errorf("service: load app: %w", err)
+			}
+			ids, err = t.q.RevokeAppSessions(ctx, dbgen.RevokeAppSessionsParams{ProjectID: mustProject(ctx), AppID: *in.AppID, Now: &now, Reason: &reason})
 		case in.OrgID != nil:
-			ids, err = t.q.RevokeOrgSessions(ctx, dbgen.RevokeOrgSessionsParams{OrgID: in.OrgID, Now: &now, Reason: &reason})
+			if _, err := t.q.GetOrganization(ctx, dbgen.GetOrganizationParams{ID: *in.OrgID, ProjectID: project}); notFound(err) {
+				return ErrNotFound
+			} else if err != nil {
+				return fmt.Errorf("service: load organization: %w", err)
+			}
+			ids, err = t.q.RevokeOrgSessions(ctx, dbgen.RevokeOrgSessionsParams{ProjectID: mustProject(ctx), OrgID: in.OrgID, Now: &now, Reason: &reason})
 		default:
 			reason = ReasonKillSwitch
-			ids, err = t.q.RevokeAllSessions(ctx, dbgen.RevokeAllSessionsParams{Now: &now, Reason: &reason})
+			// The epoch is per project, or NULL for the instance-wide switch.
+			var scope *uuid.UUID
+			if !in.Instance {
+				scope = &project
+			}
+			var rows []dbgen.RevokeAllSessionsRow
+			rows, err = t.q.RevokeAllSessions(ctx, dbgen.RevokeAllSessionsParams{ProjectID: scope, Now: &now, Reason: &reason})
+			for _, r := range rows {
+				ids = append(ids, r.ID)
+			}
 			if err == nil {
 				validAfter := now.Truncate(time.Second).Add(time.Second)
-				err = t.q.InsertRevocationEpoch(ctx, dbgen.InsertRevocationEpochParams{ValidAfter: validAfter, Reason: "kill_switch", Now: now})
-				t.onCommit(func(ctx context.Context) {
-					s.Hub.Publish(ctx, revocation.Event{Type: revocation.TypeGlobal, At: validAfter, Reason: reason})
-				})
+				err = t.q.InsertRevocationEpoch(ctx, dbgen.InsertRevocationEpochParams{ProjectID: scope, ValidAfter: validAfter, Reason: "kill_switch", Now: now})
+				ev := revocation.Event{Type: revocation.TypeGlobal, At: validAfter, Reason: reason}
+				if scope != nil {
+					ev.Project = project
+				}
+				t.onCommit(func(ctx context.Context) { s.Hub.Publish(ctx, ev) })
 			}
 		}
 		if err != nil {
 			return fmt.Errorf("service: bulk revoke: %w", err)
 		}
 		count = len(ids)
-		if !in.All {
+		if !in.All && !in.Instance {
 			// One event per session would be millions for the kill switch;
 			// SDKs learn about that one from the global epoch instead.
 			for _, sid := range ids {
@@ -255,13 +284,13 @@ func (s *Service) AdminBulkRevoke(ctx context.Context, meta RequestMeta, actor A
 			}
 		}
 		t.onCommit(func(ctx context.Context) {
-			if !in.All {
+			if !in.All && !in.Instance {
 				for _, sid := range ids {
 					s.publishSessionRevoked(ctx, sid, now, reason)
 				}
 			}
 			s.audit(ctx, meta, auditEntry{Actor: actor, Action: "session.bulk_revoked", Details: map[string]any{
-				"app_id": in.AppID, "org_id": in.OrgID, "all": in.All, "count": count}})
+				"app_id": in.AppID, "org_id": in.OrgID, "all": in.All, "instance": in.Instance, "count": count}})
 		})
 		return nil
 	})
@@ -302,6 +331,10 @@ func (s *Service) Introspect(ctx context.Context, token, hint string) (*Introspe
 			}
 			return nil, err
 		}
+		// Another project's token is, to this caller, not a token at all.
+		if p.Session.ProjectID != mustProject(ctx) {
+			return inactive, nil
+		}
 		claims, err := s.Tokens.Verify(ctx, token)
 		if err != nil {
 			return inactive, nil //nolint:nilerr // verified a moment ago; treat any change as inactive
@@ -327,9 +360,9 @@ func (s *Service) Introspect(ctx context.Context, token, hint string) (*Introspe
 	if !secrettoken.Equal(rt.TokenHash, hash) || rt.RotatedAt != nil || !now.Before(rt.ExpiresAt) {
 		return inactive, nil
 	}
-	session, err := s.q.GetSession(ctx, rt.SessionID)
+	session, err := s.q.GetProjectSession(ctx, dbgen.GetProjectSessionParams{ID: rt.SessionID, ProjectID: mustProject(ctx)})
 	if err != nil || !sessionLive(session, now) {
-		return inactive, nil //nolint:nilerr // a missing session is simply inactive
+		return inactive, nil //nolint:nilerr // a missing (or another project's) session is simply inactive
 	}
 	return &Introspection{
 		Active: true, TokenType: "refresh_token", Subject: session.UserID.String(), ClientID: session.AppID.String(),
@@ -351,7 +384,7 @@ func (s *Service) AdminRevokeSigningKey(ctx context.Context, meta RequestMeta, a
 		return err
 	}
 	s.Hub.Publish(ctx, revocation.Event{Type: revocation.TypeKey, Kid: kid, At: s.now()})
-	s.audit(ctx, meta, auditEntry{Actor: actor, Action: "signing_key.revoked", TargetType: "signing_key", TargetID: kid})
+	s.audit(instanceScope(ctx), meta, auditEntry{Actor: actor, Action: "signing_key.revoked", TargetType: "signing_key", TargetID: kid})
 	return nil
 }
 
@@ -372,7 +405,8 @@ func (s *Service) AdminSetOperatorRole(ctx context.Context, meta RequestMeta, ac
 		return validationError(FieldError{Field: "role", Message: "Must be owner, admin, support or viewer."})
 	}
 	return s.inTx(ctx, func(t *txScope) error {
-		user, err := t.q.GetUserForUpdate(ctx, userID)
+		// Operators are always users of the default project.
+		user, err := t.q.GetUserForUpdate(ctx, dbgen.GetUserForUpdateParams{ID: userID, ProjectID: DefaultProjectID})
 		if notFound(err) || (err == nil && user.DeletedAt != nil) {
 			return ErrNotFound
 		} else if err != nil {
@@ -391,7 +425,7 @@ func (s *Service) AdminSetOperatorRole(ctx context.Context, meta RequestMeta, ac
 			return fmt.Errorf("service: set operator role: %w", err)
 		}
 		t.onCommit(func(ctx context.Context) {
-			s.audit(ctx, meta, auditEntry{Actor: actor, Action: "operator.role_set", TargetType: "user", TargetID: userID.String(),
+			s.audit(instanceScope(ctx), meta, auditEntry{Actor: actor, Action: "operator.role_set", TargetType: "user", TargetID: userID.String(),
 				Details: map[string]any{"role": role}})
 		})
 		return nil
