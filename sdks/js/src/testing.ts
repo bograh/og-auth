@@ -1,0 +1,155 @@
+/**
+ * An in-memory stand-in for the Og-Auth HTTP API, for tests of the SDK and
+ * of apps built on it. Not exported from the package entry point.
+ */
+
+export interface FakeCall {
+  method: string;
+  path: string;
+  headers: Headers;
+  body: Record<string, unknown> | undefined;
+  credentials: RequestCredentials | undefined;
+}
+
+function b64url(value: unknown): string {
+  return btoa(JSON.stringify(value)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+export class FakeOgAuth {
+  readonly issuer = "https://auth.test";
+  readonly appId = "0192f0c4-0000-7000-8000-00000000a001";
+  calls: FakeCall[] = [];
+
+  /** The account that exists on this server. */
+  user = {
+    id: "user-1",
+    email: "dana@example.com",
+    email_verified: true,
+    status: "active",
+    mfa_enabled: false,
+    public_metadata: {},
+    created_at: "2026-11-10T12:00:00Z",
+    display_name: "Dana",
+  };
+  password = "correct-horse-battery-staple";
+  mfaCode: string | null = null;
+  roles: string[] = [];
+  /** Whether the browser holds a valid refresh cookie. */
+  cookie = false;
+  accessTtl = 600;
+  /** Next response override: `{ path: status }`, consumed once. */
+  failNext = new Map<string, number>();
+  offline = false;
+  private tokenSeq = 0;
+  private validTokens = new Set<string>();
+
+  count(path: string): number {
+    return this.calls.filter((c) => c.path === path).length;
+  }
+
+  last(path: string): FakeCall {
+    const call = this.calls.filter((c) => c.path === path).at(-1);
+    if (!call) throw new Error(`no call to ${path}`);
+    return call;
+  }
+
+  mint(): string {
+    const now = Math.floor(Date.now() / 1000);
+    const claims = {
+      sub: this.user.id, sid: "sess-1", aud: [this.appId], iat: now, exp: now + this.accessTtl, auth_time: now,
+      amr: this.user.mfa_enabled ? ["pwd", "otp", "mfa"] : ["pwd"], roles: this.roles, seq: ++this.tokenSeq,
+    };
+    const token = `${b64url({ alg: "EdDSA", typ: "at+jwt" })}.${b64url(claims)}.sig`;
+    this.validTokens.add(token);
+    return token;
+  }
+
+  /** Ends the session server-side: cookie and every access token. */
+  revoke(): void {
+    this.cookie = false;
+    this.validTokens.clear();
+  }
+
+  private tokens(): Response {
+    this.cookie = true;
+    return json(200, { status: "authenticated", access_token: this.mint(), token_type: "Bearer", expires_in: this.accessTtl, session_id: "sess-1" });
+  }
+
+  fetch: typeof fetch = async (input, init = {}) => {
+    const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+    const method = init.method ?? "GET";
+    const headers = new Headers(init.headers);
+    const body = typeof init.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : undefined;
+    const path = url.pathname + url.search;
+    this.calls.push({ method, path, headers, body, credentials: init.credentials });
+
+    if (this.offline) throw new TypeError("Failed to fetch");
+    const forced = this.failNext.get(url.pathname);
+    if (forced) {
+      this.failNext.delete(url.pathname);
+      return problem(forced, forced === 429 ? "rate_limited" : "internal_error", "", forced === 429 ? { "Retry-After": "7" } : {});
+    }
+    const authed = this.validTokens.has((headers.get("Authorization") ?? "").replace("Bearer ", ""));
+
+    switch (`${method} ${url.pathname}`) {
+      case "GET /v1/csrf":
+        return json(200, { csrf_token: "csrf-token-1" });
+      case `GET /v1/apps/${this.appId}`:
+        return json(200, { id: this.appId, name: "Acme", providers: ["google"] });
+      case "POST /v1/signup":
+        if (String(body?.["password"]).length < 10) {
+          return problem(422, "validation_failed", "Some fields are invalid.", {}, [{ field: "password", message: "Password must be at least 10 characters." }]);
+        }
+        return json(202, { status: "accepted" });
+      case "POST /v1/signin/password":
+        if (body?.["email"] !== this.user.email || body["password"] !== this.password) {
+          return problem(401, "invalid_credentials", "Email or password is incorrect.");
+        }
+        if (this.mfaCode) return json(200, { status: "mfa_required", mfa_token: "mfa-token-1", factors: ["totp", "recovery_codes"] });
+        return this.tokens();
+      case "POST /v1/mfa/challenge/verify":
+        if (body?.["mfa_token"] !== "mfa-token-1" || body["code"] !== this.mfaCode) {
+          return problem(401, "invalid_mfa_code", "That code is incorrect or has expired.");
+        }
+        this.user.mfa_enabled = true;
+        return this.tokens();
+      case "POST /v1/token/refresh":
+        if (!this.cookie) return problem(401, "invalid_refresh_token", "The session has ended. Sign in again.");
+        if (headers.get("X-CSRF-Token") !== "csrf-token-1") return problem(403, "csrf_failed", "The request could not be verified.");
+        return this.tokens();
+      case "POST /v1/signout":
+        this.revoke();
+        return new Response(null, { status: 204 });
+      case "POST /v1/email/verify":
+        return body?.["token"] === "good-token" ? new Response(null, { status: 204 }) : problem(400, "invalid_token", "This link is invalid or has expired. Request a new one.");
+      case "POST /v1/password/forgot":
+      case "POST /v1/email/verify/resend":
+        return json(202, { status: "accepted" });
+      case "POST /v1/password/reset":
+        return body?.["token"] === "good-token" ? new Response(null, { status: 204 }) : problem(400, "invalid_token", "This link is invalid or has expired. Request a new one.");
+      case "GET /v1/me":
+        return authed ? json(200, this.user) : problem(401, "unauthenticated", "Sign in to continue.");
+      case "PATCH /v1/me":
+        if (!authed) return problem(401, "unauthenticated", "Sign in to continue.");
+        Object.assign(this.user, body);
+        return json(200, this.user);
+      case "GET /v1/me/sessions":
+        return authed ? json(200, { data: [{ id: "sess-1", current: true, device_label: "Chrome on macOS" }] }) : problem(401, "unauthenticated", "");
+      case "GET /api/orders": // the app's own API
+        return authed ? json(200, { orders: [] }) : new Response(null, { status: 401 });
+      default:
+        return problem(404, "not_found", "");
+    }
+  };
+}
+
+function json(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+}
+
+function problem(status: number, code: string, detail: string, headers: Record<string, string> = {}, errors?: { field: string; message: string }[]): Response {
+  return new Response(JSON.stringify({ type: `https://og-auth.dev/problems/${code}`, title: "Error", status, code, detail, ...(errors ? { errors } : {}) }), {
+    status,
+    headers: { "Content-Type": "application/problem+json", ...headers },
+  });
+}

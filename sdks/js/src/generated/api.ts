@@ -192,6 +192,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/csrf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a CSRF token
+         * @description Browser apps call this once on load. It sets the CSRF cookie and
+         *     returns the same value, to be sent as `X-CSRF-Token` on requests
+         *     authenticated by the refresh cookie. Only allowed origins can read
+         *     the response.
+         */
+        get: operations["getCsrfToken"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/apps/{app_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Public app information
+         * @description What a sign-in screen needs to render, such as the enabled social providers.
+         */
+        get: operations["getPublicApp"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/token/refresh": {
         parameters: {
             query?: never;
@@ -942,6 +985,16 @@ export interface components {
             method: "totp" | "recovery_code";
             code: string;
         };
+        CsrfTokenResponse: {
+            csrf_token: string;
+        };
+        PublicApp: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @description Enabled social login providers. */
+            providers: components["schemas"]["ProviderType"][];
+        };
         RefreshRequest: {
             /** @description Omit when the refresh cookie is used. */
             refresh_token?: string;
@@ -956,10 +1009,8 @@ export interface components {
             new_password: components["schemas"]["Password"];
         };
         VerifyEmailRequest: {
-            /** @description The token from the emailed link, or the emailed one-time code. */
+            /** @description The `og_token` value from the emailed link. */
             token: string;
-            /** @description Required when `token` is a one-time code. */
-            email?: components["schemas"]["Email"];
         };
         ResendVerificationRequest: {
             /** Format: uuid */
@@ -993,6 +1044,8 @@ export interface components {
             updated_at: string;
             /** Format: date-time */
             deleted_at?: string | null;
+            /** @description Operator role for the dashboard and Admin API, if any. */
+            admin_role?: string | null;
             identities?: components["schemas"]["Identity"][];
         };
         AdminUserList: {
@@ -1174,6 +1227,11 @@ export interface components {
             /** @description CORS allowlist, matched exactly. */
             allowed_origins: string[];
             token_settings: components["schemas"]["TokenSettings"];
+            /**
+             * @description Page that emailed links (verify email, reset password) open. The
+             *     SDK reads `og_action` and `og_token` from its query string.
+             */
+            app_url?: string | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -1188,12 +1246,16 @@ export interface components {
             redirect_uris?: string[];
             allowed_origins?: string[];
             token_settings?: components["schemas"]["TokenSettings"];
+            /** Format: uri */
+            app_url?: string;
         };
         AppUpdate: {
             name?: string;
             redirect_uris?: string[];
             allowed_origins?: string[];
             token_settings?: components["schemas"]["TokenSettings"];
+            /** Format: uri */
+            app_url?: string | null;
         };
         /** @enum {string} */
         ProviderType: "google" | "github";
@@ -1660,6 +1722,50 @@ export interface operations {
                 content?: never;
             };
             400: components["responses"]["BadRequest"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getCsrfToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The CSRF token. */
+            200: {
+                headers: {
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CsrfTokenResponse"];
+                };
+            };
+        };
+    };
+    getPublicApp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                app_id: components["parameters"]["AppId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Public app information. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicApp"];
+                };
+            };
             404: components["responses"]["NotFound"];
         };
     };

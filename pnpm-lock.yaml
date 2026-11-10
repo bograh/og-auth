@@ -248,6 +248,9 @@ importers:
 
   sdks/js:
     devDependencies:
+      jsdom:
+        specifier: ^31.0.0
+        version: 31.0.0
       openapi-typescript:
         specifier: ^7.13.0
         version: 7.13.0(typescript@5.9.3)

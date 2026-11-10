@@ -1,0 +1,56 @@
+import type { components } from "./generated/api";
+
+/** Schemas from the OpenAPI spec, by name. */
+export type Schemas = components["schemas"];
+export type Problem = Schemas["Problem"];
+export type User = Schemas["User"];
+export type Session = Schemas["Session"];
+export type MfaFactor = Schemas["MfaFactor"];
+export type TotpEnrollment = Schemas["TotpEnrollment"];
+export type PublicApp = Schemas["PublicApp"];
+export type Provider = Schemas["ProviderType"];
+
+/** Claims carried by an access token, decoded for convenience (not verified in the browser). */
+export interface TokenClaims {
+  sub: string;
+  sid: string;
+  aud: string[] | string;
+  exp: number;
+  iat: number;
+  auth_time: number;
+  amr: string[];
+  roles?: string[];
+  perms?: string[];
+  org_id?: string;
+}
+
+export type AuthStatus = "loading" | "signedIn" | "signedOut";
+
+/** What the client knows right now. Treat as immutable. */
+export interface AuthState {
+  status: AuthStatus;
+  user: User | null;
+  /** Decoded claims of the current access token, or null. */
+  claims: TokenClaims | null;
+}
+
+/**
+ * Something the page was opened to do, from an emailed link or a social
+ * sign-in redirect. The SDK removes these parameters from the address bar.
+ */
+export type PendingAction =
+  | { type: "reset_password"; token: string }
+  | { type: "mfa"; mfaToken: string }
+  | { type: "email_verified" }
+  | { type: "error"; code: string; message: string };
+
+export type SignInResult = { status: "signedIn"; user: User } | { status: "mfaRequired"; mfaToken: string; factors: string[] };
+
+export interface OgAuthOptions {
+  /** Your Og-Auth server, e.g. `https://auth.example.com`. */
+  issuer: string;
+  /** The app ID from the Og-Auth dashboard. */
+  appId: string;
+  /** Custom fetch, mainly for tests. Defaults to the global `fetch`. */
+  fetch?: typeof fetch;
+}

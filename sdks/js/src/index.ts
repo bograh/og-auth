@@ -1,16 +1,31 @@
 /**
  * @og-auth/js — framework-agnostic browser SDK for Og-Auth.
  *
- * The client (sign-in, silent refresh, fetch wrapper) lands in Phase 1. For
- * now this package exposes the API types generated from `api/openapi.yaml`,
- * which the client and the dashboard build on.
+ * ```ts
+ * const auth = createOgAuth({ issuer: "https://auth.example.com", appId: "…" });
+ * await auth.start();
+ * const res = await auth.fetch("/api/orders"); // token attached and refreshed for you
+ * ```
+ *
+ * Importing this module touches no browser globals, so it is safe to import
+ * during server-side rendering.
  */
+export { createOgAuth, decodeClaims, OgAuthClient } from "./client";
+export { OgAuthError } from "./errors";
+export type {
+  AuthState,
+  AuthStatus,
+  MfaFactor,
+  OgAuthOptions,
+  PendingAction,
+  Problem,
+  Provider,
+  PublicApp,
+  Schemas,
+  Session,
+  SignInResult,
+  TokenClaims,
+  TotpEnrollment,
+  User,
+} from "./types";
 export type { components, operations, paths } from "./generated/api";
-
-import type { components } from "./generated/api";
-
-/** Schemas from the OpenAPI spec, by name. */
-export type Schemas = components["schemas"];
-
-/** An RFC 9457 problem response returned by every failing endpoint. */
-export type Problem = Schemas["Problem"];
