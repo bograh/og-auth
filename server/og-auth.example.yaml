@@ -1,0 +1,58 @@
+# Og-Auth configuration reference. Copy to og-auth.yaml and pass with
+# `og-auth serve -config og-auth.yaml` (or set OGAUTH_CONFIG).
+#
+# Every key can be overridden by an environment variable: prefix OGAUTH_,
+# upper-case the path and replace dots with underscores, e.g.
+#   database.max_conns  ->  OGAUTH_DATABASE_MAX_CONNS
+# Environment variables win over this file. Prefer them for secrets.
+
+# "production" (default) requires an https public_url and enables HSTS.
+env: production
+
+# REQUIRED. Base64 of 32 random bytes: `openssl rand -base64 32`.
+# Encrypts signing keys and other secrets at rest. Losing it makes them
+# unreadable; back it up separately from the database.
+# Set via OGAUTH_MASTER_KEY rather than writing it here.
+master_key: ""
+
+server:
+  addr: ":8080"
+  # REQUIRED. Externally reachable base URL; becomes the token issuer (`iss`).
+  public_url: https://auth.example.com
+  read_timeout: 15s
+  write_timeout: 30s
+  idle_timeout: 2m
+  shutdown_timeout: 20s
+
+database:
+  # REQUIRED. Set via OGAUTH_DATABASE_URL.
+  url: ""
+  max_conns: 20
+  # Apply pending migrations at startup. Disable to run `og-auth migrate up`
+  # as a separate deploy step.
+  migrate_on_boot: true
+
+redis:
+  # REQUIRED. Set via OGAUTH_REDIS_URL. Use rediss:// for TLS.
+  url: ""
+
+tokens:
+  access_ttl: 10m
+  refresh_ttl: 720h            # 30 days, sliding
+  session_absolute_ttl: 2160h  # 90 days
+  session_idle_ttl: 336h       # 14 days
+  signing_alg: EdDSA           # or ES256
+  key_rotation_interval: 2160h # 90 days
+
+email:
+  from: "Og-Auth <no-reply@example.com>"
+  smtp:
+    host: ""
+    port: 587
+    username: ""
+    password: ""               # set via OGAUTH_EMAIL_SMTP_PASSWORD
+    tls: starttls              # none | starttls | tls
+
+log:
+  level: info                  # debug | info | warn | error
+  format: json                 # json | text

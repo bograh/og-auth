@@ -214,3 +214,16 @@ func TestInvalidConfigErrorDoesNotLeakSecrets(t *testing.T) {
 		}
 	}
 }
+
+// The shipped example must stay in sync with the Config struct: unknown or
+// renamed keys fail here because the loader rejects unknown fields.
+func TestExampleConfigParses(t *testing.T) {
+	cfg, err := load("../../og-auth.example.yaml", envMap(baseEnv()))
+	if err != nil {
+		t.Fatalf("og-auth.example.yaml: %v", err)
+	}
+	def := Default()
+	if cfg.Tokens != def.Tokens || cfg.Server.Addr != def.Server.Addr || cfg.Database.MaxConns != def.Database.MaxConns || cfg.Log != def.Log {
+		t.Errorf("example values drifted from defaults:\n got %+v\nwant %+v", cfg.Tokens, def.Tokens)
+	}
+}

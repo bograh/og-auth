@@ -1,0 +1,78 @@
+# Local development stack: Og-Auth, PostgreSQL, Redis and Mailpit.
+#
+#   cp .env.example .env    # then set OGAUTH_MASTER_KEY
+#   docker compose up --build
+#
+# Ports are bound to 127.0.0.1 only. This file is for development; it runs
+# without TLS and must not be used as a production deployment.
+name: og-auth
+
+services:
+  og-auth:
+    build:
+      context: ./server
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    environment:
+      OGAUTH_ENV: development
+      OGAUTH_MASTER_KEY: ${OGAUTH_MASTER_KEY:?set OGAUTH_MASTER_KEY in .env (openssl rand -base64 32)}
+      OGAUTH_SERVER_PUBLIC_URL: http://localhost:8080
+      OGAUTH_DATABASE_URL: postgres://ogauth:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/ogauth?sslmode=disable
+      OGAUTH_REDIS_URL: redis://redis:6379/0
+      OGAUTH_EMAIL_FROM: Og-Auth <no-reply@og-auth.localhost>
+      OGAUTH_EMAIL_SMTP_HOST: mailpit
+      OGAUTH_EMAIL_SMTP_PORT: "1025"
+      OGAUTH_EMAIL_SMTP_TLS: none
+      OGAUTH_LOG_FORMAT: text
+    ports:
+      - "127.0.0.1:${OGAUTH_HOST_PORT:-8080}:8080"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ogauth
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ogauth
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ogauth -d ogauth"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "127.0.0.1:${REDIS_HOST_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  # Catches all outgoing email. Inbox UI: http://localhost:8025
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "127.0.0.1:8025:8025"
+      - "127.0.0.1:1025:1025"
+    restart: unless-stopped
+
+volumes:
+  postgres-data:

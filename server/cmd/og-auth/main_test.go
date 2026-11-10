@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -53,5 +55,38 @@ func TestInvalidConfigIsReportedWithoutSecrets(t *testing.T) {
 				t.Errorf("%v: error leaks %q:\n%s", args, secret, stderr)
 			}
 		}
+	}
+}
+
+func TestHealthcheck(t *testing.T) {
+	status := http.StatusOK
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/readyz" {
+			t.Errorf("probed %s, want /readyz", r.URL.Path)
+		}
+		w.WriteHeader(status)
+	}))
+	defer srv.Close()
+	addr := strings.TrimPrefix(srv.URL, "http://")
+
+	if code, _, stderr := runCLI(t, "healthcheck", "-addr", addr); code != 0 {
+		t.Errorf("ready server: exit code = %d (%s)", code, stderr)
+	}
+	// The listen address also comes from the environment, as in the container.
+	t.Setenv("OGAUTH_SERVER_ADDR", addr)
+	if code, _, _ := runCLI(t, "healthcheck"); code != 0 {
+		t.Errorf("env address: exit code = %d", code)
+	}
+
+	status = http.StatusServiceUnavailable
+	if code, _, _ := runCLI(t, "healthcheck"); code != 1 {
+		t.Errorf("unready server: exit code = %d, want 1", code)
+	}
+	srv.Close()
+	if code, _, _ := runCLI(t, "healthcheck"); code != 1 {
+		t.Errorf("stopped server: exit code = %d, want 1", code)
+	}
+	if code, _, _ := runCLI(t, "healthcheck", "-addr", "nonsense"); code != 1 {
+		t.Errorf("bad address: exit code = %d, want 1", code)
 	}
 }

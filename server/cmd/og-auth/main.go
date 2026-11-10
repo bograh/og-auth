@@ -8,9 +8,12 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/og-auth/og-auth/server/internal/app"
 	"github.com/og-auth/og-auth/server/internal/config"
@@ -32,6 +35,7 @@ Commands:
   migrate status    Show the current and latest schema versions
   migrate down      Roll back the most recent migration (development only)
   keys rotate       Rotate the token signing key
+  healthcheck       Exit 0 if the local server is ready (for container healthchecks)
   version           Print the version
 
 Flags:
@@ -61,6 +65,12 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 0
 	case "help", "-h", "-help", "--help":
 		fmt.Fprint(stdout, usage)
+		return 0
+	case "healthcheck":
+		if err := healthcheck(ctx, rest); err != nil {
+			fmt.Fprintf(stderr, "og-auth: unhealthy: %v\n", err)
+			return 1
+		}
 		return 0
 	}
 
@@ -94,6 +104,41 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+// healthcheck probes /readyz on the local listener. It exists because the
+// distroless image has no shell or curl for a container HEALTHCHECK.
+func healthcheck(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("og-auth healthcheck", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	addr := os.Getenv("OGAUTH_SERVER_ADDR")
+	if addr == "" {
+		addr = config.Default().Server.Addr
+	}
+	fs.StringVar(&addr, "addr", addr, "server listen address")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return fmt.Errorf("invalid address %q", addr)
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+net.JoinHostPort("127.0.0.1", port)+"/readyz", nil) //nolint:gosec // host is fixed to loopback; only the port is operator-supplied
+	if err != nil {
+		return err
+	}
+	res, err := http.DefaultClient.Do(req) //nolint:gosec // loopback-only request built above
+	if err != nil {
+		return err
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != http.StatusOK {
+		return fmt.Errorf("readyz returned %d", res.StatusCode)
+	}
+	return nil
 }
 
 func setup(configPath string, stderr io.Writer) (*config.Config, *slog.Logger, error) {
