@@ -42,6 +42,9 @@ export type PendingAction =
   | { type: "reset_password"; token: string }
   | { type: "mfa"; mfaToken: string }
   | { type: "email_verified" }
+  | { type: "signed_in" }
+  | { type: "identity_linked" }
+  | { type: "accept_invitation"; token: string }
   | { type: "error"; code: string; message: string };
 
 export type SignInResult = { status: "signedIn"; user: User } | { status: "mfaRequired"; mfaToken: string; factors: string[] };
@@ -51,6 +54,12 @@ export interface OgAuthOptions {
   issuer: string;
   /** The app ID from the Og-Auth dashboard. */
   appId: string;
+  /**
+   * Name of a first-party cookie to mirror the access token into, so a
+   * server rendering your pages can read the session (see @og-auth/nextjs).
+   * Off by default.
+   */
+  sessionCookie?: string;
   /** Custom fetch, mainly for tests. Defaults to the global `fetch`. */
   fetch?: typeof fetch;
 }

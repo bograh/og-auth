@@ -12,6 +12,7 @@
  */
 export { createOgAuth, decodeClaims, OgAuthClient } from "./client";
 export { OgAuthError } from "./errors";
+export { passkeysSupported } from "./webauthn";
 export type {
   AuthState,
   AuthStatus,

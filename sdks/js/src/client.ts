@@ -1,4 +1,5 @@
 import { errorFromResponse, networkError, OgAuthError } from "./errors";
+import { creationOptions, credentialJSON, requestOptions } from "./webauthn";
 import type {
   AuthState,
   MfaFactor,
@@ -63,6 +64,7 @@ interface RequestOptions {
 export class OgAuthClient {
   readonly issuer: string;
   readonly appId: string;
+  private readonly sessionCookie: string | undefined;
 
   private state: AuthState = { status: "loading", user: null, claims: null };
   private listeners = new Set<Listener>();
@@ -79,6 +81,21 @@ export class OgAuthClient {
     this.issuer = options.issuer.replace(/\/+$/, "");
     this.appId = options.appId;
     this.fetchImpl = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
+    this.sessionCookie = options.sessionCookie;
+  }
+
+  /**
+   * Mirrors the access token into a first-party cookie, so a server that
+   * renders pages (Next.js) can read the session. Off unless
+   * `sessionCookie` is set. The cookie holds only the short-lived access
+   * token, never the refresh token.
+   */
+  private syncCookie(token: string | null, exp?: number): void {
+    if (!this.sessionCookie || typeof document === "undefined") return;
+    const secure = location.protocol === "https:" ? "; Secure" : "";
+    document.cookie = token
+      ? `${this.sessionCookie}=${token}; Path=/; SameSite=Lax; Max-Age=${Math.max(0, Math.floor((exp ?? 0) - Date.now() / 1000))}${secure}`
+      : `${this.sessionCookie}=; Path=/; SameSite=Lax; Max-Age=0${secure}`;
   }
 
   // --- state -------------------------------------------------------------
@@ -118,7 +135,7 @@ export class OgAuthClient {
     this.openChannel();
     const action = await this.consumeUrlAction();
     // A reset or MFA step is about to replace the session; don't restore first.
-    if (action?.type !== "reset_password" && action?.type !== "mfa") {
+    if (action?.type !== "reset_password" && action?.type !== "mfa" && action?.type !== "signed_in") {
       await this.refresh();
     }
     if (this.state.status === "loading") this.setState({ status: "signedOut", user: null, claims: null });
@@ -176,6 +193,19 @@ export class OgAuthClient {
     }
     if (action === "reset_password" && token) return { type: "reset_password", token };
     if (action === "mfa" && token) return { type: "mfa", mfaToken: token };
+    if (action === "accept_invitation" && token) return { type: "accept_invitation", token };
+    if (action === "identity_linked") return { type: "identity_linked" };
+    if (action === "magic_link" && token) {
+      try {
+        const res = await this.request<Schemas["AuthResult"]>("/v1/signin/magic-link/verify", { body: { app_id: this.appId, token } });
+        if (res.status === "mfa_required") return { type: "mfa", mfaToken: res.mfa_token };
+        await this.finishSignIn(res);
+        return { type: "signed_in" };
+      } catch (err) {
+        const e = err as OgAuthError;
+        return { type: "error", code: e.code, message: e.message };
+      }
+    }
     return null; // "signed_in": the refresh cookie is set; start() restores the session
   }
 
@@ -279,6 +309,7 @@ export class OgAuthClient {
       user = await this.request<User>("/v1/me", { token });
     }
     this.setState({ status: "signedIn", user, claims });
+    this.syncCookie(token, claims.exp);
     this.schedule(claims.exp - Date.now() / 1000 - REFRESH_AHEAD_S);
     if (broadcast) this.channel?.postMessage({ type: "token", token } satisfies ChannelMessage);
   }
@@ -291,6 +322,7 @@ export class OgAuthClient {
   private clearSession(): void {
     clearTimeout(this.timer);
     this.accessToken = null;
+    this.syncCookie(null);
     if (this.state.status !== "signedOut") this.setState({ status: "signedOut", user: null, claims: null });
   }
 
@@ -342,6 +374,32 @@ export class OgAuthClient {
   async verifyMfa(input: { mfaToken: string; code: string; method?: "totp" | "recovery_code" }): Promise<User> {
     const tokens = await this.request<Schemas["AuthTokens"]>("/v1/mfa/challenge/verify", {
       body: { mfa_token: input.mfaToken, code: input.code, method: input.method ?? "totp" },
+    });
+    return this.finishSignIn(tokens);
+  }
+
+  /** Emails a single-use sign-in link (signs the person up if the address is new). */
+  requestMagicLink(email: string): Promise<void> {
+    return this.request("/v1/signin/magic-link", { body: { app_id: this.appId, email } });
+  }
+
+  /** Signs in with a passkey, letting the browser offer any saved for this site. */
+  async signInWithPasskey(): Promise<SignInResult> {
+    const begin = await this.request<{ challenge_id: string; options: Record<string, unknown> }>("/v1/webauthn/login/begin", { body: { app_id: this.appId } });
+    const cred = (await navigator.credentials.get({ publicKey: requestOptions(begin.options) })) as PublicKeyCredential | null;
+    if (!cred) throw new OgAuthError(0, "passkey_cancelled", "No passkey was chosen.");
+    const res = await this.request<Schemas["AuthResult"]>("/v1/webauthn/login/finish", { body: { challenge_id: begin.challenge_id, credential: credentialJSON(cred) } });
+    if (res.status === "mfa_required") return { status: "mfaRequired", mfaToken: res.mfa_token, factors: res.factors };
+    return { status: "signedIn", user: await this.finishSignIn(res) };
+  }
+
+  /** Completes a pending MFA step with a passkey. */
+  async verifyMfaWithPasskey(mfaToken: string): Promise<User> {
+    const begin = await this.request<{ challenge_id: string; options: Record<string, unknown> }>("/v1/mfa/challenge/webauthn", { body: { mfa_token: mfaToken } });
+    const cred = (await navigator.credentials.get({ publicKey: requestOptions(begin.options) })) as PublicKeyCredential | null;
+    if (!cred) throw new OgAuthError(0, "passkey_cancelled", "No passkey was chosen.");
+    const tokens = await this.request<Schemas["AuthTokens"]>("/v1/mfa/challenge/verify", {
+      body: { mfa_token: mfaToken, method: "webauthn", challenge_id: begin.challenge_id, credential: credentialJSON(cred) },
     });
     return this.finishSignIn(tokens);
   }
@@ -442,6 +500,79 @@ export class OgAuthClient {
     await this.refresh();
     await this.reloadUser();
     return res.recovery_codes;
+  }
+
+  /** Adds a passkey to the account. Returns recovery codes the first time a second factor is added. */
+  async registerPasskey(name?: string): Promise<string[] | undefined> {
+    const begin = await this.request<{ challenge_id: string; options: Record<string, unknown> }>("/v1/webauthn/register/begin", { body: name ? { name } : {}, auth: true });
+    const cred = (await navigator.credentials.create({ publicKey: creationOptions(begin.options) })) as PublicKeyCredential | null;
+    if (!cred) throw new OgAuthError(0, "passkey_cancelled", "Passkey creation was cancelled.");
+    const res = await this.request<Schemas["TotpConfirmation"]>("/v1/webauthn/register/finish", {
+      body: { challenge_id: begin.challenge_id, credential: credentialJSON(cred) },
+      auth: true,
+    });
+    await this.reloadUser();
+    return res.recovery_codes;
+  }
+
+  /** Confirms it's still the user (step-up), refreshing auth_time for sensitive actions. */
+  async reauthenticate(proof: { password: string } | { totp: string } | { recoveryCode: string }): Promise<void> {
+    const body =
+      "password" in proof ? { method: "password", password: proof.password } : "totp" in proof ? { method: "totp", code: proof.totp } : { method: "recovery_code", code: proof.recoveryCode };
+    const tokens = await this.request<Schemas["AuthTokens"]>("/v1/me/reauthenticate", { body, auth: true });
+    await this.adopt(tokens.access_token, true);
+  }
+
+  async listIdentities(): Promise<Schemas["Identity"][]> {
+    return (await this.request<Schemas["IdentityList"]>("/v1/me/identities", { auth: true })).data;
+  }
+
+  unlinkIdentity(identityId: string): Promise<void> {
+    return this.request(`/v1/me/identities/${identityId}`, { method: "DELETE", auth: true });
+  }
+
+  /** Starts linking a social account; the browser comes back with og_action=identity_linked. */
+  async linkIdentity(provider: Provider, redirectUri: string = window.location.origin + window.location.pathname): Promise<void> {
+    const res = await this.request<{ authorization_url: string }>(`/v1/me/identities/${provider}/link`, { body: { redirect_uri: redirectUri }, auth: true });
+    window.location.assign(res.authorization_url);
+  }
+
+  async listOrganizations(): Promise<Schemas["MyOrganization"][]> {
+    return (await this.request<Schemas["MyOrganizationList"]>("/v1/me/organizations", { auth: true })).data;
+  }
+
+  /** Chooses the organization the session acts for (null for none); the new token carries its roles. */
+  async switchOrganization(orgId: string | null): Promise<void> {
+    const tokens = await this.request<Schemas["AuthTokens"]>("/v1/me/organization", { method: "PUT", body: { org_id: orgId }, auth: true });
+    await this.adopt(tokens.access_token, true);
+  }
+
+  acceptInvitation(token: string): Promise<Schemas["Organization"]> {
+    return this.request("/v1/me/invitations/accept", { body: { token }, auth: true });
+  }
+
+  /** Everything Og-Auth holds about the user (GDPR). */
+  exportMyData(): Promise<Record<string, unknown>> {
+    return this.request("/v1/me/export", { auth: true });
+  }
+
+  /** Signs out every device, this one included. */
+  async revokeAllSessions(): Promise<void> {
+    await this.request("/v1/me/sessions", { method: "DELETE", auth: true });
+    this.clearSession();
+  }
+
+  changeEmail(newEmail: string, currentPassword: string): Promise<void> {
+    return this.request("/v1/me/email", { body: { new_email: newEmail, current_password: currentPassword }, auth: true });
+  }
+
+  async deleteAccount(): Promise<void> {
+    await this.request("/v1/me", { method: "DELETE", auth: true });
+    this.clearSession();
+  }
+
+  regenerateRecoveryCodes(): Promise<{ recovery_codes: string[] }> {
+    return this.request("/v1/me/mfa/recovery-codes", { method: "POST", auth: true });
   }
 
   removeMfaFactor(factorId: string): Promise<void> {

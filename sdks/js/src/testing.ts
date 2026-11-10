@@ -34,6 +34,7 @@ export class FakeOgAuth {
   password = "correct-horse-battery-staple";
   mfaCode: string | null = null;
   roles: string[] = [];
+  orgId: string | undefined;
   /** Whether the browser holds a valid refresh cookie. */
   cookie = false;
   accessTtl = 600;
@@ -58,6 +59,7 @@ export class FakeOgAuth {
     const claims = {
       sub: this.user.id, sid: "sess-1", aud: [this.appId], iat: now, exp: now + this.accessTtl, auth_time: now,
       amr: this.user.mfa_enabled ? ["pwd", "otp", "mfa"] : ["pwd"], roles: this.roles, seq: ++this.tokenSeq,
+      ...(this.orgId ? { org_id: this.orgId } : {}),
     };
     const token = `${b64url({ alg: "EdDSA", typ: "at+jwt" })}.${b64url(claims)}.sig`;
     this.validTokens.add(token);
@@ -120,6 +122,22 @@ export class FakeOgAuth {
       case "POST /v1/signout":
         this.revoke();
         return new Response(null, { status: 204 });
+      case "POST /v1/signin/magic-link":
+        return json(202, { status: "accepted" });
+      case "POST /v1/signin/magic-link/verify":
+        if (body?.["token"] !== "magic-token") return problem(400, "invalid_token", "This link is invalid or has expired. Request a new one.");
+        return this.mfaCode ? json(200, { status: "mfa_required", mfa_token: "mfa-token-1", factors: ["totp"] }) : this.tokens();
+      case "PUT /v1/me/organization":
+        if (!authed) return problem(401, "unauthenticated", "");
+        this.orgId = (body?.["org_id"] as string | null) ?? undefined;
+        return json(200, { status: "authenticated", access_token: this.mint(), token_type: "Bearer", expires_in: this.accessTtl, session_id: "sess-1" });
+      case "POST /v1/webauthn/login/begin":
+        return json(200, { challenge_id: "ch-1", options: { challenge: "AAEC", rpId: "auth.test", allowCredentials: [] } });
+      case "POST /v1/webauthn/login/finish": {
+        const cred = body?.["credential"] as { rawId?: string; response?: { signature?: string } } | undefined;
+        if (body?.["challenge_id"] !== "ch-1" || cred?.rawId !== "AQID" || cred.response?.signature !== "BAUG") return problem(401, "passkey_failed", "");
+        return this.tokens();
+      }
       case "POST /v1/email/verify":
         return body?.["token"] === "good-token" ? new Response(null, { status: 204 }) : problem(400, "invalid_token", "This link is invalid or has expired. Request a new one.");
       case "POST /v1/password/forgot":
