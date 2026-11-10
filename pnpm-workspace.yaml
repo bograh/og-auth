@@ -1,6 +1,7 @@
 packages:
   - sdks/js
   - sdks/react
+  - sdks/node
   - dashboard
   - examples/go-react/web
 
