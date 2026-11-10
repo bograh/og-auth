@@ -105,3 +105,14 @@ test("signInWithPasskey runs the browser ceremony and signs in", async () => {
   get.mockResolvedValueOnce(null);
   await expect(c.signInWithPasskey()).rejects.toMatchObject({ code: "passkey_cancelled" });
 });
+
+test("sign-in codes: request, then verify", async () => {
+  const c = make();
+  await c.start();
+  expect(await c.requestSignInCode({ email: "dana@example.com" })).toBe("code-token-1");
+  expect(server.codeSentTo).toBe("dana@example.com");
+  await expect(c.verifySignInCode("code-token-1", "000000")).rejects.toMatchObject({ code: "invalid_code" });
+  const res = await c.verifySignInCode("code-token-1", "246810");
+  expect(res.status).toBe("signedIn");
+  expect(c.getState().status).toBe("signedIn");
+});

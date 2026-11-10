@@ -243,8 +243,10 @@ export class OgAuthClient {
       throw networkError();
     }
     if (!res.ok) throw await errorFromResponse(res);
-    if (res.status === 204 || res.status === 202) return undefined as T;
-    return (await res.json()) as T;
+    if (res.status === 204) return undefined as T;
+    // 202 may carry a body (a sign-in code token) or none (sign-up).
+    const text = await res.text();
+    return (text ? JSON.parse(text) : undefined) as T;
   }
 
   private async ensureCsrf(): Promise<void> {
@@ -375,6 +377,35 @@ export class OgAuthClient {
     });
     if (res.status === "mfa_required") return { status: "mfaRequired", mfaToken: res.mfa_token, factors: res.factors };
     return { status: "signedIn", user: await this.finishSignIn(res) };
+  }
+
+  /**
+   * Sends a one-time sign-in code by email, or by SMS to a verified number.
+   * Returns the code token to pass to verifySignInCode; the answer is the
+   * same whether or not an account exists.
+   */
+  async requestSignInCode(to: { email: string } | { phone: string }): Promise<string> {
+    const res = await this.request<{ code_token: string }>("/v1/signin/code", { body: { app_id: this.appId, ...to } });
+    return res.code_token;
+  }
+
+  /** Signs in with the six-digit code. An emailed code to a new address creates the account. */
+  async verifySignInCode(codeToken: string, code: string): Promise<SignInResult> {
+    const res = await this.request<Schemas["AuthResult"]>("/v1/signin/code/verify", {
+      body: { app_id: this.appId, code_token: codeToken, code },
+    });
+    if (res.status === "mfa_required") return { status: "mfaRequired", mfaToken: res.mfa_token, factors: res.factors };
+    return { status: "signedIn", user: await this.finishSignIn(res) };
+  }
+
+  /** Texts a code to add a phone number for SMS sign-in (needs a recent sign-in). */
+  async addPhone(phone: string): Promise<string> {
+    return (await this.request<{ code_token: string }>("/v1/me/phone", { body: { phone }, auth: true })).code_token;
+  }
+
+  /** Confirms the phone number with the texted code. */
+  verifyPhone(codeToken: string, code: string): Promise<User> {
+    return this.request("/v1/me/phone/verify", { body: { code_token: codeToken, code }, auth: true });
   }
 
   /** Completes sign-in with an authenticator or recovery code. */

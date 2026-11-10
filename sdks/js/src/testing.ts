@@ -43,6 +43,8 @@ export class FakeOgAuth {
     client_id: "rp-1", client_name: "Acme Forum", scopes: ["openid", "email"], new_scopes: ["openid", "email"],
     consent_required: true, reauthentication_required: false,
   };
+  /** Where the last sign-in code was sent; the code is always 246810. */
+  codeSentTo = "";
   /** Decisions made on req-1, in order. */
   decisions: boolean[] = [];
   connectedApps: { app_id: string; name: string; scopes: string[]; granted_at: string }[] = [];
@@ -194,6 +196,12 @@ export class FakeOgAuth {
       case "DELETE /v1/me/sessions/sess-2":
         this.otherSessions = [];
         return new Response(null, { status: 204 });
+      case "POST /v1/signin/code":
+        this.codeSentTo = String(body?.["email"] ?? body?.["phone"] ?? "");
+        return json(202, { code_token: "code-token-1" });
+      case "POST /v1/signin/code/verify":
+        if (body?.["code_token"] !== "code-token-1" || body["code"] !== "246810") return problem(401, "invalid_code", "That code is incorrect or has expired.");
+        return this.tokens();
       case "POST /v1/sso/start":
         if (!String(body?.["email"] ?? "").endsWith("@acme.example")) return problem(404, "sso_not_configured", "Single sign-on isn’t set up for this email domain.");
         return json(200, { authorization_url: "https://idp.acme.example/sso?SAMLRequest=x&RelayState=y" });
