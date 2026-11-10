@@ -1,0 +1,30 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "og-auth.fullname" . }}
+  labels:
+    {{- include "og-auth.labels" . | nindent 4 }}
+data:
+  OGAUTH_ENV: {{ .Values.config.env | quote }}
+  OGAUTH_SERVER_ADDR: ":8080"
+  OGAUTH_SERVER_PUBLIC_URL: {{ required "config.publicUrl is required" .Values.config.publicUrl | quote }}
+  OGAUTH_LOG_LEVEL: {{ .Values.config.logLevel | quote }}
+  OGAUTH_LOG_FORMAT: "json"
+  OGAUTH_WORKER_ENABLED: {{ and .Values.config.workerInApi (not .Values.worker.enabled) | quote }}
+  OGAUTH_DATABASE_MIGRATE_ON_BOOT: {{ not .Values.migrations.job | quote }}
+  {{- with .Values.config.trustedProxies }}
+  OGAUTH_SECURITY_TRUSTED_PROXIES: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.config.webauthnRpId }}
+  OGAUTH_WEBAUTHN_RP_ID: {{ . | quote }}
+  {{- end }}
+  OGAUTH_EMAIL_FROM: {{ .Values.config.email.from | quote }}
+  {{- with .Values.config.email.smtpHost }}
+  OGAUTH_EMAIL_SMTP_HOST: {{ . | quote }}
+  OGAUTH_EMAIL_SMTP_PORT: {{ $.Values.config.email.smtpPort | quote }}
+  OGAUTH_EMAIL_SMTP_USERNAME: {{ $.Values.config.email.smtpUsername | quote }}
+  OGAUTH_EMAIL_SMTP_TLS: {{ $.Values.config.email.smtpTls | quote }}
+  {{- end }}
+  {{- range $k, $v := .Values.config.extraEnv }}
+  {{ $k }}: {{ $v | quote }}
+  {{- end }}

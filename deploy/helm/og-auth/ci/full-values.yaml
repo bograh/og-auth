@@ -1,0 +1,22 @@
+# Exercises every optional template in CI.
+config:
+  publicUrl: https://auth.example.com
+  trustedProxies: 10.0.0.0/8
+  webauthnRpId: example.com
+  email:
+    smtpHost: smtp.example.com
+  extraEnv:
+    OGAUTH_TOKENS_ACCESS_TTL: 5m
+worker:
+  enabled: true
+ingress:
+  enabled: true
+  className: nginx
+autoscaling:
+  enabled: true
+networkPolicy:
+  enabled: true
+  ingressFrom:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: ingress-nginx

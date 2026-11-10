@@ -1,0 +1,13 @@
+Og-Auth {{ .Chart.AppVersion }} is deploying as {{ include "og-auth.fullname" . }}.
+
+1. Create the first operator:
+     kubectl exec -it deploy/{{ include "og-auth.fullname" . }} -- /og-auth admin create -email you@example.com
+
+2. Open the dashboard at {{ .Values.config.publicUrl }}/dashboard/ and set up two-step verification.
+
+{{- if not .Values.config.trustedProxies }}
+
+WARNING: config.trustedProxies is empty, so every request appears to come from
+your load balancer and all users share one rate-limit bucket. Set it to the
+CIDR of your ingress or load balancer.
+{{- end }}

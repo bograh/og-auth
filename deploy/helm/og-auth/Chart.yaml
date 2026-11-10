@@ -1,0 +1,9 @@
+apiVersion: v2
+name: og-auth
+description: Self-hostable authentication and user management (API, admin dashboard, background jobs)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+license: Apache-2.0
+keywords: [authentication, oauth, sessions, passkeys]
+home: https://github.com/og-auth/og-auth

@@ -1,0 +1,103 @@
+# Og-Auth Helm values. PostgreSQL 15+ and Redis 7+ are prerequisites: use
+# managed services (RDS, Cloud SQL, ElastiCache, Memorystore) or your own.
+
+image:
+  repository: ghcr.io/og-auth/og-auth
+  # Defaults to the chart's appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# API replicas (stateless; scale freely).
+replicaCount: 2
+
+config:
+  # REQUIRED. The externally reachable URL; it is the token issuer.
+  publicUrl: https://auth.example.com
+  env: production
+  logLevel: info
+  # Run background jobs (email, webhooks, cleanup, key rotation) in the API
+  # pods. Set false and enable worker below to run them separately.
+  workerInApi: true
+  # CIDRs of your ingress/load balancer, so client IPs (and rate limits)
+  # come from X-Forwarded-For. Set to your cluster's pod/LB range.
+  trustedProxies: ""
+  email:
+    from: "Og-Auth <no-reply@example.com>"
+    smtpHost: ""
+    smtpPort: 587
+    smtpUsername: ""
+    smtpTls: starttls
+  # WebAuthn relying-party ID: a domain shared by this server and your apps.
+  webauthnRpId: ""
+  # Any other OGAUTH_* settings, e.g. OGAUTH_TOKENS_ACCESS_TTL: "5m".
+  extraEnv: {}
+
+# Secrets are never put in values. Create a Secret with these keys and name
+# it here:
+#   OGAUTH_MASTER_KEY        base64 of 32 random bytes (openssl rand -base64 32)
+#   OGAUTH_DATABASE_URL      postgres://…
+#   OGAUTH_REDIS_URL         redis:// or rediss://…
+#   OGAUTH_EMAIL_SMTP_PASSWORD (optional)
+existingSecret: og-auth
+
+# A separate Deployment for background jobs (og-auth worker).
+worker:
+  enabled: false
+  replicaCount: 1
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { memory: 256Mi }
+
+# Run migrations as a Job before each install/upgrade, so new pods never
+# start against an old schema. When false, the API migrates on boot.
+migrations:
+  job: true
+  backoffLimit: 3
+
+service:
+  type: ClusterIP
+  port: 80
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  host: auth.example.com
+  tls:
+    enabled: true
+    secretName: og-auth-tls
+
+resources:
+  # argon2id uses 64 MiB per concurrent hash; size memory for your peak
+  # sign-in concurrency.
+  requests: { cpu: 250m, memory: 256Mi }
+  limits: { memory: 768Mi }
+
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 70
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+# Restrict ingress to the pods. Egress is left open: Og-Auth must reach
+# PostgreSQL, Redis, SMTP, OAuth providers and webhook receivers.
+networkPolicy:
+  enabled: false
+  ingressFrom: []
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+podAnnotations: {}
+podLabels: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}
+topologySpreadConstraints: []
