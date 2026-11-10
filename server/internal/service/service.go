@@ -57,6 +57,11 @@ type Deps struct {
 	Limiter *ratelimit.Limiter
 	Hub     *revocation.Hub
 	Email   Emailer
+	Events  EventQueue
+	// Templates renders email; used for previews.
+	Templates *ogmail.Templates
+	// Webhooks schedules test events and replays.
+	Webhooks WebhookQueue
 	// OAuth overrides social provider endpoints by provider type (tests).
 	OAuth map[string]OAuthEndpoints
 	// Now is the clock; defaults to time.Now.
@@ -160,9 +165,13 @@ func rateLimited(retryAfter time.Duration) *Error {
 
 // txScope is a transaction plus work to run only if it commits.
 type txScope struct {
-	tx    pgx.Tx
-	q     *dbgen.Queries
-	after []func(ctx context.Context)
+	tx     pgx.Tx
+	q      *dbgen.Queries
+	after  []func(ctx context.Context)
+	events EventQueue
+	// err is set by steps that cannot fail the caller directly (emit); it
+	// rolls the transaction back.
+	err error
 }
 
 // onCommit registers fn to run after a successful commit. Use it for effects
@@ -178,9 +187,12 @@ func (s *Service) inTx(ctx context.Context, fn func(t *txScope) error) error {
 		return fmt.Errorf("service: begin transaction: %w", err)
 	}
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
-	scope := &txScope{tx: tx, q: s.q.WithTx(tx)}
+	scope := &txScope{tx: tx, q: s.q.WithTx(tx), events: s.Events}
 
 	fnErr := fn(scope)
+	if fnErr == nil && scope.err != nil {
+		return scope.err
+	}
 	var keep *commitAnywayError
 	if fnErr != nil && !errors.As(fnErr, &keep) {
 		return fnErr
@@ -294,6 +306,11 @@ func newID() uuid.UUID {
 func isUniqueViolation(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == "23505"
+}
+
+func isForeignKeyViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23503"
 }
 
 func notFound(err error) bool { return errors.Is(err, pgx.ErrNoRows) }

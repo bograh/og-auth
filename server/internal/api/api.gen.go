@@ -30,6 +30,24 @@ func (e AcceptedStatus) Valid() bool {
 	}
 }
 
+// Defines values for AdminIdentityActorType.
+const (
+	AdminIdentityActorTypeAdmin  AdminIdentityActorType = "admin"
+	AdminIdentityActorTypeApiKey AdminIdentityActorType = "api_key"
+)
+
+// Valid indicates whether the value is a known member of the AdminIdentityActorType enum.
+func (e AdminIdentityActorType) Valid() bool {
+	switch e {
+	case AdminIdentityActorTypeAdmin:
+		return true
+	case AdminIdentityActorTypeApiKey:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AdminUpdateUserRequestStatus.
 const (
 	AdminUpdateUserRequestStatusActive   AdminUpdateUserRequestStatus = "active"
@@ -171,6 +189,30 @@ func (e CheckStatus) Valid() bool {
 	}
 }
 
+// Defines values for DeliveryStatus.
+const (
+	Dead      DeliveryStatus = "dead"
+	Failed    DeliveryStatus = "failed"
+	Pending   DeliveryStatus = "pending"
+	Succeeded DeliveryStatus = "succeeded"
+)
+
+// Valid indicates whether the value is a known member of the DeliveryStatus enum.
+func (e DeliveryStatus) Valid() bool {
+	switch e {
+	case Dead:
+		return true
+	case Failed:
+		return true
+	case Pending:
+		return true
+	case Succeeded:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for HealthStatus.
 const (
 	HealthStatusOk HealthStatus = "ok"
@@ -180,6 +222,45 @@ const (
 func (e HealthStatus) Valid() bool {
 	switch e {
 	case HealthStatusOk:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ImportUserPasswordHashAlgorithm.
+const (
+	Argon2id ImportUserPasswordHashAlgorithm = "argon2id"
+	Bcrypt   ImportUserPasswordHashAlgorithm = "bcrypt"
+	Scrypt   ImportUserPasswordHashAlgorithm = "scrypt"
+)
+
+// Valid indicates whether the value is a known member of the ImportUserPasswordHashAlgorithm enum.
+func (e ImportUserPasswordHashAlgorithm) Valid() bool {
+	switch e {
+	case Argon2id:
+		return true
+	case Bcrypt:
+		return true
+	case Scrypt:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for IntrospectRequestTokenTypeHint.
+const (
+	AccessToken  IntrospectRequestTokenTypeHint = "access_token"
+	RefreshToken IntrospectRequestTokenTypeHint = "refresh_token"
+)
+
+// Valid indicates whether the value is a known member of the IntrospectRequestTokenTypeHint enum.
+func (e IntrospectRequestTokenTypeHint) Valid() bool {
+	switch e {
+	case AccessToken:
+		return true
+	case RefreshToken:
 		return true
 	default:
 		return false
@@ -241,6 +322,7 @@ func (e JwkUse) Valid() bool {
 const (
 	MfaFactorTypeRecoveryCodes MfaFactorType = "recovery_codes"
 	MfaFactorTypeTotp          MfaFactorType = "totp"
+	MfaFactorTypeWebauthn      MfaFactorType = "webauthn"
 )
 
 // Valid indicates whether the value is a known member of the MfaFactorType enum.
@@ -249,6 +331,8 @@ func (e MfaFactorType) Valid() bool {
 	case MfaFactorTypeRecoveryCodes:
 		return true
 	case MfaFactorTypeTotp:
+		return true
+	case MfaFactorTypeWebauthn:
 		return true
 	default:
 		return false
@@ -274,6 +358,7 @@ func (e MfaRequiredStatus) Valid() bool {
 const (
 	MfaVerifyRequestMethodRecoveryCode MfaVerifyRequestMethod = "recovery_code"
 	MfaVerifyRequestMethodTotp         MfaVerifyRequestMethod = "totp"
+	MfaVerifyRequestMethodWebauthn     MfaVerifyRequestMethod = "webauthn"
 )
 
 // Valid indicates whether the value is a known member of the MfaVerifyRequestMethod enum.
@@ -282,6 +367,32 @@ func (e MfaVerifyRequestMethod) Valid() bool {
 	case MfaVerifyRequestMethodRecoveryCode:
 		return true
 	case MfaVerifyRequestMethodTotp:
+		return true
+	case MfaVerifyRequestMethodWebauthn:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for OperatorRole.
+const (
+	OperatorRoleAdmin   OperatorRole = "admin"
+	OperatorRoleOwner   OperatorRole = "owner"
+	OperatorRoleSupport OperatorRole = "support"
+	OperatorRoleViewer  OperatorRole = "viewer"
+)
+
+// Valid indicates whether the value is a known member of the OperatorRole enum.
+func (e OperatorRole) Valid() bool {
+	switch e {
+	case OperatorRoleAdmin:
+		return true
+	case OperatorRoleOwner:
+		return true
+	case OperatorRoleSupport:
+		return true
+	case OperatorRoleViewer:
 		return true
 	default:
 		return false
@@ -324,6 +435,27 @@ func (e ReadinessStatus) Valid() bool {
 	}
 }
 
+// Defines values for ReauthenticateRequestMethod.
+const (
+	ReauthenticateRequestMethodPassword     ReauthenticateRequestMethod = "password"
+	ReauthenticateRequestMethodRecoveryCode ReauthenticateRequestMethod = "recovery_code"
+	ReauthenticateRequestMethodTotp         ReauthenticateRequestMethod = "totp"
+)
+
+// Valid indicates whether the value is a known member of the ReauthenticateRequestMethod enum.
+func (e ReauthenticateRequestMethod) Valid() bool {
+	switch e {
+	case ReauthenticateRequestMethodPassword:
+		return true
+	case ReauthenticateRequestMethodRecoveryCode:
+		return true
+	case ReauthenticateRequestMethodTotp:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RevocationReason.
 const (
 	RevocationReasonAdmin          RevocationReason = "admin"
@@ -354,6 +486,30 @@ func (e RevocationReason) Valid() bool {
 	}
 }
 
+// Defines values for SigningKeyStatus.
+const (
+	SigningKeyStatusActive  SigningKeyStatus = "active"
+	SigningKeyStatusNext    SigningKeyStatus = "next"
+	SigningKeyStatusRetired SigningKeyStatus = "retired"
+	SigningKeyStatusRevoked SigningKeyStatus = "revoked"
+)
+
+// Valid indicates whether the value is a known member of the SigningKeyStatus enum.
+func (e SigningKeyStatus) Valid() bool {
+	switch e {
+	case SigningKeyStatusActive:
+		return true
+	case SigningKeyStatusNext:
+		return true
+	case SigningKeyStatusRetired:
+		return true
+	case SigningKeyStatusRevoked:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for UserStatus.
 const (
 	UserStatusActive     UserStatus = "active"
@@ -375,6 +531,24 @@ func (e UserStatus) Valid() bool {
 	case UserStatusLocked:
 		return true
 	case UserStatusUnverified:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AdminExportUsersParamsFormat.
+const (
+	Csv   AdminExportUsersParamsFormat = "csv"
+	Jsonl AdminExportUsersParamsFormat = "jsonl"
+)
+
+// Valid indicates whether the value is a known member of the AdminExportUsersParamsFormat enum.
+func (e AdminExportUsersParamsFormat) Valid() bool {
+	switch e {
+	case Csv:
+		return true
+	case Jsonl:
 		return true
 	default:
 		return false
@@ -419,6 +593,17 @@ type AdminCreateUserRequest struct {
 	PublicMetadata  *Metadata `json:"public_metadata,omitempty"`
 	ServerMetadata  *Metadata `json:"server_metadata,omitempty"`
 }
+
+// AdminIdentity defines model for AdminIdentity.
+type AdminIdentity struct {
+	ActorId   string                 `json:"actor_id"`
+	ActorType AdminIdentityActorType `json:"actor_type"`
+	Role      *string                `json:"role,omitempty"`
+	Scopes    []string               `json:"scopes"`
+}
+
+// AdminIdentityActorType defines model for AdminIdentity.ActorType.
+type AdminIdentityActorType string
 
 // AdminUpdateUserRequest defines model for AdminUpdateUserRequest.
 type AdminUpdateUserRequest struct {
@@ -538,6 +723,11 @@ type AppList struct {
 	Data []App `json:"data"`
 }
 
+// AppRef defines model for AppRef.
+type AppRef struct {
+	AppId openapi_types.UUID `json:"app_id"`
+}
+
 // AppType defines model for AppType.
 type AppType string
 
@@ -608,6 +798,24 @@ type AuthTokensStatus string
 // AuthTokensTokenType defines model for AuthTokens.TokenType.
 type AuthTokensTokenType string
 
+// AuthorizationUrl defines model for AuthorizationUrl.
+type AuthorizationUrl struct {
+	AuthorizationUrl string `json:"authorization_url"`
+}
+
+// BulkRevokeRequest defines model for BulkRevokeRequest.
+type BulkRevokeRequest struct {
+	// All Emergency kill switch.
+	All   *bool               `json:"all,omitempty"`
+	AppId *openapi_types.UUID `json:"app_id,omitempty"`
+	OrgId *openapi_types.UUID `json:"org_id,omitempty"`
+}
+
+// BulkRevokeResult defines model for BulkRevokeResult.
+type BulkRevokeResult struct {
+	Revoked int `json:"revoked"`
+}
+
 // ChangeEmailRequest defines model for ChangeEmailRequest.
 type ChangeEmailRequest struct {
 	CurrentPassword string `json:"current_password"`
@@ -635,8 +843,60 @@ type CsrfTokenResponse struct {
 	CsrfToken string `json:"csrf_token"`
 }
 
+// Delivery defines model for Delivery.
+type Delivery struct {
+	Attempts       int                `json:"attempts"`
+	CreatedAt      time.Time          `json:"created_at"`
+	DeliveredAt    *time.Time         `json:"delivered_at,omitempty"`
+	EventId        openapi_types.UUID `json:"event_id"`
+	EventType      *string            `json:"event_type,omitempty"`
+	Id             openapi_types.UUID `json:"id"`
+	LastError      *string            `json:"last_error,omitempty"`
+	LastStatusCode *int               `json:"last_status_code,omitempty"`
+	Status         DeliveryStatus     `json:"status"`
+}
+
+// DeliveryStatus defines model for Delivery.Status.
+type DeliveryStatus string
+
+// DeliveryList defines model for DeliveryList.
+type DeliveryList struct {
+	Data []Delivery `json:"data"`
+}
+
 // Email defines model for Email.
 type Email = openapi_types.Email
+
+// EmailPreview defines model for EmailPreview.
+type EmailPreview struct {
+	Html    *string `json:"html,omitempty"`
+	Subject string  `json:"subject"`
+	Text    string  `json:"text"`
+}
+
+// EmailTemplate defines model for EmailTemplate.
+type EmailTemplate struct {
+	DefaultSubject string     `json:"default_subject"`
+	DefaultText    string     `json:"default_text"`
+	Html           *string    `json:"html,omitempty"`
+	Kind           string     `json:"kind"`
+	Subject        *string    `json:"subject,omitempty"`
+	Text           *string    `json:"text,omitempty"`
+	UpdatedAt      *time.Time `json:"updated_at,omitempty"`
+}
+
+// EmailTemplateInput defines model for EmailTemplateInput.
+type EmailTemplateInput struct {
+	Html    *string `json:"html,omitempty"`
+	Subject *string `json:"subject,omitempty"`
+	Text    *string `json:"text,omitempty"`
+}
+
+// EmailTemplateList defines model for EmailTemplateList.
+type EmailTemplateList struct {
+	Data      []EmailTemplate `json:"data"`
+	Variables []string        `json:"variables"`
+}
 
 // EnrollTotpRequest defines model for EnrollTotpRequest.
 type EnrollTotpRequest struct {
@@ -673,6 +933,116 @@ type Identity struct {
 	ProviderEmail *string `json:"provider_email,omitempty"`
 }
 
+// IdentityList defines model for IdentityList.
+type IdentityList struct {
+	Data []Identity `json:"data"`
+}
+
+// ImpersonateRequest defines model for ImpersonateRequest.
+type ImpersonateRequest struct {
+	AppId   openapi_types.UUID `json:"app_id"`
+	Minutes *int               `json:"minutes,omitempty"`
+	Reason  string             `json:"reason"`
+}
+
+// Impersonation defines model for Impersonation.
+type Impersonation struct {
+	AccessToken      string             `json:"access_token"`
+	ExpiresIn        int                `json:"expires_in"`
+	RefreshToken     string             `json:"refresh_token"`
+	SessionExpiresAt time.Time          `json:"session_expires_at"`
+	SessionId        openapi_types.UUID `json:"session_id"`
+}
+
+// ImportRequest defines model for ImportRequest.
+type ImportRequest struct {
+	Users []ImportUser `json:"users"`
+}
+
+// ImportResult defines model for ImportResult.
+type ImportResult struct {
+	Created int `json:"created"`
+	Errors  []struct {
+		Email   *string `json:"email,omitempty"`
+		Index   int     `json:"index"`
+		Message string  `json:"message"`
+	} `json:"errors"`
+
+	// Skipped Addresses that already had an account.
+	Skipped int `json:"skipped"`
+}
+
+// ImportUser defines model for ImportUser.
+type ImportUser struct {
+	CreatedAt     *time.Time `json:"created_at,omitempty"`
+	DisplayName   *string    `json:"display_name,omitempty"`
+	Email         string     `json:"email"`
+	EmailVerified *bool      `json:"email_verified,omitempty"`
+	Locale        *string    `json:"locale,omitempty"`
+	PasswordHash  *struct {
+		Algorithm ImportUserPasswordHashAlgorithm `json:"algorithm"`
+
+		// Hash PHC-style for argon2id, `$2a$…` for bcrypt, `$scrypt$ln=..,r=..,p=..$salt$hash` for scrypt.
+		Hash string `json:"hash"`
+	} `json:"password_hash,omitempty"`
+	Phone           *string   `json:"phone,omitempty"`
+	PrivateMetadata *Metadata `json:"private_metadata,omitempty"`
+	PublicMetadata  *Metadata `json:"public_metadata,omitempty"`
+	ServerMetadata  *Metadata `json:"server_metadata,omitempty"`
+}
+
+// ImportUserPasswordHashAlgorithm defines model for ImportUser.PasswordHash.Algorithm.
+type ImportUserPasswordHashAlgorithm string
+
+// IntrospectRequest defines model for IntrospectRequest.
+type IntrospectRequest struct {
+	Token         string                          `json:"token"`
+	TokenTypeHint *IntrospectRequestTokenTypeHint `json:"token_type_hint,omitempty"`
+}
+
+// IntrospectRequestTokenTypeHint defines model for IntrospectRequest.TokenTypeHint.
+type IntrospectRequestTokenTypeHint string
+
+// IntrospectResponse defines model for IntrospectResponse.
+type IntrospectResponse struct {
+	// ActSub The impersonating operator, if any.
+	ActSub    *string   `json:"act_sub,omitempty"`
+	Active    bool      `json:"active"`
+	Amr       *[]string `json:"amr,omitempty"`
+	ClientId  *string   `json:"client_id,omitempty"`
+	Exp       *int      `json:"exp,omitempty"`
+	Iat       *int      `json:"iat,omitempty"`
+	Iss       *string   `json:"iss,omitempty"`
+	OrgId     *string   `json:"org_id,omitempty"`
+	Perms     *[]string `json:"perms,omitempty"`
+	Roles     *[]string `json:"roles,omitempty"`
+	Sid       *string   `json:"sid,omitempty"`
+	Sub       *string   `json:"sub,omitempty"`
+	TokenType *string   `json:"token_type,omitempty"`
+}
+
+// Invitation defines model for Invitation.
+type Invitation struct {
+	CreatedAt time.Time          `json:"created_at"`
+	Email     string             `json:"email"`
+	ExpiresAt time.Time          `json:"expires_at"`
+	Id        openapi_types.UUID `json:"id"`
+	Role      string             `json:"role"`
+}
+
+// InvitationInput defines model for InvitationInput.
+type InvitationInput struct {
+	// AppId The app whose App URL the invitation link opens.
+	AppId openapi_types.UUID `json:"app_id"`
+	Email Email              `json:"email"`
+	Role  string             `json:"role"`
+}
+
+// InvitationList defines model for InvitationList.
+type InvitationList struct {
+	Data []Invitation `json:"data"`
+}
+
 // Jwk A public JSON Web Key (RFC 7517). Never contains private parameters.
 type Jwk struct {
 	Alg JwkAlg  `json:"alg"`
@@ -696,6 +1066,40 @@ type JwkUse string
 // Jwks defines model for Jwks.
 type Jwks struct {
 	Keys []Jwk `json:"keys"`
+}
+
+// LinkIdentityRequest defines model for LinkIdentityRequest.
+type LinkIdentityRequest struct {
+	RedirectUri string `json:"redirect_uri"`
+}
+
+// MagicLinkRequest defines model for MagicLinkRequest.
+type MagicLinkRequest struct {
+	AppId openapi_types.UUID `json:"app_id"`
+	Email Email              `json:"email"`
+}
+
+// MagicLinkVerifyRequest defines model for MagicLinkVerifyRequest.
+type MagicLinkVerifyRequest struct {
+	AppId openapi_types.UUID `json:"app_id"`
+
+	// Token The `og_token` from the emailed link.
+	Token string `json:"token"`
+}
+
+// Member defines model for Member.
+type Member struct {
+	CreatedAt   time.Time          `json:"created_at"`
+	DisplayName *string            `json:"display_name,omitempty"`
+	Email       string             `json:"email"`
+	Role        string             `json:"role"`
+	Status      UserStatus         `json:"status"`
+	UserId      openapi_types.UUID `json:"user_id"`
+}
+
+// MemberList defines model for MemberList.
+type MemberList struct {
+	Data []Member `json:"data"`
 }
 
 // Metadata defines model for Metadata.
@@ -731,15 +1135,38 @@ type MfaRequired struct {
 // MfaRequiredStatus defines model for MfaRequired.Status.
 type MfaRequiredStatus string
 
+// MfaTokenRequest defines model for MfaTokenRequest.
+type MfaTokenRequest struct {
+	MfaToken string `json:"mfa_token"`
+}
+
 // MfaVerifyRequest defines model for MfaVerifyRequest.
 type MfaVerifyRequest struct {
-	Code     string                 `json:"code"`
-	Method   MfaVerifyRequestMethod `json:"method"`
-	MfaToken string                 `json:"mfa_token"`
+	// ChallengeId For webauthn, from `/v1/mfa/challenge/webauthn`.
+	ChallengeId *string `json:"challenge_id,omitempty"`
+
+	// Code For totp and recovery_code.
+	Code *string `json:"code,omitempty"`
+
+	// Credential For webauthn, the browser's assertion.
+	Credential *map[string]interface{} `json:"credential,omitempty"`
+	Method     MfaVerifyRequestMethod  `json:"method"`
+	MfaToken   string                  `json:"mfa_token"`
 }
 
 // MfaVerifyRequestMethod defines model for MfaVerifyRequest.Method.
 type MfaVerifyRequestMethod string
+
+// MyOrganization defines model for MyOrganization.
+type MyOrganization struct {
+	Organization Organization `json:"organization"`
+	Role         string       `json:"role"`
+}
+
+// MyOrganizationList defines model for MyOrganizationList.
+type MyOrganizationList struct {
+	Data []MyOrganization `json:"data"`
+}
 
 // OAuthProvider defines model for OAuthProvider.
 type OAuthProvider struct {
@@ -752,6 +1179,81 @@ type OAuthProvider struct {
 	UpdatedAt time.Time          `json:"updated_at"`
 }
 
+// Operator defines model for Operator.
+type Operator struct {
+	DisplayName *string            `json:"display_name,omitempty"`
+	Email       string             `json:"email"`
+	Role        OperatorRole       `json:"role"`
+	UserId      openapi_types.UUID `json:"user_id"`
+}
+
+// OperatorList defines model for OperatorList.
+type OperatorList struct {
+	Data []Operator `json:"data"`
+}
+
+// OperatorRole defines model for OperatorRole.
+type OperatorRole string
+
+// OperatorRoleRequest defines model for OperatorRoleRequest.
+type OperatorRoleRequest struct {
+	Role *OperatorRole `json:"role"`
+}
+
+// Organization defines model for Organization.
+type Organization struct {
+	CreatedAt time.Time          `json:"created_at"`
+	Id        openapi_types.UUID `json:"id"`
+	Metadata  Metadata           `json:"metadata"`
+	Name      string             `json:"name"`
+	Slug      string             `json:"slug"`
+}
+
+// OrganizationInput defines model for OrganizationInput.
+type OrganizationInput struct {
+	Metadata *Metadata `json:"metadata,omitempty"`
+	Name     string    `json:"name"`
+	Slug     string    `json:"slug"`
+}
+
+// OrganizationList defines model for OrganizationList.
+type OrganizationList struct {
+	Data []Organization `json:"data"`
+}
+
+// OrganizationUpdate defines model for OrganizationUpdate.
+type OrganizationUpdate struct {
+	Metadata *Metadata `json:"metadata,omitempty"`
+	Name     *string   `json:"name,omitempty"`
+	Slug     *string   `json:"slug,omitempty"`
+}
+
+// PasskeyChallenge defines model for PasskeyChallenge.
+type PasskeyChallenge struct {
+	ChallengeId string `json:"challenge_id"`
+
+	// Options WebAuthn options for `navigator.credentials`; binary fields are base64url strings.
+	Options map[string]interface{} `json:"options"`
+}
+
+// PasskeyRegisterBeginRequest defines model for PasskeyRegisterBeginRequest.
+type PasskeyRegisterBeginRequest struct {
+	Name *string `json:"name,omitempty"`
+}
+
+// PasskeyResponse defines model for PasskeyResponse.
+type PasskeyResponse struct {
+	ChallengeId string `json:"challenge_id"`
+
+	// Credential The PublicKeyCredential from the browser, JSON-encoded with base64url binary fields.
+	Credential map[string]interface{} `json:"credential"`
+}
+
+// PasskeySignInBeginRequest defines model for PasskeySignInBeginRequest.
+type PasskeySignInBeginRequest struct {
+	AppId openapi_types.UUID `json:"app_id"`
+}
+
 // Password 10–128 characters; no composition rules. Checked against breached-password lists.
 type Password = string
 
@@ -761,6 +1263,9 @@ type PasswordSignInRequest struct {
 	Email    Email              `json:"email"`
 	Password string             `json:"password"`
 }
+
+// PersonalData Profile, sign-in methods, sessions, second factors (no secrets), organizations and audit events.
+type PersonalData map[string]interface{}
 
 // Problem RFC 9457 Problem Details.
 type Problem struct {
@@ -829,6 +1334,16 @@ type Readiness struct {
 // ReadinessStatus defines model for Readiness.Status.
 type ReadinessStatus string
 
+// ReauthenticateRequest defines model for ReauthenticateRequest.
+type ReauthenticateRequest struct {
+	Code     *string                     `json:"code,omitempty"`
+	Method   ReauthenticateRequestMethod `json:"method"`
+	Password *string                     `json:"password,omitempty"`
+}
+
+// ReauthenticateRequestMethod defines model for ReauthenticateRequest.Method.
+type ReauthenticateRequestMethod string
+
 // RecoveryCodes defines model for RecoveryCodes.
 type RecoveryCodes struct {
 	RecoveryCodes []string `json:"recovery_codes"`
@@ -862,9 +1377,52 @@ type RevocationSnapshot struct {
 	AccessTokenTtl int `json:"access_token_ttl"`
 
 	// AsOf Server time of this snapshot; pass it as `since` next time.
-	AsOf     time.Time           `json:"as_of"`
-	Sessions []SessionRevocation `json:"sessions"`
-	Users    []UserRevocation    `json:"users"`
+	AsOf time.Time `json:"as_of"`
+
+	// GlobalValidAfter After the kill switch, reject every token issued before this instant.
+	GlobalValidAfter *time.Time `json:"global_valid_after,omitempty"`
+
+	// RevokedKeys Signing keys withdrawn recently; drop them from any cached JWKS.
+	RevokedKeys *[]string           `json:"revoked_keys,omitempty"`
+	Sessions    []SessionRevocation `json:"sessions"`
+	Users       []UserRevocation    `json:"users"`
+}
+
+// Role defines model for Role.
+type Role struct {
+	Description string             `json:"description"`
+	Id          openapi_types.UUID `json:"id"`
+
+	// Key What apps check for, e.g. `billing:admin`. Immutable.
+	Key         string   `json:"key"`
+	Name        string   `json:"name"`
+	Permissions []string `json:"permissions"`
+}
+
+// RoleInput defines model for RoleInput.
+type RoleInput struct {
+	Description *string   `json:"description,omitempty"`
+	Key         string    `json:"key"`
+	Name        string    `json:"name"`
+	Permissions *[]string `json:"permissions,omitempty"`
+}
+
+// RoleList defines model for RoleList.
+type RoleList struct {
+	Data []Role `json:"data"`
+}
+
+// RoleRef defines model for RoleRef.
+type RoleRef struct {
+	// Role The role key.
+	Role string `json:"role"`
+}
+
+// RoleUpdate defines model for RoleUpdate.
+type RoleUpdate struct {
+	Description *string   `json:"description,omitempty"`
+	Name        *string   `json:"name,omitempty"`
+	Permissions *[]string `json:"permissions,omitempty"`
 }
 
 // Session defines model for Session.
@@ -878,20 +1436,24 @@ type Session struct {
 	Current bool `json:"current"`
 
 	// DeviceLabel Examples: Chrome on macOS
-	DeviceLabel  *string            `json:"device_label,omitempty"`
-	ExpiresAt    time.Time          `json:"expires_at"`
-	Id           openapi_types.UUID `json:"id"`
-	Ip           *string            `json:"ip,omitempty"`
-	LastActiveAt time.Time          `json:"last_active_at"`
+	DeviceLabel *string            `json:"device_label,omitempty"`
+	ExpiresAt   time.Time          `json:"expires_at"`
+	Id          openapi_types.UUID `json:"id"`
+
+	// Impersonated True when an operator opened this session to act as the user (support).
+	Impersonated *bool     `json:"impersonated,omitempty"`
+	Ip           *string   `json:"ip,omitempty"`
+	LastActiveAt time.Time `json:"last_active_at"`
 
 	// Location Approximate location derived from the IP address.
 	//
 	// Examples: Accra, GH
-	Location      *string            `json:"location,omitempty"`
-	RevokedAt     *time.Time         `json:"revoked_at,omitempty"`
-	RevokedReason *RevocationReason  `json:"revoked_reason,omitempty"`
-	UserAgent     *string            `json:"user_agent,omitempty"`
-	UserId        openapi_types.UUID `json:"user_id"`
+	Location      *string             `json:"location,omitempty"`
+	OrgId         *openapi_types.UUID `json:"org_id,omitempty"`
+	RevokedAt     *time.Time          `json:"revoked_at,omitempty"`
+	RevokedReason *RevocationReason   `json:"revoked_reason,omitempty"`
+	UserAgent     *string             `json:"user_agent,omitempty"`
+	UserId        openapi_types.UUID  `json:"user_id"`
 }
 
 // SessionList defines model for SessionList.
@@ -917,10 +1479,39 @@ type SignUpRequest struct {
 	Password Password `json:"password"`
 }
 
+// SigningKey defines model for SigningKey.
+type SigningKey struct {
+	ActivatedAt *time.Time       `json:"activated_at,omitempty"`
+	Alg         string           `json:"alg"`
+	CreatedAt   time.Time        `json:"created_at"`
+	Kid         string           `json:"kid"`
+	RetiredAt   *time.Time       `json:"retired_at,omitempty"`
+	RevokedAt   *time.Time       `json:"revoked_at,omitempty"`
+	Status      SigningKeyStatus `json:"status"`
+}
+
+// SigningKeyStatus defines model for SigningKey.Status.
+type SigningKeyStatus string
+
+// SigningKeyList defines model for SigningKeyList.
+type SigningKeyList struct {
+	Data []SigningKey `json:"data"`
+}
+
 // SigningKeyRotation defines model for SigningKeyRotation.
 type SigningKeyRotation struct {
 	// ActiveKid Key ID now used to sign tokens.
 	ActiveKid string `json:"active_kid"`
+}
+
+// SwitchOrganizationRequest defines model for SwitchOrganizationRequest.
+type SwitchOrganizationRequest struct {
+	OrgId *openapi_types.UUID `json:"org_id"`
+}
+
+// TokenRequest defines model for TokenRequest.
+type TokenRequest struct {
+	Token string `json:"token"`
 }
 
 // TokenSettings Per-app overrides, in seconds. Omitted values use the server defaults.
@@ -988,6 +1579,51 @@ type VerifyEmailRequest struct {
 	Token string `json:"token"`
 }
 
+// Webhook defines model for Webhook.
+type Webhook struct {
+	CreatedAt   time.Time `json:"created_at"`
+	Description string    `json:"description"`
+	Enabled     bool      `json:"enabled"`
+
+	// EventTypes Empty means every event type.
+	EventTypes []string           `json:"event_types"`
+	Id         openapi_types.UUID `json:"id"`
+	UpdatedAt  time.Time          `json:"updated_at"`
+	Url        string             `json:"url"`
+}
+
+// WebhookCreated defines model for WebhookCreated.
+type WebhookCreated struct {
+	// Secret The signing secret (`whsec_…`). Shown once.
+	Secret  *string `json:"secret,omitempty"`
+	Webhook Webhook `json:"webhook"`
+}
+
+// WebhookInput defines model for WebhookInput.
+type WebhookInput struct {
+	Description *string   `json:"description,omitempty"`
+	Enabled     *bool     `json:"enabled,omitempty"`
+	EventTypes  *[]string `json:"event_types,omitempty"`
+	Url         string    `json:"url"`
+}
+
+// WebhookList defines model for WebhookList.
+type WebhookList struct {
+	Data []Webhook `json:"data"`
+
+	// EventTypes Every event type an endpoint can subscribe to.
+	EventTypes []string `json:"event_types"`
+}
+
+// WebhookUpdate defines model for WebhookUpdate.
+type WebhookUpdate struct {
+	Description  *string   `json:"description,omitempty"`
+	Enabled      *bool     `json:"enabled,omitempty"`
+	EventTypes   *[]string `json:"event_types,omitempty"`
+	RotateSecret *bool     `json:"rotate_secret,omitempty"`
+	Url          *string   `json:"url,omitempty"`
+}
+
 // ApiKeyId defines model for ApiKeyId.
 type ApiKeyId = openapi_types.UUID
 
@@ -1006,8 +1642,14 @@ type FactorId = openapi_types.UUID
 // IdempotencyKey defines model for IdempotencyKey.
 type IdempotencyKey = string
 
+// IdentityId defines model for IdentityId.
+type IdentityId = openapi_types.UUID
+
 // Limit defines model for Limit.
 type Limit = int
+
+// OrgId defines model for OrgId.
+type OrgId = openapi_types.UUID
 
 // Provider defines model for Provider.
 type Provider = string
@@ -1018,8 +1660,14 @@ type ProviderId = openapi_types.UUID
 // SessionId defines model for SessionId.
 type SessionId = openapi_types.UUID
 
+// TemplateKind defines model for TemplateKind.
+type TemplateKind = string
+
 // UserId defines model for UserId.
 type UserId = openapi_types.UUID
+
+// WebhookId defines model for WebhookId.
+type WebhookId = openapi_types.UUID
 
 // BadRequest RFC 9457 Problem Details.
 type BadRequest = Problem
@@ -1070,6 +1718,12 @@ type AdminListAuditEventsParams struct {
 	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
+// AdminListOrgsParams defines parameters for AdminListOrgs.
+type AdminListOrgsParams struct {
+	Q     *string `form:"q,omitempty" json:"q,omitempty"`
+	Limit *Limit  `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
 // AdminCreateProviderParams defines parameters for AdminCreateProvider.
 type AdminCreateProviderParams struct {
 	// IdempotencyKey Unique value per logical request. Retrying with the same key returns
@@ -1100,6 +1754,14 @@ type AdminCreateUserParams struct {
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
 }
 
+// AdminExportUsersParams defines parameters for AdminExportUsers.
+type AdminExportUsersParams struct {
+	Format *AdminExportUsersParamsFormat `form:"format,omitempty" json:"format,omitempty"`
+}
+
+// AdminExportUsersParamsFormat defines parameters for AdminExportUsers.
+type AdminExportUsersParamsFormat string
+
 // AdminDeleteUserParams defines parameters for AdminDeleteUser.
 type AdminDeleteUserParams struct {
 	Hard *bool `form:"hard,omitempty" json:"hard,omitempty"`
@@ -1108,6 +1770,11 @@ type AdminDeleteUserParams struct {
 // AdminListUserSessionsParams defines parameters for AdminListUserSessions.
 type AdminListUserSessionsParams struct {
 	IncludeRevoked *bool `form:"include_revoked,omitempty" json:"include_revoked,omitempty"`
+}
+
+// AdminListWebhookDeliveriesParams defines parameters for AdminListWebhookDeliveries.
+type AdminListWebhookDeliveriesParams struct {
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // RevokeMySessionsParams defines parameters for RevokeMySessions.
@@ -1168,17 +1835,71 @@ type AdminCreateAppJSONRequestBody = AppInput
 // AdminUpdateAppJSONRequestBody defines body for AdminUpdateApp for application/json ContentType.
 type AdminUpdateAppJSONRequestBody = AppUpdate
 
+// AdminSetEmailTemplateJSONRequestBody defines body for AdminSetEmailTemplate for application/json ContentType.
+type AdminSetEmailTemplateJSONRequestBody = EmailTemplateInput
+
+// AdminPreviewEmailTemplateJSONRequestBody defines body for AdminPreviewEmailTemplate for application/json ContentType.
+type AdminPreviewEmailTemplateJSONRequestBody = EmailTemplateInput
+
+// AdminIntrospectJSONRequestBody defines body for AdminIntrospect for application/json ContentType.
+type AdminIntrospectJSONRequestBody = IntrospectRequest
+
+// AdminIntrospectFormdataRequestBody defines body for AdminIntrospect for application/x-www-form-urlencoded ContentType.
+type AdminIntrospectFormdataRequestBody = IntrospectRequest
+
+// AdminSetOperatorRoleJSONRequestBody defines body for AdminSetOperatorRole for application/json ContentType.
+type AdminSetOperatorRoleJSONRequestBody = OperatorRoleRequest
+
+// AdminCreateOrgJSONRequestBody defines body for AdminCreateOrg for application/json ContentType.
+type AdminCreateOrgJSONRequestBody = OrganizationInput
+
+// AdminUpdateOrgJSONRequestBody defines body for AdminUpdateOrg for application/json ContentType.
+type AdminUpdateOrgJSONRequestBody = OrganizationUpdate
+
+// AdminInviteOrgMemberJSONRequestBody defines body for AdminInviteOrgMember for application/json ContentType.
+type AdminInviteOrgMemberJSONRequestBody = InvitationInput
+
+// AdminSetOrgMemberJSONRequestBody defines body for AdminSetOrgMember for application/json ContentType.
+type AdminSetOrgMemberJSONRequestBody = RoleRef
+
 // AdminCreateProviderJSONRequestBody defines body for AdminCreateProvider for application/json ContentType.
 type AdminCreateProviderJSONRequestBody = ProviderInput
 
 // AdminUpdateProviderJSONRequestBody defines body for AdminUpdateProvider for application/json ContentType.
 type AdminUpdateProviderJSONRequestBody = ProviderUpdate
 
+// AdminCreateRoleJSONRequestBody defines body for AdminCreateRole for application/json ContentType.
+type AdminCreateRoleJSONRequestBody = RoleInput
+
+// AdminUpdateRoleJSONRequestBody defines body for AdminUpdateRole for application/json ContentType.
+type AdminUpdateRoleJSONRequestBody = RoleUpdate
+
+// AdminBulkRevokeSessionsJSONRequestBody defines body for AdminBulkRevokeSessions for application/json ContentType.
+type AdminBulkRevokeSessionsJSONRequestBody = BulkRevokeRequest
+
 // AdminCreateUserJSONRequestBody defines body for AdminCreateUser for application/json ContentType.
 type AdminCreateUserJSONRequestBody = AdminCreateUserRequest
 
+// AdminImportUsersJSONRequestBody defines body for AdminImportUsers for application/json ContentType.
+type AdminImportUsersJSONRequestBody = ImportRequest
+
 // AdminUpdateUserJSONRequestBody defines body for AdminUpdateUser for application/json ContentType.
 type AdminUpdateUserJSONRequestBody = AdminUpdateUserRequest
+
+// AdminForcePasswordResetJSONRequestBody defines body for AdminForcePasswordReset for application/json ContentType.
+type AdminForcePasswordResetJSONRequestBody = AppRef
+
+// AdminImpersonateUserJSONRequestBody defines body for AdminImpersonateUser for application/json ContentType.
+type AdminImpersonateUserJSONRequestBody = ImpersonateRequest
+
+// AdminGrantUserRoleJSONRequestBody defines body for AdminGrantUserRole for application/json ContentType.
+type AdminGrantUserRoleJSONRequestBody = RoleRef
+
+// AdminCreateWebhookJSONRequestBody defines body for AdminCreateWebhook for application/json ContentType.
+type AdminCreateWebhookJSONRequestBody = WebhookInput
+
+// AdminUpdateWebhookJSONRequestBody defines body for AdminUpdateWebhook for application/json ContentType.
+type AdminUpdateWebhookJSONRequestBody = WebhookUpdate
 
 // VerifyEmailJSONRequestBody defines body for VerifyEmail for application/json ContentType.
 type VerifyEmailJSONRequestBody = VerifyEmailRequest
@@ -1192,23 +1913,44 @@ type UpdateMeJSONRequestBody = UpdateMeRequest
 // ChangeMyEmailJSONRequestBody defines body for ChangeMyEmail for application/json ContentType.
 type ChangeMyEmailJSONRequestBody = ChangeEmailRequest
 
+// LinkMyIdentityJSONRequestBody defines body for LinkMyIdentity for application/json ContentType.
+type LinkMyIdentityJSONRequestBody = LinkIdentityRequest
+
+// AcceptInvitationJSONRequestBody defines body for AcceptInvitation for application/json ContentType.
+type AcceptInvitationJSONRequestBody = TokenRequest
+
 // EnrollTotpJSONRequestBody defines body for EnrollTotp for application/json ContentType.
 type EnrollTotpJSONRequestBody = EnrollTotpRequest
 
 // ConfirmTotpJSONRequestBody defines body for ConfirmTotp for application/json ContentType.
 type ConfirmTotpJSONRequestBody = ConfirmTotpRequest
 
+// SwitchMyOrganizationJSONRequestBody defines body for SwitchMyOrganization for application/json ContentType.
+type SwitchMyOrganizationJSONRequestBody = SwitchOrganizationRequest
+
 // ChangeMyPasswordJSONRequestBody defines body for ChangeMyPassword for application/json ContentType.
 type ChangeMyPasswordJSONRequestBody = ChangePasswordRequest
 
+// ReauthenticateJSONRequestBody defines body for Reauthenticate for application/json ContentType.
+type ReauthenticateJSONRequestBody = ReauthenticateRequest
+
 // VerifyMfaChallengeJSONRequestBody defines body for VerifyMfaChallenge for application/json ContentType.
 type VerifyMfaChallengeJSONRequestBody = MfaVerifyRequest
+
+// BeginPasskeyMfaJSONRequestBody defines body for BeginPasskeyMfa for application/json ContentType.
+type BeginPasskeyMfaJSONRequestBody = MfaTokenRequest
 
 // ForgotPasswordJSONRequestBody defines body for ForgotPassword for application/json ContentType.
 type ForgotPasswordJSONRequestBody = ForgotPasswordRequest
 
 // ResetPasswordJSONRequestBody defines body for ResetPassword for application/json ContentType.
 type ResetPasswordJSONRequestBody = ResetPasswordRequest
+
+// RequestMagicLinkJSONRequestBody defines body for RequestMagicLink for application/json ContentType.
+type RequestMagicLinkJSONRequestBody = MagicLinkRequest
+
+// VerifyMagicLinkJSONRequestBody defines body for VerifyMagicLink for application/json ContentType.
+type VerifyMagicLinkJSONRequestBody = MagicLinkVerifyRequest
 
 // SignInWithPasswordJSONRequestBody defines body for SignInWithPassword for application/json ContentType.
 type SignInWithPasswordJSONRequestBody = PasswordSignInRequest
@@ -1218,6 +1960,18 @@ type SignUpJSONRequestBody = SignUpRequest
 
 // RefreshTokenJSONRequestBody defines body for RefreshToken for application/json ContentType.
 type RefreshTokenJSONRequestBody = RefreshRequest
+
+// BeginPasskeySignInJSONRequestBody defines body for BeginPasskeySignIn for application/json ContentType.
+type BeginPasskeySignInJSONRequestBody = PasskeySignInBeginRequest
+
+// FinishPasskeySignInJSONRequestBody defines body for FinishPasskeySignIn for application/json ContentType.
+type FinishPasskeySignInJSONRequestBody = PasskeyResponse
+
+// BeginPasskeyRegistrationJSONRequestBody defines body for BeginPasskeyRegistration for application/json ContentType.
+type BeginPasskeyRegistrationJSONRequestBody = PasskeyRegisterBeginRequest
+
+// FinishPasskeyRegistrationJSONRequestBody defines body for FinishPasskeyRegistration for application/json ContentType.
+type FinishPasskeyRegistrationJSONRequestBody = PasskeyResponse
 
 // AsAuthTokens returns the union data inside the AuthResult as a AuthTokens
 func (t AuthResult) AsAuthTokens() (AuthTokens, error) {
@@ -1364,6 +2118,63 @@ type ServerInterface interface {
 	// AdminListAuditEvents Query the audit log
 	// (GET /v1/admin/audit-events)
 	AdminListAuditEvents(w http.ResponseWriter, r *http.Request, params AdminListAuditEventsParams)
+	// AdminListEmailTemplates List email templates
+	// (GET /v1/admin/email-templates)
+	AdminListEmailTemplates(w http.ResponseWriter, r *http.Request)
+	// AdminResetEmailTemplate Revert to the built-in template
+	// (DELETE /v1/admin/email-templates/{kind})
+	AdminResetEmailTemplate(w http.ResponseWriter, r *http.Request, kind TemplateKind)
+	// AdminSetEmailTemplate Override an email template
+	// (PUT /v1/admin/email-templates/{kind})
+	AdminSetEmailTemplate(w http.ResponseWriter, r *http.Request, kind TemplateKind)
+	// AdminPreviewEmailTemplate Preview a template
+	// (POST /v1/admin/email-templates/{kind}/preview)
+	AdminPreviewEmailTemplate(w http.ResponseWriter, r *http.Request, kind TemplateKind)
+	// AdminIntrospect Token introspection (RFC 7662)
+	// (POST /v1/admin/introspect)
+	AdminIntrospect(w http.ResponseWriter, r *http.Request)
+	// AdminWhoAmI What the caller may do
+	// (GET /v1/admin/me)
+	AdminWhoAmI(w http.ResponseWriter, r *http.Request)
+	// AdminListOperators List dashboard operators
+	// (GET /v1/admin/operators)
+	AdminListOperators(w http.ResponseWriter, r *http.Request)
+	// AdminSetOperatorRole Set a user's operator role
+	// (PUT /v1/admin/operators/{user_id})
+	AdminSetOperatorRole(w http.ResponseWriter, r *http.Request, userId UserId)
+	// AdminListOrgs List organizations
+	// (GET /v1/admin/orgs)
+	AdminListOrgs(w http.ResponseWriter, r *http.Request, params AdminListOrgsParams)
+	// AdminCreateOrg Create an organization
+	// (POST /v1/admin/orgs)
+	AdminCreateOrg(w http.ResponseWriter, r *http.Request)
+	// AdminDeleteOrg Delete an organization
+	// (DELETE /v1/admin/orgs/{org_id})
+	AdminDeleteOrg(w http.ResponseWriter, r *http.Request, orgId OrgId)
+	// AdminGetOrg Read an organization
+	// (GET /v1/admin/orgs/{org_id})
+	AdminGetOrg(w http.ResponseWriter, r *http.Request, orgId OrgId)
+	// AdminUpdateOrg Update an organization
+	// (PATCH /v1/admin/orgs/{org_id})
+	AdminUpdateOrg(w http.ResponseWriter, r *http.Request, orgId OrgId)
+	// AdminListOrgInvitations List pending invitations
+	// (GET /v1/admin/orgs/{org_id}/invitations)
+	AdminListOrgInvitations(w http.ResponseWriter, r *http.Request, orgId OrgId)
+	// AdminInviteOrgMember Invite someone by email
+	// (POST /v1/admin/orgs/{org_id}/invitations)
+	AdminInviteOrgMember(w http.ResponseWriter, r *http.Request, orgId OrgId)
+	// AdminRevokeOrgInvitation Cancel an invitation
+	// (DELETE /v1/admin/orgs/{org_id}/invitations/{invitation_id})
+	AdminRevokeOrgInvitation(w http.ResponseWriter, r *http.Request, orgId OrgId, invitationId openapi_types.UUID)
+	// AdminListOrgMembers List members
+	// (GET /v1/admin/orgs/{org_id}/members)
+	AdminListOrgMembers(w http.ResponseWriter, r *http.Request, orgId OrgId)
+	// AdminRemoveOrgMember Remove a member
+	// (DELETE /v1/admin/orgs/{org_id}/members/{user_id})
+	AdminRemoveOrgMember(w http.ResponseWriter, r *http.Request, orgId OrgId, userId UserId)
+	// AdminSetOrgMember Add a member or change their role
+	// (PUT /v1/admin/orgs/{org_id}/members/{user_id})
+	AdminSetOrgMember(w http.ResponseWriter, r *http.Request, orgId OrgId, userId UserId)
 	// AdminListProviders List OAuth providers
 	// (GET /v1/admin/providers)
 	AdminListProviders(w http.ResponseWriter, r *http.Request)
@@ -1379,18 +2190,45 @@ type ServerInterface interface {
 	// AdminUpdateProvider Update an OAuth provider
 	// (PATCH /v1/admin/providers/{provider_id})
 	AdminUpdateProvider(w http.ResponseWriter, r *http.Request, providerId ProviderId)
+	// AdminListRoles List roles
+	// (GET /v1/admin/roles)
+	AdminListRoles(w http.ResponseWriter, r *http.Request)
+	// AdminCreateRole Create a role
+	// (POST /v1/admin/roles)
+	AdminCreateRole(w http.ResponseWriter, r *http.Request)
+	// AdminDeleteRole Delete a role
+	// (DELETE /v1/admin/roles/{role_id})
+	AdminDeleteRole(w http.ResponseWriter, r *http.Request, roleId openapi_types.UUID)
+	// AdminUpdateRole Update a role
+	// (PATCH /v1/admin/roles/{role_id})
+	AdminUpdateRole(w http.ResponseWriter, r *http.Request, roleId openapi_types.UUID)
+	// AdminBulkRevokeSessions Revoke sessions in bulk
+	// (POST /v1/admin/sessions/revoke)
+	AdminBulkRevokeSessions(w http.ResponseWriter, r *http.Request)
 	// AdminRevokeSession Revoke a session
 	// (DELETE /v1/admin/sessions/{sid})
 	AdminRevokeSession(w http.ResponseWriter, r *http.Request, sid SessionId)
+	// AdminListSigningKeys List signing keys
+	// (GET /v1/admin/signing-keys)
+	AdminListSigningKeys(w http.ResponseWriter, r *http.Request)
 	// AdminRotateSigningKey Rotate the signing key
 	// (POST /v1/admin/signing-keys/rotate)
 	AdminRotateSigningKey(w http.ResponseWriter, r *http.Request)
+	// AdminRevokeSigningKey Revoke a compromised signing key
+	// (POST /v1/admin/signing-keys/{kid}/revoke)
+	AdminRevokeSigningKey(w http.ResponseWriter, r *http.Request, kid string)
 	// AdminListUsers List and search users
 	// (GET /v1/admin/users)
 	AdminListUsers(w http.ResponseWriter, r *http.Request, params AdminListUsersParams)
 	// AdminCreateUser Create a user
 	// (POST /v1/admin/users)
 	AdminCreateUser(w http.ResponseWriter, r *http.Request, params AdminCreateUserParams)
+	// AdminExportUsers Export all users
+	// (GET /v1/admin/users/export)
+	AdminExportUsers(w http.ResponseWriter, r *http.Request, params AdminExportUsersParams)
+	// AdminImportUsers Import users
+	// (POST /v1/admin/users/import)
+	AdminImportUsers(w http.ResponseWriter, r *http.Request)
 	// AdminDeleteUser Delete a user
 	// (DELETE /v1/admin/users/{user_id})
 	AdminDeleteUser(w http.ResponseWriter, r *http.Request, userId UserId, params AdminDeleteUserParams)
@@ -1400,12 +2238,63 @@ type ServerInterface interface {
 	// AdminUpdateUser Update a user
 	// (PATCH /v1/admin/users/{user_id})
 	AdminUpdateUser(w http.ResponseWriter, r *http.Request, userId UserId)
+	// AdminDisableUser Disable an account
+	// (POST /v1/admin/users/{user_id}/disable)
+	AdminDisableUser(w http.ResponseWriter, r *http.Request, userId UserId)
+	// AdminEnableUser Enable an account
+	// (POST /v1/admin/users/{user_id}/enable)
+	AdminEnableUser(w http.ResponseWriter, r *http.Request, userId UserId)
+	// AdminExportUserData Export one user's data (GDPR)
+	// (GET /v1/admin/users/{user_id}/export)
+	AdminExportUserData(w http.ResponseWriter, r *http.Request, userId UserId)
+	// AdminForcePasswordReset Force a password reset
+	// (POST /v1/admin/users/{user_id}/force-reset)
+	AdminForcePasswordReset(w http.ResponseWriter, r *http.Request, userId UserId)
+	// AdminImpersonateUser Sign in as a user (support)
+	// (POST /v1/admin/users/{user_id}/impersonate)
+	AdminImpersonateUser(w http.ResponseWriter, r *http.Request, userId UserId)
+	// AdminResetMfa Remove all second factors
+	// (POST /v1/admin/users/{user_id}/reset-mfa)
+	AdminResetMfa(w http.ResponseWriter, r *http.Request, userId UserId)
+	// AdminListUserRoles List a user's global roles
+	// (GET /v1/admin/users/{user_id}/roles)
+	AdminListUserRoles(w http.ResponseWriter, r *http.Request, userId UserId)
+	// AdminGrantUserRole Grant a global role
+	// (POST /v1/admin/users/{user_id}/roles)
+	AdminGrantUserRole(w http.ResponseWriter, r *http.Request, userId UserId)
+	// AdminRevokeUserRole Remove a global role
+	// (DELETE /v1/admin/users/{user_id}/roles/{role_key})
+	AdminRevokeUserRole(w http.ResponseWriter, r *http.Request, userId UserId, roleKey string)
 	// AdminRevokeUserSessions Revoke all of a user's sessions
 	// (DELETE /v1/admin/users/{user_id}/sessions)
 	AdminRevokeUserSessions(w http.ResponseWriter, r *http.Request, userId UserId)
 	// AdminListUserSessions List a user's sessions
 	// (GET /v1/admin/users/{user_id}/sessions)
 	AdminListUserSessions(w http.ResponseWriter, r *http.Request, userId UserId, params AdminListUserSessionsParams)
+	// AdminListWebhooks List webhook endpoints
+	// (GET /v1/admin/webhooks)
+	AdminListWebhooks(w http.ResponseWriter, r *http.Request)
+	// AdminCreateWebhook Add a webhook endpoint
+	// (POST /v1/admin/webhooks)
+	AdminCreateWebhook(w http.ResponseWriter, r *http.Request)
+	// AdminReplayDelivery Send an event again
+	// (POST /v1/admin/webhooks/deliveries/{delivery_id}/replay)
+	AdminReplayDelivery(w http.ResponseWriter, r *http.Request, deliveryId openapi_types.UUID)
+	// AdminDeleteWebhook Delete a webhook endpoint
+	// (DELETE /v1/admin/webhooks/{webhook_id})
+	AdminDeleteWebhook(w http.ResponseWriter, r *http.Request, webhookId WebhookId)
+	// AdminGetWebhook Read a webhook endpoint
+	// (GET /v1/admin/webhooks/{webhook_id})
+	AdminGetWebhook(w http.ResponseWriter, r *http.Request, webhookId WebhookId)
+	// AdminUpdateWebhook Update a webhook endpoint
+	// (PATCH /v1/admin/webhooks/{webhook_id})
+	AdminUpdateWebhook(w http.ResponseWriter, r *http.Request, webhookId WebhookId)
+	// AdminListWebhookDeliveries Recent deliveries
+	// (GET /v1/admin/webhooks/{webhook_id}/deliveries)
+	AdminListWebhookDeliveries(w http.ResponseWriter, r *http.Request, webhookId WebhookId, params AdminListWebhookDeliveriesParams)
+	// AdminTestWebhook Send a test event
+	// (POST /v1/admin/webhooks/{webhook_id}/test)
+	AdminTestWebhook(w http.ResponseWriter, r *http.Request, webhookId WebhookId)
 	// GetPublicApp Public app information
 	// (GET /v1/apps/{app_id})
 	GetPublicApp(w http.ResponseWriter, r *http.Request, appId AppId)
@@ -1430,6 +2319,21 @@ type ServerInterface interface {
 	// ChangeMyEmail Start an email change
 	// (POST /v1/me/email)
 	ChangeMyEmail(w http.ResponseWriter, r *http.Request)
+	// ExportMyData Download my data
+	// (GET /v1/me/export)
+	ExportMyData(w http.ResponseWriter, r *http.Request)
+	// ListMyIdentities List my sign-in methods
+	// (GET /v1/me/identities)
+	ListMyIdentities(w http.ResponseWriter, r *http.Request)
+	// UnlinkMyIdentity Remove a sign-in method
+	// (DELETE /v1/me/identities/{identity_id})
+	UnlinkMyIdentity(w http.ResponseWriter, r *http.Request, identityId IdentityId)
+	// LinkMyIdentity Start linking a social account
+	// (POST /v1/me/identities/{provider}/link)
+	LinkMyIdentity(w http.ResponseWriter, r *http.Request, provider Provider)
+	// AcceptInvitation Accept an organization invitation
+	// (POST /v1/me/invitations/accept)
+	AcceptInvitation(w http.ResponseWriter, r *http.Request)
 	// ListMyMfaFactors List my MFA factors
 	// (GET /v1/me/mfa)
 	ListMyMfaFactors(w http.ResponseWriter, r *http.Request)
@@ -1445,9 +2349,18 @@ type ServerInterface interface {
 	// DeleteMyMfaFactor Remove an MFA factor
 	// (DELETE /v1/me/mfa/{factor_id})
 	DeleteMyMfaFactor(w http.ResponseWriter, r *http.Request, factorId FactorId)
+	// SwitchMyOrganization Choose the active organization
+	// (PUT /v1/me/organization)
+	SwitchMyOrganization(w http.ResponseWriter, r *http.Request)
+	// ListMyOrganizations List my organizations
+	// (GET /v1/me/organizations)
+	ListMyOrganizations(w http.ResponseWriter, r *http.Request)
 	// ChangeMyPassword Change my password
 	// (POST /v1/me/password)
 	ChangeMyPassword(w http.ResponseWriter, r *http.Request)
+	// Reauthenticate Confirm it's still you (step-up)
+	// (POST /v1/me/reauthenticate)
+	Reauthenticate(w http.ResponseWriter, r *http.Request)
 	// RevokeMySessions Sign out everywhere
 	// (DELETE /v1/me/sessions)
 	RevokeMySessions(w http.ResponseWriter, r *http.Request, params RevokeMySessionsParams)
@@ -1460,6 +2373,9 @@ type ServerInterface interface {
 	// VerifyMfaChallenge Complete an MFA challenge
 	// (POST /v1/mfa/challenge/verify)
 	VerifyMfaChallenge(w http.ResponseWriter, r *http.Request)
+	// BeginPasskeyMfa Use a passkey as the second step
+	// (POST /v1/mfa/challenge/webauthn)
+	BeginPasskeyMfa(w http.ResponseWriter, r *http.Request)
 	// BeginOAuth Begin social login
 	// (GET /v1/oauth/{provider}/authorize)
 	BeginOAuth(w http.ResponseWriter, r *http.Request, provider Provider, params BeginOAuthParams)
@@ -1478,6 +2394,12 @@ type ServerInterface interface {
 	// StreamRevocations Revocation stream (SSE)
 	// (GET /v1/revocations/stream)
 	StreamRevocations(w http.ResponseWriter, r *http.Request, params StreamRevocationsParams)
+	// RequestMagicLink Email a sign-in link
+	// (POST /v1/signin/magic-link)
+	RequestMagicLink(w http.ResponseWriter, r *http.Request)
+	// VerifyMagicLink Sign in with a magic link
+	// (POST /v1/signin/magic-link/verify)
+	VerifyMagicLink(w http.ResponseWriter, r *http.Request)
 	// SignInWithPassword Password sign-in
 	// (POST /v1/signin/password)
 	SignInWithPassword(w http.ResponseWriter, r *http.Request)
@@ -1490,6 +2412,18 @@ type ServerInterface interface {
 	// RefreshToken Rotate the refresh token
 	// (POST /v1/token/refresh)
 	RefreshToken(w http.ResponseWriter, r *http.Request, params RefreshTokenParams)
+	// BeginPasskeySignIn Start a passkey sign-in
+	// (POST /v1/webauthn/login/begin)
+	BeginPasskeySignIn(w http.ResponseWriter, r *http.Request)
+	// FinishPasskeySignIn Finish a passkey sign-in
+	// (POST /v1/webauthn/login/finish)
+	FinishPasskeySignIn(w http.ResponseWriter, r *http.Request)
+	// BeginPasskeyRegistration Start adding a passkey
+	// (POST /v1/webauthn/register/begin)
+	BeginPasskeyRegistration(w http.ResponseWriter, r *http.Request)
+	// FinishPasskeyRegistration Finish adding a passkey
+	// (POST /v1/webauthn/register/finish)
+	FinishPasskeyRegistration(w http.ResponseWriter, r *http.Request)
 }
 
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
@@ -1580,6 +2514,120 @@ func (_ Unimplemented) AdminListAuditEvents(w http.ResponseWriter, r *http.Reque
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// AdminListEmailTemplates List email templates
+// (GET /v1/admin/email-templates)
+func (_ Unimplemented) AdminListEmailTemplates(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminResetEmailTemplate Revert to the built-in template
+// (DELETE /v1/admin/email-templates/{kind})
+func (_ Unimplemented) AdminResetEmailTemplate(w http.ResponseWriter, r *http.Request, kind TemplateKind) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminSetEmailTemplate Override an email template
+// (PUT /v1/admin/email-templates/{kind})
+func (_ Unimplemented) AdminSetEmailTemplate(w http.ResponseWriter, r *http.Request, kind TemplateKind) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminPreviewEmailTemplate Preview a template
+// (POST /v1/admin/email-templates/{kind}/preview)
+func (_ Unimplemented) AdminPreviewEmailTemplate(w http.ResponseWriter, r *http.Request, kind TemplateKind) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminIntrospect Token introspection (RFC 7662)
+// (POST /v1/admin/introspect)
+func (_ Unimplemented) AdminIntrospect(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminWhoAmI What the caller may do
+// (GET /v1/admin/me)
+func (_ Unimplemented) AdminWhoAmI(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminListOperators List dashboard operators
+// (GET /v1/admin/operators)
+func (_ Unimplemented) AdminListOperators(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminSetOperatorRole Set a user's operator role
+// (PUT /v1/admin/operators/{user_id})
+func (_ Unimplemented) AdminSetOperatorRole(w http.ResponseWriter, r *http.Request, userId UserId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminListOrgs List organizations
+// (GET /v1/admin/orgs)
+func (_ Unimplemented) AdminListOrgs(w http.ResponseWriter, r *http.Request, params AdminListOrgsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminCreateOrg Create an organization
+// (POST /v1/admin/orgs)
+func (_ Unimplemented) AdminCreateOrg(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminDeleteOrg Delete an organization
+// (DELETE /v1/admin/orgs/{org_id})
+func (_ Unimplemented) AdminDeleteOrg(w http.ResponseWriter, r *http.Request, orgId OrgId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminGetOrg Read an organization
+// (GET /v1/admin/orgs/{org_id})
+func (_ Unimplemented) AdminGetOrg(w http.ResponseWriter, r *http.Request, orgId OrgId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminUpdateOrg Update an organization
+// (PATCH /v1/admin/orgs/{org_id})
+func (_ Unimplemented) AdminUpdateOrg(w http.ResponseWriter, r *http.Request, orgId OrgId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminListOrgInvitations List pending invitations
+// (GET /v1/admin/orgs/{org_id}/invitations)
+func (_ Unimplemented) AdminListOrgInvitations(w http.ResponseWriter, r *http.Request, orgId OrgId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminInviteOrgMember Invite someone by email
+// (POST /v1/admin/orgs/{org_id}/invitations)
+func (_ Unimplemented) AdminInviteOrgMember(w http.ResponseWriter, r *http.Request, orgId OrgId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminRevokeOrgInvitation Cancel an invitation
+// (DELETE /v1/admin/orgs/{org_id}/invitations/{invitation_id})
+func (_ Unimplemented) AdminRevokeOrgInvitation(w http.ResponseWriter, r *http.Request, orgId OrgId, invitationId openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminListOrgMembers List members
+// (GET /v1/admin/orgs/{org_id}/members)
+func (_ Unimplemented) AdminListOrgMembers(w http.ResponseWriter, r *http.Request, orgId OrgId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminRemoveOrgMember Remove a member
+// (DELETE /v1/admin/orgs/{org_id}/members/{user_id})
+func (_ Unimplemented) AdminRemoveOrgMember(w http.ResponseWriter, r *http.Request, orgId OrgId, userId UserId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminSetOrgMember Add a member or change their role
+// (PUT /v1/admin/orgs/{org_id}/members/{user_id})
+func (_ Unimplemented) AdminSetOrgMember(w http.ResponseWriter, r *http.Request, orgId OrgId, userId UserId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // AdminListProviders List OAuth providers
 // (GET /v1/admin/providers)
 func (_ Unimplemented) AdminListProviders(w http.ResponseWriter, r *http.Request) {
@@ -1610,15 +2658,57 @@ func (_ Unimplemented) AdminUpdateProvider(w http.ResponseWriter, r *http.Reques
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// AdminListRoles List roles
+// (GET /v1/admin/roles)
+func (_ Unimplemented) AdminListRoles(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminCreateRole Create a role
+// (POST /v1/admin/roles)
+func (_ Unimplemented) AdminCreateRole(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminDeleteRole Delete a role
+// (DELETE /v1/admin/roles/{role_id})
+func (_ Unimplemented) AdminDeleteRole(w http.ResponseWriter, r *http.Request, roleId openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminUpdateRole Update a role
+// (PATCH /v1/admin/roles/{role_id})
+func (_ Unimplemented) AdminUpdateRole(w http.ResponseWriter, r *http.Request, roleId openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminBulkRevokeSessions Revoke sessions in bulk
+// (POST /v1/admin/sessions/revoke)
+func (_ Unimplemented) AdminBulkRevokeSessions(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // AdminRevokeSession Revoke a session
 // (DELETE /v1/admin/sessions/{sid})
 func (_ Unimplemented) AdminRevokeSession(w http.ResponseWriter, r *http.Request, sid SessionId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// AdminListSigningKeys List signing keys
+// (GET /v1/admin/signing-keys)
+func (_ Unimplemented) AdminListSigningKeys(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // AdminRotateSigningKey Rotate the signing key
 // (POST /v1/admin/signing-keys/rotate)
 func (_ Unimplemented) AdminRotateSigningKey(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminRevokeSigningKey Revoke a compromised signing key
+// (POST /v1/admin/signing-keys/{kid}/revoke)
+func (_ Unimplemented) AdminRevokeSigningKey(w http.ResponseWriter, r *http.Request, kid string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1631,6 +2721,18 @@ func (_ Unimplemented) AdminListUsers(w http.ResponseWriter, r *http.Request, pa
 // AdminCreateUser Create a user
 // (POST /v1/admin/users)
 func (_ Unimplemented) AdminCreateUser(w http.ResponseWriter, r *http.Request, params AdminCreateUserParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminExportUsers Export all users
+// (GET /v1/admin/users/export)
+func (_ Unimplemented) AdminExportUsers(w http.ResponseWriter, r *http.Request, params AdminExportUsersParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminImportUsers Import users
+// (POST /v1/admin/users/import)
+func (_ Unimplemented) AdminImportUsers(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1652,6 +2754,60 @@ func (_ Unimplemented) AdminUpdateUser(w http.ResponseWriter, r *http.Request, u
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// AdminDisableUser Disable an account
+// (POST /v1/admin/users/{user_id}/disable)
+func (_ Unimplemented) AdminDisableUser(w http.ResponseWriter, r *http.Request, userId UserId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminEnableUser Enable an account
+// (POST /v1/admin/users/{user_id}/enable)
+func (_ Unimplemented) AdminEnableUser(w http.ResponseWriter, r *http.Request, userId UserId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminExportUserData Export one user's data (GDPR)
+// (GET /v1/admin/users/{user_id}/export)
+func (_ Unimplemented) AdminExportUserData(w http.ResponseWriter, r *http.Request, userId UserId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminForcePasswordReset Force a password reset
+// (POST /v1/admin/users/{user_id}/force-reset)
+func (_ Unimplemented) AdminForcePasswordReset(w http.ResponseWriter, r *http.Request, userId UserId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminImpersonateUser Sign in as a user (support)
+// (POST /v1/admin/users/{user_id}/impersonate)
+func (_ Unimplemented) AdminImpersonateUser(w http.ResponseWriter, r *http.Request, userId UserId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminResetMfa Remove all second factors
+// (POST /v1/admin/users/{user_id}/reset-mfa)
+func (_ Unimplemented) AdminResetMfa(w http.ResponseWriter, r *http.Request, userId UserId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminListUserRoles List a user's global roles
+// (GET /v1/admin/users/{user_id}/roles)
+func (_ Unimplemented) AdminListUserRoles(w http.ResponseWriter, r *http.Request, userId UserId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminGrantUserRole Grant a global role
+// (POST /v1/admin/users/{user_id}/roles)
+func (_ Unimplemented) AdminGrantUserRole(w http.ResponseWriter, r *http.Request, userId UserId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminRevokeUserRole Remove a global role
+// (DELETE /v1/admin/users/{user_id}/roles/{role_key})
+func (_ Unimplemented) AdminRevokeUserRole(w http.ResponseWriter, r *http.Request, userId UserId, roleKey string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // AdminRevokeUserSessions Revoke all of a user's sessions
 // (DELETE /v1/admin/users/{user_id}/sessions)
 func (_ Unimplemented) AdminRevokeUserSessions(w http.ResponseWriter, r *http.Request, userId UserId) {
@@ -1661,6 +2817,54 @@ func (_ Unimplemented) AdminRevokeUserSessions(w http.ResponseWriter, r *http.Re
 // AdminListUserSessions List a user's sessions
 // (GET /v1/admin/users/{user_id}/sessions)
 func (_ Unimplemented) AdminListUserSessions(w http.ResponseWriter, r *http.Request, userId UserId, params AdminListUserSessionsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminListWebhooks List webhook endpoints
+// (GET /v1/admin/webhooks)
+func (_ Unimplemented) AdminListWebhooks(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminCreateWebhook Add a webhook endpoint
+// (POST /v1/admin/webhooks)
+func (_ Unimplemented) AdminCreateWebhook(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminReplayDelivery Send an event again
+// (POST /v1/admin/webhooks/deliveries/{delivery_id}/replay)
+func (_ Unimplemented) AdminReplayDelivery(w http.ResponseWriter, r *http.Request, deliveryId openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminDeleteWebhook Delete a webhook endpoint
+// (DELETE /v1/admin/webhooks/{webhook_id})
+func (_ Unimplemented) AdminDeleteWebhook(w http.ResponseWriter, r *http.Request, webhookId WebhookId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminGetWebhook Read a webhook endpoint
+// (GET /v1/admin/webhooks/{webhook_id})
+func (_ Unimplemented) AdminGetWebhook(w http.ResponseWriter, r *http.Request, webhookId WebhookId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminUpdateWebhook Update a webhook endpoint
+// (PATCH /v1/admin/webhooks/{webhook_id})
+func (_ Unimplemented) AdminUpdateWebhook(w http.ResponseWriter, r *http.Request, webhookId WebhookId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminListWebhookDeliveries Recent deliveries
+// (GET /v1/admin/webhooks/{webhook_id}/deliveries)
+func (_ Unimplemented) AdminListWebhookDeliveries(w http.ResponseWriter, r *http.Request, webhookId WebhookId, params AdminListWebhookDeliveriesParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminTestWebhook Send a test event
+// (POST /v1/admin/webhooks/{webhook_id}/test)
+func (_ Unimplemented) AdminTestWebhook(w http.ResponseWriter, r *http.Request, webhookId WebhookId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1712,6 +2916,36 @@ func (_ Unimplemented) ChangeMyEmail(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// ExportMyData Download my data
+// (GET /v1/me/export)
+func (_ Unimplemented) ExportMyData(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListMyIdentities List my sign-in methods
+// (GET /v1/me/identities)
+func (_ Unimplemented) ListMyIdentities(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UnlinkMyIdentity Remove a sign-in method
+// (DELETE /v1/me/identities/{identity_id})
+func (_ Unimplemented) UnlinkMyIdentity(w http.ResponseWriter, r *http.Request, identityId IdentityId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// LinkMyIdentity Start linking a social account
+// (POST /v1/me/identities/{provider}/link)
+func (_ Unimplemented) LinkMyIdentity(w http.ResponseWriter, r *http.Request, provider Provider) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AcceptInvitation Accept an organization invitation
+// (POST /v1/me/invitations/accept)
+func (_ Unimplemented) AcceptInvitation(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // ListMyMfaFactors List my MFA factors
 // (GET /v1/me/mfa)
 func (_ Unimplemented) ListMyMfaFactors(w http.ResponseWriter, r *http.Request) {
@@ -1742,9 +2976,27 @@ func (_ Unimplemented) DeleteMyMfaFactor(w http.ResponseWriter, r *http.Request,
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// SwitchMyOrganization Choose the active organization
+// (PUT /v1/me/organization)
+func (_ Unimplemented) SwitchMyOrganization(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListMyOrganizations List my organizations
+// (GET /v1/me/organizations)
+func (_ Unimplemented) ListMyOrganizations(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // ChangeMyPassword Change my password
 // (POST /v1/me/password)
 func (_ Unimplemented) ChangeMyPassword(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Reauthenticate Confirm it's still you (step-up)
+// (POST /v1/me/reauthenticate)
+func (_ Unimplemented) Reauthenticate(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1769,6 +3021,12 @@ func (_ Unimplemented) RevokeMySession(w http.ResponseWriter, r *http.Request, s
 // VerifyMfaChallenge Complete an MFA challenge
 // (POST /v1/mfa/challenge/verify)
 func (_ Unimplemented) VerifyMfaChallenge(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// BeginPasskeyMfa Use a passkey as the second step
+// (POST /v1/mfa/challenge/webauthn)
+func (_ Unimplemented) BeginPasskeyMfa(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -1808,6 +3066,18 @@ func (_ Unimplemented) StreamRevocations(w http.ResponseWriter, r *http.Request,
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// RequestMagicLink Email a sign-in link
+// (POST /v1/signin/magic-link)
+func (_ Unimplemented) RequestMagicLink(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// VerifyMagicLink Sign in with a magic link
+// (POST /v1/signin/magic-link/verify)
+func (_ Unimplemented) VerifyMagicLink(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // SignInWithPassword Password sign-in
 // (POST /v1/signin/password)
 func (_ Unimplemented) SignInWithPassword(w http.ResponseWriter, r *http.Request) {
@@ -1829,6 +3099,30 @@ func (_ Unimplemented) SignUp(w http.ResponseWriter, r *http.Request) {
 // RefreshToken Rotate the refresh token
 // (POST /v1/token/refresh)
 func (_ Unimplemented) RefreshToken(w http.ResponseWriter, r *http.Request, params RefreshTokenParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// BeginPasskeySignIn Start a passkey sign-in
+// (POST /v1/webauthn/login/begin)
+func (_ Unimplemented) BeginPasskeySignIn(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// FinishPasskeySignIn Finish a passkey sign-in
+// (POST /v1/webauthn/login/finish)
+func (_ Unimplemented) FinishPasskeySignIn(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// BeginPasskeyRegistration Start adding a passkey
+// (POST /v1/webauthn/register/begin)
+func (_ Unimplemented) BeginPasskeyRegistration(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// FinishPasskeyRegistration Finish adding a passkey
+// (POST /v1/webauthn/register/finish)
+func (_ Unimplemented) FinishPasskeyRegistration(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2261,6 +3555,487 @@ func (siw *ServerInterfaceWrapper) AdminListAuditEvents(w http.ResponseWriter, r
 	handler.ServeHTTP(w, r)
 }
 
+// AdminListEmailTemplates operation middleware
+func (siw *ServerInterfaceWrapper) AdminListEmailTemplates(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminListEmailTemplates(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminResetEmailTemplate operation middleware
+func (siw *ServerInterfaceWrapper) AdminResetEmailTemplate(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "kind" -------------
+	var kind TemplateKind
+
+	err = runtime.BindStyledParameterWithOptions("simple", "kind", chi.URLParam(r, "kind"), &kind, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "kind", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminResetEmailTemplate(w, r, kind)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminSetEmailTemplate operation middleware
+func (siw *ServerInterfaceWrapper) AdminSetEmailTemplate(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "kind" -------------
+	var kind TemplateKind
+
+	err = runtime.BindStyledParameterWithOptions("simple", "kind", chi.URLParam(r, "kind"), &kind, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "kind", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminSetEmailTemplate(w, r, kind)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminPreviewEmailTemplate operation middleware
+func (siw *ServerInterfaceWrapper) AdminPreviewEmailTemplate(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "kind" -------------
+	var kind TemplateKind
+
+	err = runtime.BindStyledParameterWithOptions("simple", "kind", chi.URLParam(r, "kind"), &kind, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "kind", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminPreviewEmailTemplate(w, r, kind)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminIntrospect operation middleware
+func (siw *ServerInterfaceWrapper) AdminIntrospect(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminIntrospect(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminWhoAmI operation middleware
+func (siw *ServerInterfaceWrapper) AdminWhoAmI(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminWhoAmI(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminListOperators operation middleware
+func (siw *ServerInterfaceWrapper) AdminListOperators(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminListOperators(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminSetOperatorRole operation middleware
+func (siw *ServerInterfaceWrapper) AdminSetOperatorRole(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "user_id" -------------
+	var userId UserId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "user_id", chi.URLParam(r, "user_id"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminSetOperatorRole(w, r, userId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminListOrgs operation middleware
+func (siw *ServerInterfaceWrapper) AdminListOrgs(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AdminListOrgsParams
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminListOrgs(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminCreateOrg operation middleware
+func (siw *ServerInterfaceWrapper) AdminCreateOrg(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminCreateOrg(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminDeleteOrg operation middleware
+func (siw *ServerInterfaceWrapper) AdminDeleteOrg(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "org_id" -------------
+	var orgId OrgId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "org_id", chi.URLParam(r, "org_id"), &orgId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "org_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminDeleteOrg(w, r, orgId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminGetOrg operation middleware
+func (siw *ServerInterfaceWrapper) AdminGetOrg(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "org_id" -------------
+	var orgId OrgId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "org_id", chi.URLParam(r, "org_id"), &orgId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "org_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminGetOrg(w, r, orgId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminUpdateOrg operation middleware
+func (siw *ServerInterfaceWrapper) AdminUpdateOrg(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "org_id" -------------
+	var orgId OrgId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "org_id", chi.URLParam(r, "org_id"), &orgId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "org_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminUpdateOrg(w, r, orgId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminListOrgInvitations operation middleware
+func (siw *ServerInterfaceWrapper) AdminListOrgInvitations(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "org_id" -------------
+	var orgId OrgId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "org_id", chi.URLParam(r, "org_id"), &orgId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "org_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminListOrgInvitations(w, r, orgId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminInviteOrgMember operation middleware
+func (siw *ServerInterfaceWrapper) AdminInviteOrgMember(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "org_id" -------------
+	var orgId OrgId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "org_id", chi.URLParam(r, "org_id"), &orgId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "org_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminInviteOrgMember(w, r, orgId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminRevokeOrgInvitation operation middleware
+func (siw *ServerInterfaceWrapper) AdminRevokeOrgInvitation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "org_id" -------------
+	var orgId OrgId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "org_id", chi.URLParam(r, "org_id"), &orgId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "org_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "invitation_id" -------------
+	var invitationId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "invitation_id", chi.URLParam(r, "invitation_id"), &invitationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "invitation_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminRevokeOrgInvitation(w, r, orgId, invitationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminListOrgMembers operation middleware
+func (siw *ServerInterfaceWrapper) AdminListOrgMembers(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "org_id" -------------
+	var orgId OrgId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "org_id", chi.URLParam(r, "org_id"), &orgId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "org_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminListOrgMembers(w, r, orgId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminRemoveOrgMember operation middleware
+func (siw *ServerInterfaceWrapper) AdminRemoveOrgMember(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "org_id" -------------
+	var orgId OrgId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "org_id", chi.URLParam(r, "org_id"), &orgId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "org_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "user_id" -------------
+	var userId UserId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "user_id", chi.URLParam(r, "user_id"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminRemoveOrgMember(w, r, orgId, userId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminSetOrgMember operation middleware
+func (siw *ServerInterfaceWrapper) AdminSetOrgMember(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "org_id" -------------
+	var orgId OrgId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "org_id", chi.URLParam(r, "org_id"), &orgId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "org_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "user_id" -------------
+	var userId UserId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "user_id", chi.URLParam(r, "user_id"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminSetOrgMember(w, r, orgId, userId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // AdminListProviders operation middleware
 func (siw *ServerInterfaceWrapper) AdminListProviders(w http.ResponseWriter, r *http.Request) {
 
@@ -2394,6 +4169,100 @@ func (siw *ServerInterfaceWrapper) AdminUpdateProvider(w http.ResponseWriter, r 
 	handler.ServeHTTP(w, r)
 }
 
+// AdminListRoles operation middleware
+func (siw *ServerInterfaceWrapper) AdminListRoles(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminListRoles(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminCreateRole operation middleware
+func (siw *ServerInterfaceWrapper) AdminCreateRole(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminCreateRole(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminDeleteRole operation middleware
+func (siw *ServerInterfaceWrapper) AdminDeleteRole(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "role_id" -------------
+	var roleId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "role_id", chi.URLParam(r, "role_id"), &roleId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "role_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminDeleteRole(w, r, roleId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminUpdateRole operation middleware
+func (siw *ServerInterfaceWrapper) AdminUpdateRole(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "role_id" -------------
+	var roleId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "role_id", chi.URLParam(r, "role_id"), &roleId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "role_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminUpdateRole(w, r, roleId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminBulkRevokeSessions operation middleware
+func (siw *ServerInterfaceWrapper) AdminBulkRevokeSessions(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminBulkRevokeSessions(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // AdminRevokeSession operation middleware
 func (siw *ServerInterfaceWrapper) AdminRevokeSession(w http.ResponseWriter, r *http.Request) {
 
@@ -2420,11 +4289,51 @@ func (siw *ServerInterfaceWrapper) AdminRevokeSession(w http.ResponseWriter, r *
 	handler.ServeHTTP(w, r)
 }
 
+// AdminListSigningKeys operation middleware
+func (siw *ServerInterfaceWrapper) AdminListSigningKeys(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminListSigningKeys(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // AdminRotateSigningKey operation middleware
 func (siw *ServerInterfaceWrapper) AdminRotateSigningKey(w http.ResponseWriter, r *http.Request) {
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AdminRotateSigningKey(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminRevokeSigningKey operation middleware
+func (siw *ServerInterfaceWrapper) AdminRevokeSigningKey(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "kid" -------------
+	var kid string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "kid", chi.URLParam(r, "kid"), &kid, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "kid", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminRevokeSigningKey(w, r, kid)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2586,6 +4495,53 @@ func (siw *ServerInterfaceWrapper) AdminCreateUser(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// AdminExportUsers operation middleware
+func (siw *ServerInterfaceWrapper) AdminExportUsers(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AdminExportUsersParams
+
+	// ------------- Optional query parameter "format" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "format", r.URL.Query(), &params.Format, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "format"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "format", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminExportUsers(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminImportUsers operation middleware
+func (siw *ServerInterfaceWrapper) AdminImportUsers(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminImportUsers(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // AdminDeleteUser operation middleware
 func (siw *ServerInterfaceWrapper) AdminDeleteUser(w http.ResponseWriter, r *http.Request) {
 
@@ -2680,6 +4636,249 @@ func (siw *ServerInterfaceWrapper) AdminUpdateUser(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// AdminDisableUser operation middleware
+func (siw *ServerInterfaceWrapper) AdminDisableUser(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "user_id" -------------
+	var userId UserId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "user_id", chi.URLParam(r, "user_id"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminDisableUser(w, r, userId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminEnableUser operation middleware
+func (siw *ServerInterfaceWrapper) AdminEnableUser(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "user_id" -------------
+	var userId UserId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "user_id", chi.URLParam(r, "user_id"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminEnableUser(w, r, userId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminExportUserData operation middleware
+func (siw *ServerInterfaceWrapper) AdminExportUserData(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "user_id" -------------
+	var userId UserId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "user_id", chi.URLParam(r, "user_id"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminExportUserData(w, r, userId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminForcePasswordReset operation middleware
+func (siw *ServerInterfaceWrapper) AdminForcePasswordReset(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "user_id" -------------
+	var userId UserId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "user_id", chi.URLParam(r, "user_id"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminForcePasswordReset(w, r, userId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminImpersonateUser operation middleware
+func (siw *ServerInterfaceWrapper) AdminImpersonateUser(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "user_id" -------------
+	var userId UserId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "user_id", chi.URLParam(r, "user_id"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminImpersonateUser(w, r, userId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminResetMfa operation middleware
+func (siw *ServerInterfaceWrapper) AdminResetMfa(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "user_id" -------------
+	var userId UserId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "user_id", chi.URLParam(r, "user_id"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminResetMfa(w, r, userId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminListUserRoles operation middleware
+func (siw *ServerInterfaceWrapper) AdminListUserRoles(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "user_id" -------------
+	var userId UserId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "user_id", chi.URLParam(r, "user_id"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminListUserRoles(w, r, userId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminGrantUserRole operation middleware
+func (siw *ServerInterfaceWrapper) AdminGrantUserRole(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "user_id" -------------
+	var userId UserId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "user_id", chi.URLParam(r, "user_id"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminGrantUserRole(w, r, userId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminRevokeUserRole operation middleware
+func (siw *ServerInterfaceWrapper) AdminRevokeUserRole(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "user_id" -------------
+	var userId UserId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "user_id", chi.URLParam(r, "user_id"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "role_key" -------------
+	var roleKey string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "role_key", chi.URLParam(r, "role_key"), &roleKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "role_key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminRevokeUserRole(w, r, userId, roleKey)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // AdminRevokeUserSessions operation middleware
 func (siw *ServerInterfaceWrapper) AdminRevokeUserSessions(w http.ResponseWriter, r *http.Request) {
 
@@ -2739,6 +4938,206 @@ func (siw *ServerInterfaceWrapper) AdminListUserSessions(w http.ResponseWriter, 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AdminListUserSessions(w, r, userId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminListWebhooks operation middleware
+func (siw *ServerInterfaceWrapper) AdminListWebhooks(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminListWebhooks(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminCreateWebhook operation middleware
+func (siw *ServerInterfaceWrapper) AdminCreateWebhook(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminCreateWebhook(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminReplayDelivery operation middleware
+func (siw *ServerInterfaceWrapper) AdminReplayDelivery(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "delivery_id" -------------
+	var deliveryId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "delivery_id", chi.URLParam(r, "delivery_id"), &deliveryId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "delivery_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminReplayDelivery(w, r, deliveryId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminDeleteWebhook operation middleware
+func (siw *ServerInterfaceWrapper) AdminDeleteWebhook(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "webhook_id" -------------
+	var webhookId WebhookId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "webhook_id", chi.URLParam(r, "webhook_id"), &webhookId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "webhook_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminDeleteWebhook(w, r, webhookId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminGetWebhook operation middleware
+func (siw *ServerInterfaceWrapper) AdminGetWebhook(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "webhook_id" -------------
+	var webhookId WebhookId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "webhook_id", chi.URLParam(r, "webhook_id"), &webhookId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "webhook_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminGetWebhook(w, r, webhookId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminUpdateWebhook operation middleware
+func (siw *ServerInterfaceWrapper) AdminUpdateWebhook(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "webhook_id" -------------
+	var webhookId WebhookId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "webhook_id", chi.URLParam(r, "webhook_id"), &webhookId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "webhook_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminUpdateWebhook(w, r, webhookId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminListWebhookDeliveries operation middleware
+func (siw *ServerInterfaceWrapper) AdminListWebhookDeliveries(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "webhook_id" -------------
+	var webhookId WebhookId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "webhook_id", chi.URLParam(r, "webhook_id"), &webhookId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "webhook_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AdminListWebhookDeliveriesParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminListWebhookDeliveries(w, r, webhookId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminTestWebhook operation middleware
+func (siw *ServerInterfaceWrapper) AdminTestWebhook(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "webhook_id" -------------
+	var webhookId WebhookId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "webhook_id", chi.URLParam(r, "webhook_id"), &webhookId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "webhook_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminTestWebhook(w, r, webhookId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2872,6 +5271,100 @@ func (siw *ServerInterfaceWrapper) ChangeMyEmail(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// ExportMyData operation middleware
+func (siw *ServerInterfaceWrapper) ExportMyData(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ExportMyData(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListMyIdentities operation middleware
+func (siw *ServerInterfaceWrapper) ListMyIdentities(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListMyIdentities(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UnlinkMyIdentity operation middleware
+func (siw *ServerInterfaceWrapper) UnlinkMyIdentity(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "identity_id" -------------
+	var identityId IdentityId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "identity_id", chi.URLParam(r, "identity_id"), &identityId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "identity_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UnlinkMyIdentity(w, r, identityId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// LinkMyIdentity operation middleware
+func (siw *ServerInterfaceWrapper) LinkMyIdentity(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "provider" -------------
+	var provider Provider
+
+	err = runtime.BindStyledParameterWithOptions("simple", "provider", chi.URLParam(r, "provider"), &provider, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "provider", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.LinkMyIdentity(w, r, provider)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AcceptInvitation operation middleware
+func (siw *ServerInterfaceWrapper) AcceptInvitation(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AcceptInvitation(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListMyMfaFactors operation middleware
 func (siw *ServerInterfaceWrapper) ListMyMfaFactors(w http.ResponseWriter, r *http.Request) {
 
@@ -2966,11 +5459,53 @@ func (siw *ServerInterfaceWrapper) DeleteMyMfaFactor(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
+// SwitchMyOrganization operation middleware
+func (siw *ServerInterfaceWrapper) SwitchMyOrganization(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SwitchMyOrganization(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListMyOrganizations operation middleware
+func (siw *ServerInterfaceWrapper) ListMyOrganizations(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListMyOrganizations(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ChangeMyPassword operation middleware
 func (siw *ServerInterfaceWrapper) ChangeMyPassword(w http.ResponseWriter, r *http.Request) {
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ChangeMyPassword(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// Reauthenticate operation middleware
+func (siw *ServerInterfaceWrapper) Reauthenticate(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.Reauthenticate(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3058,6 +5593,20 @@ func (siw *ServerInterfaceWrapper) VerifyMfaChallenge(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.VerifyMfaChallenge(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// BeginPasskeyMfa operation middleware
+func (siw *ServerInterfaceWrapper) BeginPasskeyMfa(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.BeginPasskeyMfa(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3305,6 +5854,34 @@ func (siw *ServerInterfaceWrapper) StreamRevocations(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
+// RequestMagicLink operation middleware
+func (siw *ServerInterfaceWrapper) RequestMagicLink(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RequestMagicLink(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// VerifyMagicLink operation middleware
+func (siw *ServerInterfaceWrapper) VerifyMagicLink(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.VerifyMagicLink(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SignInWithPassword operation middleware
 func (siw *ServerInterfaceWrapper) SignInWithPassword(w http.ResponseWriter, r *http.Request) {
 
@@ -3406,6 +5983,62 @@ func (siw *ServerInterfaceWrapper) RefreshToken(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RefreshToken(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// BeginPasskeySignIn operation middleware
+func (siw *ServerInterfaceWrapper) BeginPasskeySignIn(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.BeginPasskeySignIn(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// FinishPasskeySignIn operation middleware
+func (siw *ServerInterfaceWrapper) FinishPasskeySignIn(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.FinishPasskeySignIn(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// BeginPasskeyRegistration operation middleware
+func (siw *ServerInterfaceWrapper) BeginPasskeyRegistration(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.BeginPasskeyRegistration(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// FinishPasskeyRegistration operation middleware
+func (siw *ServerInterfaceWrapper) FinishPasskeyRegistration(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.FinishPasskeyRegistration(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3695,6 +6328,186 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/admin/audit-events", wrapper.AdminListAuditEvents)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/signin/magic-link", wrapper.RequestMagicLink)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/signin/magic-link/verify", wrapper.VerifyMagicLink)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/webauthn/login/begin", wrapper.BeginPasskeySignIn)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/webauthn/login/finish", wrapper.FinishPasskeySignIn)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/mfa/challenge/webauthn", wrapper.BeginPasskeyMfa)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/webauthn/register/begin", wrapper.BeginPasskeyRegistration)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/webauthn/register/finish", wrapper.FinishPasskeyRegistration)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/me/reauthenticate", wrapper.Reauthenticate)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/me/identities", wrapper.ListMyIdentities)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/v1/me/identities/{identity_id}", wrapper.UnlinkMyIdentity)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/me/identities/{provider}/link", wrapper.LinkMyIdentity)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/me/organizations", wrapper.ListMyOrganizations)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/v1/me/organization", wrapper.SwitchMyOrganization)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/me/invitations/accept", wrapper.AcceptInvitation)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/me/export", wrapper.ExportMyData)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/admin/me", wrapper.AdminWhoAmI)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/admin/users/{user_id}/disable", wrapper.AdminDisableUser)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/admin/users/{user_id}/enable", wrapper.AdminEnableUser)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/admin/users/{user_id}/reset-mfa", wrapper.AdminResetMfa)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/admin/users/{user_id}/force-reset", wrapper.AdminForcePasswordReset)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/admin/users/{user_id}/impersonate", wrapper.AdminImpersonateUser)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/admin/users/{user_id}/export", wrapper.AdminExportUserData)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/admin/users/{user_id}/roles", wrapper.AdminListUserRoles)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/admin/users/{user_id}/roles", wrapper.AdminGrantUserRole)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/v1/admin/users/{user_id}/roles/{role_key}", wrapper.AdminRevokeUserRole)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/admin/users/import", wrapper.AdminImportUsers)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/admin/users/export", wrapper.AdminExportUsers)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/admin/sessions/revoke", wrapper.AdminBulkRevokeSessions)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/admin/introspect", wrapper.AdminIntrospect)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/admin/signing-keys", wrapper.AdminListSigningKeys)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/admin/signing-keys/{kid}/revoke", wrapper.AdminRevokeSigningKey)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/admin/operators", wrapper.AdminListOperators)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/v1/admin/operators/{user_id}", wrapper.AdminSetOperatorRole)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/admin/orgs", wrapper.AdminListOrgs)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/admin/orgs", wrapper.AdminCreateOrg)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/v1/admin/orgs/{org_id}", wrapper.AdminDeleteOrg)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/admin/orgs/{org_id}", wrapper.AdminGetOrg)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/v1/admin/orgs/{org_id}", wrapper.AdminUpdateOrg)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/admin/orgs/{org_id}/members", wrapper.AdminListOrgMembers)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/v1/admin/orgs/{org_id}/members/{user_id}", wrapper.AdminRemoveOrgMember)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/v1/admin/orgs/{org_id}/members/{user_id}", wrapper.AdminSetOrgMember)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/admin/orgs/{org_id}/invitations", wrapper.AdminListOrgInvitations)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/admin/orgs/{org_id}/invitations", wrapper.AdminInviteOrgMember)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/v1/admin/orgs/{org_id}/invitations/{invitation_id}", wrapper.AdminRevokeOrgInvitation)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/admin/roles", wrapper.AdminListRoles)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/admin/roles", wrapper.AdminCreateRole)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/v1/admin/roles/{role_id}", wrapper.AdminDeleteRole)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/v1/admin/roles/{role_id}", wrapper.AdminUpdateRole)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/admin/webhooks", wrapper.AdminListWebhooks)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/admin/webhooks", wrapper.AdminCreateWebhook)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/v1/admin/webhooks/{webhook_id}", wrapper.AdminDeleteWebhook)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/admin/webhooks/{webhook_id}", wrapper.AdminGetWebhook)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/v1/admin/webhooks/{webhook_id}", wrapper.AdminUpdateWebhook)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/admin/webhooks/{webhook_id}/deliveries", wrapper.AdminListWebhookDeliveries)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/admin/webhooks/{webhook_id}/test", wrapper.AdminTestWebhook)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/admin/webhooks/deliveries/{delivery_id}/replay", wrapper.AdminReplayDelivery)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/admin/email-templates", wrapper.AdminListEmailTemplates)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/v1/admin/email-templates/{kind}", wrapper.AdminResetEmailTemplate)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/v1/admin/email-templates/{kind}", wrapper.AdminSetEmailTemplate)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/admin/email-templates/{kind}/preview", wrapper.AdminPreviewEmailTemplate)
 	})
 
 	return r

@@ -69,6 +69,24 @@ func TestIssueAndVerify(t *testing.T) {
 		t.Fatalf("claims round trip mismatch: %+v", got)
 	}
 
+	// Authorization and impersonation claims round-trip too.
+	org, operator := uuid.New(), uuid.New()
+	rich := claims()
+	rich.ACR, rich.OrgID, rich.ActorID = "aal2", &org, &operator
+	rich.Roles, rich.Permissions = []string{"admin"}, []string{"billing:read"}
+	richToken, _ := svc.Issue(context.Background(), rich)
+	gotRich, err := svc.Verify(context.Background(), richToken)
+	if err != nil || gotRich.ACR != "aal2" || *gotRich.OrgID != org || *gotRich.ActorID != operator ||
+		gotRich.Roles[0] != "admin" || gotRich.Permissions[0] != "billing:read" {
+		t.Fatalf("rich claims: %+v %v", gotRich, err)
+	}
+	richPayload, _ := base64.RawURLEncoding.DecodeString(strings.Split(richToken, ".")[1])
+	for _, name := range []string{`"org_id"`, `"roles"`, `"perms"`, `"acr"`, `"act":{"sub"`} {
+		if !strings.Contains(string(richPayload), name) {
+			t.Errorf("claim %s missing from token", name)
+		}
+	}
+
 	// The wire format carries the PRD §6.3 claim names.
 	payload, _ := base64.RawURLEncoding.DecodeString(strings.Split(token, ".")[1])
 	var raw map[string]any

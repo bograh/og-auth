@@ -20,6 +20,7 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/og-auth/og-auth/server/internal/db/dbgen"
+	ogmail "github.com/og-auth/og-auth/server/internal/mail"
 	"github.com/og-auth/og-auth/server/internal/secrettoken"
 )
 
@@ -60,6 +61,9 @@ type oauthState struct {
 	ClientState string    `json:"s"`
 	Verifier    string    `json:"v"`
 	Nonce       string    `json:"n"`
+	// LinkUserID is set when a signed-in user is adding this provider to
+	// their account rather than signing in.
+	LinkUserID *uuid.UUID `json:"l,omitempty"`
 }
 
 func oauthStateKey(state string) string {
@@ -145,6 +149,19 @@ func (s *Service) oauthConfig(ctx context.Context, providerType string) (*oauth2
 // BeginOAuth starts a social login and returns the provider URL to send
 // the browser to (AUTH-6). It uses PKCE (S256), state and nonce (SEC-10).
 func (s *Service) BeginOAuth(ctx context.Context, meta RequestMeta, providerType string, appID uuid.UUID, redirectURI, clientState string) (string, error) {
+	return s.beginOAuth(ctx, meta, providerType, appID, redirectURI, clientState, nil)
+}
+
+// BeginLinkIdentity starts adding a social provider to the signed-in
+// user's account (AUTH-8). The browser is sent to the returned URL.
+func (s *Service) BeginLinkIdentity(ctx context.Context, meta RequestMeta, p *Principal, providerType, redirectURI string) (string, error) {
+	if err := s.requireRecentAuth(p); err != nil {
+		return "", err
+	}
+	return s.beginOAuth(ctx, meta, providerType, p.Session.AppID, redirectURI, "", &p.User.ID)
+}
+
+func (s *Service) beginOAuth(ctx context.Context, meta RequestMeta, providerType string, appID uuid.UUID, redirectURI, clientState string, linkUser *uuid.UUID) (string, error) {
 	if err := s.allowIP(ctx, "oauth", meta, 30); err != nil {
 		return "", err
 	}
@@ -175,6 +192,7 @@ func (s *Service) BeginOAuth(ctx context.Context, meta RequestMeta, providerType
 	verifier := oauth2.GenerateVerifier()
 	raw, _ := json.Marshal(oauthState{
 		Provider: providerType, AppID: app.ID, RedirectURI: redirectURI, ClientState: clientState, Verifier: verifier, Nonce: nonce,
+		LinkUserID: linkUser,
 	})
 	if err := s.Redis.Set(ctx, oauthStateKey(state), raw, oauthStateTTL).Err(); err != nil {
 		s.Logger.ErrorContext(ctx, "oauth state could not be stored", slog.Any("err", err))
@@ -267,6 +285,16 @@ func (s *Service) CompleteOAuth(ctx context.Context, meta RequestMeta, providerT
 	app, err := s.getApp(ctx, st.AppID)
 	if err != nil {
 		return fail("unknown_app")
+	}
+	if st.LinkUserID != nil {
+		failure, err := s.linkIdentity(ctx, meta, *st.LinkUserID, providerType, profile, app)
+		if err != nil {
+			return nil, err
+		}
+		if failure != "" {
+			return fail(failure)
+		}
+		return &OAuthResult{RedirectURL: redirectWith(st, map[string]string{"og_action": "identity_linked"})}, nil
 	}
 	user, failure, err := s.resolveSocialUser(ctx, meta, providerType, profile)
 	if err != nil {
@@ -409,12 +437,23 @@ func (s *Service) resolveSocialUser(ctx context.Context, meta RequestMeta, provi
 			return fmt.Errorf("service: load identity: %w", err)
 		}
 
-		// A new social identity whose email matches an existing account is
-		// not linked automatically: doing that safely needs the
-		// verified-email rules of AUTH-8 (planned), and getting it wrong is
-		// an account takeover.
-		if _, err := t.q.GetLiveUserByEmail(ctx, email); err == nil {
-			failure = "account_exists"
+		// A new social identity whose email matches an existing account
+		// (AUTH-8). Both the provider and Og-Auth must have verified the
+		// address: if Og-Auth has not, whoever registered it may not own it,
+		// and linking would hand them the real owner's sign-ins.
+		if existing, err := t.q.GetLiveUserByEmail(ctx, email); err == nil {
+			if !s.Config.Security.AutoLinkVerifiedEmail || existing.EmailVerifiedAt == nil {
+				failure = "account_exists"
+				return nil
+			}
+			if existing.Status != statusActive {
+				failure = "account_disabled"
+				return nil
+			}
+			if err := s.createLinkedIdentity(ctx, t, meta, existing, providerType, profile, email); err != nil {
+				return err
+			}
+			user = existing
 			return nil
 		} else if !notFound(err) {
 			return fmt.Errorf("service: look up user: %w", err)
@@ -436,6 +475,7 @@ func (s *Service) resolveSocialUser(ctx context.Context, meta RequestMeta, provi
 		}); err != nil {
 			return fmt.Errorf("service: create identity: %w", err)
 		}
+		t.emit(ctx, EventUserCreated, userPayload(user))
 		t.onCommit(func(ctx context.Context) {
 			s.audit(ctx, meta, auditEntry{Actor: userActor(user.ID), Action: "user.created", TargetType: "user",
 				TargetID: user.ID.String(), Details: map[string]any{"method": providerType}})
@@ -446,4 +486,54 @@ func (s *Service) resolveSocialUser(ctx context.Context, meta RequestMeta, provi
 		return dbgen.User{}, "account_exists", nil
 	}
 	return user, failure, err
+}
+
+// createLinkedIdentity attaches a provider identity to an existing user
+// and tells them by email, so a link they did not make is noticed.
+func (s *Service) createLinkedIdentity(ctx context.Context, t *txScope, meta RequestMeta, user dbgen.User, providerType string, profile *socialProfile, email string) error {
+	rawProfile, _ := json.Marshal(map[string]string{"name": profile.Name, "avatar_url": profile.AvatarURL})
+	if _, err := t.q.CreateIdentity(ctx, dbgen.CreateIdentityParams{
+		ID: newID(), UserID: user.ID, Provider: providerType, ProviderSubject: profile.Subject,
+		ProviderEmail: &email, RawProfile: rawProfile, Now: s.now(),
+	}); err != nil {
+		return err
+	}
+	t.emit(ctx, EventIdentityLinked, map[string]any{"user_id": user.ID, "provider": providerType})
+	t.onCommit(func(ctx context.Context) {
+		s.audit(ctx, meta, auditEntry{Actor: userActor(user.ID), Action: "identity.linked", TargetType: "user",
+			TargetID: user.ID.String(), Details: map[string]any{"provider": providerType}})
+	})
+	name := providerType
+	if n, ok := map[string]string{providerTypeGoogle: "Google", providerTypeGitHub: "GitHub"}[providerType]; ok {
+		name = n
+	}
+	return s.Email.EnqueueEmail(ctx, t.tx, user.Email, ogmail.KindIdentityLinked,
+		ogmail.Data{AppName: s.appNameFor(ctx, t.q, user.ID), Detail: "Your " + name + " account"})
+}
+
+// linkIdentity finishes linking for a signed-in user. The provider email
+// need not match theirs: they proved control of both accounts.
+func (s *Service) linkIdentity(ctx context.Context, meta RequestMeta, userID uuid.UUID, providerType string, profile *socialProfile, _ dbgen.App) (string, error) {
+	var failure string
+	err := s.inTx(ctx, func(t *txScope) error {
+		if existing, err := t.q.GetIdentityByProviderSubject(ctx, dbgen.GetIdentityByProviderSubjectParams{Provider: providerType, ProviderSubject: profile.Subject}); err == nil {
+			if existing.UserID != userID {
+				failure = "identity_in_use"
+			}
+			return nil // already linked to this user: nothing to do
+		} else if !notFound(err) {
+			return fmt.Errorf("service: load identity: %w", err)
+		}
+		user, err := t.q.GetUser(ctx, userID)
+		if err != nil || user.Status != statusActive {
+			failure = "account_disabled"
+			return nil //nolint:nilerr // reported to the user as a failure code
+		}
+		email, _ := normalizeEmail(profile.Email)
+		return s.createLinkedIdentity(ctx, t, meta, user, providerType, profile, email)
+	})
+	if isUniqueViolation(err) {
+		return "identity_in_use", nil
+	}
+	return failure, err
 }

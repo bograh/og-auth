@@ -39,6 +39,22 @@ type Claims struct {
 	ExpiresAt time.Time
 	AuthTime  time.Time
 	AMR       []string
+	// ACR is the assurance level: "aal2" when a second factor was used,
+	// otherwise "aal1" (NIST SP 800-63B).
+	ACR string
+	// OrgID is the session's active organization, if any.
+	OrgID *uuid.UUID
+	// Roles and Permissions combine the user's global roles with their
+	// role in OrgID.
+	Roles       []string
+	Permissions []string
+	// ActorID is set when an operator is impersonating the user: the
+	// operator's user ID (RFC 8693 "act" claim).
+	ActorID *uuid.UUID
+}
+
+type actor struct {
+	Sub string `json:"sub"`
 }
 
 type wireClaims struct {
@@ -46,6 +62,11 @@ type wireClaims struct {
 	SessionID string   `json:"sid"`
 	AuthTime  int64    `json:"auth_time"`
 	AMR       []string `json:"amr"`
+	ACR       string   `json:"acr,omitempty"`
+	OrgID     string   `json:"org_id,omitempty"`
+	Roles     []string `json:"roles,omitempty"`
+	Perms     []string `json:"perms,omitempty"`
+	Act       *actor   `json:"act,omitempty"`
 }
 
 // KeySource provides the signing key and the public key set.
@@ -85,7 +106,7 @@ func (s *Service) Issue(ctx context.Context, c Claims) (string, error) {
 	if c.ID == "" {
 		c.ID = uuid.NewString()
 	}
-	token, err := jwt.Signed(signer).Claims(wireClaims{
+	wc := wireClaims{
 		Claims: jwt.Claims{
 			Issuer:   s.issuer,
 			Subject:  c.Subject.String(),
@@ -97,7 +118,17 @@ func (s *Service) Issue(ctx context.Context, c Claims) (string, error) {
 		SessionID: c.SessionID.String(),
 		AuthTime:  c.AuthTime.Unix(),
 		AMR:       c.AMR,
-	}).Serialize()
+		ACR:       c.ACR,
+		Roles:     c.Roles,
+		Perms:     c.Permissions,
+	}
+	if c.OrgID != nil {
+		wc.OrgID = c.OrgID.String()
+	}
+	if c.ActorID != nil {
+		wc.Act = &actor{Sub: c.ActorID.String()}
+	}
+	token, err := jwt.Signed(signer).Claims(wc).Serialize()
 	if err != nil {
 		return "", fmt.Errorf("accesstoken: sign: %w", err)
 	}
@@ -144,9 +175,25 @@ func (s *Service) Verify(ctx context.Context, token string) (*Claims, error) {
 	if err1 != nil || err2 != nil || err3 != nil {
 		return nil, ErrInvalid
 	}
-	return &Claims{
+	out := &Claims{
 		Subject: sub, Audience: aud, SessionID: sid, ID: wc.ID,
 		IssuedAt: wc.IssuedAt.Time(), ExpiresAt: wc.Expiry.Time(),
-		AuthTime: time.Unix(wc.AuthTime, 0), AMR: wc.AMR,
-	}, nil
+		AuthTime: time.Unix(wc.AuthTime, 0), AMR: wc.AMR, ACR: wc.ACR,
+		Roles: wc.Roles, Permissions: wc.Perms,
+	}
+	if wc.OrgID != "" {
+		org, err := uuid.Parse(wc.OrgID)
+		if err != nil {
+			return nil, ErrInvalid
+		}
+		out.OrgID = &org
+	}
+	if wc.Act != nil {
+		act, err := uuid.Parse(wc.Act.Sub)
+		if err != nil {
+			return nil, ErrInvalid
+		}
+		out.ActorID = &act
+	}
+	return out, nil
 }

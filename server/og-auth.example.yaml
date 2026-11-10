@@ -54,6 +54,23 @@ security:
   refresh_grace: 10s
   # CIDRs of reverse proxies whose X-Forwarded-For is trusted, e.g. "10.0.0.0/8".
   trusted_proxies: ""
+  # Link a social sign-in to an existing account with the same address when
+  # both sides have verified it. Off: such sign-ins are refused.
+  auto_link_verified_email: true
+  # Email users about sign-ins from a device and network not seen before.
+  new_device_alerts: true
+  # Let webhooks call private/loopback addresses. Development only; refused
+  # when env is production.
+  webhook_allow_private: false
+
+audit:
+  retention: 8760h             # 365 days; 0 keeps events forever
+
+webauthn:
+  # Domain shared by this server and the apps using passkeys, e.g.
+  # example.com for auth.example.com + app.example.com. Default: public URL host.
+  rp_id: ""
+  rp_name: Og-Auth
 
 worker:
   # Run background jobs (email, cleanup) inside `og-auth serve`.

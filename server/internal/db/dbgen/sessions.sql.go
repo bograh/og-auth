@@ -20,7 +20,7 @@ WHERE user_id = $2 AND purpose = $3 AND consumed_at IS NULL
 
 type ConsumeUserVerificationTokensParams struct {
 	Now     *time.Time
-	UserID  uuid.UUID
+	UserID  *uuid.UUID
 	Purpose string
 }
 
@@ -42,6 +42,55 @@ type ConsumeVerificationTokenParams struct {
 func (q *Queries) ConsumeVerificationToken(ctx context.Context, arg ConsumeVerificationTokenParams) error {
 	_, err := q.db.Exec(ctx, consumeVerificationToken, arg.Now, arg.ID)
 	return err
+}
+
+const countOwners = `-- name: CountOwners :one
+SELECT count(*) FROM users WHERE admin_role = 'owner' AND deleted_at IS NULL
+`
+
+func (q *Queries) CountOwners(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countOwners)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countRecentDeviceSessions = `-- name: CountRecentDeviceSessions :one
+SELECT count(*) FROM sessions
+WHERE user_id = $1 AND id <> $2
+  AND device_label IS NOT DISTINCT FROM $3
+  AND ip IS NOT NULL AND ip << $4::cidr
+`
+
+type CountRecentDeviceSessionsParams struct {
+	UserID      uuid.UUID
+	ExcludeID   uuid.UUID
+	DeviceLabel *string
+	Network     netip.Prefix
+}
+
+// Has this user signed in from this device and network before? (NTF-3)
+func (q *Queries) CountRecentDeviceSessions(ctx context.Context, arg CountRecentDeviceSessionsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countRecentDeviceSessions,
+		arg.UserID,
+		arg.ExcludeID,
+		arg.DeviceLabel,
+		arg.Network,
+	)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countUserSessions = `-- name: CountUserSessions :one
+SELECT count(*) FROM sessions WHERE user_id = $1
+`
+
+func (q *Queries) CountUserSessions(ctx context.Context, userID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countUserSessions, userID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const createRefreshToken = `-- name: CreateRefreshToken :exec
@@ -73,25 +122,27 @@ func (q *Queries) CreateRefreshToken(ctx context.Context, arg CreateRefreshToken
 }
 
 const createSession = `-- name: CreateSession :one
-INSERT INTO sessions (id, user_id, app_id, amr, ip, user_agent, device_label, geo,
-                      created_at, last_active_at, expires_at, idle_expires_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
-        $9, $9, $10, $11)
-RETURNING id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason
+INSERT INTO sessions (id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo,
+                      created_at, last_active_at, auth_time, expires_at, idle_expires_at, impersonator_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
+        $10, $10, $10, $11, $12, $13)
+RETURNING id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id
 `
 
 type CreateSessionParams struct {
-	ID            uuid.UUID
-	UserID        uuid.UUID
-	AppID         uuid.UUID
-	Amr           []string
-	Ip            *netip.Addr
-	UserAgent     *string
-	DeviceLabel   *string
-	Geo           []byte
-	Now           time.Time
-	ExpiresAt     time.Time
-	IdleExpiresAt time.Time
+	ID             uuid.UUID
+	UserID         uuid.UUID
+	AppID          uuid.UUID
+	OrgID          *uuid.UUID
+	Amr            []string
+	Ip             *netip.Addr
+	UserAgent      *string
+	DeviceLabel    *string
+	Geo            []byte
+	Now            time.Time
+	ExpiresAt      time.Time
+	IdleExpiresAt  time.Time
+	ImpersonatorID *uuid.UUID
 }
 
 func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error) {
@@ -99,6 +150,7 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (S
 		arg.ID,
 		arg.UserID,
 		arg.AppID,
+		arg.OrgID,
 		arg.Amr,
 		arg.Ip,
 		arg.UserAgent,
@@ -107,6 +159,7 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (S
 		arg.Now,
 		arg.ExpiresAt,
 		arg.IdleExpiresAt,
+		arg.ImpersonatorID,
 	)
 	var i Session
 	err := row.Scan(
@@ -125,6 +178,8 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (S
 		&i.IdleExpiresAt,
 		&i.RevokedAt,
 		&i.RevokedReason,
+		&i.AuthTime,
+		&i.ImpersonatorID,
 	)
 	return i, err
 }
@@ -136,7 +191,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7)
 
 type CreateVerificationTokenParams struct {
 	ID        uuid.UUID
-	UserID    uuid.UUID
+	UserID    *uuid.UUID
 	Purpose   string
 	TokenHash []byte
 	Email     *string
@@ -181,6 +236,26 @@ func (q *Queries) DeleteExpiredVerificationTokens(ctx context.Context, before ti
 	return result.RowsAffected(), nil
 }
 
+const getRefreshToken = `-- name: GetRefreshToken :one
+SELECT id, session_id, family_id, token_hash, parent_id, rotated_at, expires_at, created_at FROM refresh_tokens WHERE id = $1
+`
+
+func (q *Queries) GetRefreshToken(ctx context.Context, id uuid.UUID) (RefreshToken, error) {
+	row := q.db.QueryRow(ctx, getRefreshToken, id)
+	var i RefreshToken
+	err := row.Scan(
+		&i.ID,
+		&i.SessionID,
+		&i.FamilyID,
+		&i.TokenHash,
+		&i.ParentID,
+		&i.RotatedAt,
+		&i.ExpiresAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getRefreshTokenForUpdate = `-- name: GetRefreshTokenForUpdate :one
 SELECT id, session_id, family_id, token_hash, parent_id, rotated_at, expires_at, created_at FROM refresh_tokens WHERE id = $1 FOR UPDATE
 `
@@ -202,7 +277,7 @@ func (q *Queries) GetRefreshTokenForUpdate(ctx context.Context, id uuid.UUID) (R
 }
 
 const getSession = `-- name: GetSession :one
-SELECT id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason FROM sessions WHERE id = $1
+SELECT id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id FROM sessions WHERE id = $1
 `
 
 func (q *Queries) GetSession(ctx context.Context, id uuid.UUID) (Session, error) {
@@ -224,12 +299,14 @@ func (q *Queries) GetSession(ctx context.Context, id uuid.UUID) (Session, error)
 		&i.IdleExpiresAt,
 		&i.RevokedAt,
 		&i.RevokedReason,
+		&i.AuthTime,
+		&i.ImpersonatorID,
 	)
 	return i, err
 }
 
 const getSessionForUpdate = `-- name: GetSessionForUpdate :one
-SELECT id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason FROM sessions WHERE id = $1 FOR UPDATE
+SELECT id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id FROM sessions WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetSessionForUpdate(ctx context.Context, id uuid.UUID) (Session, error) {
@@ -251,6 +328,8 @@ func (q *Queries) GetSessionForUpdate(ctx context.Context, id uuid.UUID) (Sessio
 		&i.IdleExpiresAt,
 		&i.RevokedAt,
 		&i.RevokedReason,
+		&i.AuthTime,
+		&i.ImpersonatorID,
 	)
 	return i, err
 }
@@ -275,8 +354,34 @@ func (q *Queries) GetVerificationTokenForUpdate(ctx context.Context, tokenHash [
 	return i, err
 }
 
+const insertRevocationEpoch = `-- name: InsertRevocationEpoch :exec
+INSERT INTO revocation_epochs (valid_after, reason, created_at) VALUES ($1, $2, $3)
+`
+
+type InsertRevocationEpochParams struct {
+	ValidAfter time.Time
+	Reason     string
+	Now        time.Time
+}
+
+func (q *Queries) InsertRevocationEpoch(ctx context.Context, arg InsertRevocationEpochParams) error {
+	_, err := q.db.Exec(ctx, insertRevocationEpoch, arg.ValidAfter, arg.Reason, arg.Now)
+	return err
+}
+
+const latestRevocationEpoch = `-- name: LatestRevocationEpoch :one
+SELECT valid_after FROM revocation_epochs ORDER BY id DESC LIMIT 1
+`
+
+func (q *Queries) LatestRevocationEpoch(ctx context.Context) (time.Time, error) {
+	row := q.db.QueryRow(ctx, latestRevocationEpoch)
+	var valid_after time.Time
+	err := row.Scan(&valid_after)
+	return valid_after, err
+}
+
 const listActiveSessionsByUser = `-- name: ListActiveSessionsByUser :many
-SELECT id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason FROM sessions
+SELECT id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id FROM sessions
 WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > $2 AND idle_expires_at > $2
 ORDER BY last_active_at DESC
 `
@@ -311,6 +416,49 @@ func (q *Queries) ListActiveSessionsByUser(ctx context.Context, arg ListActiveSe
 			&i.IdleExpiresAt,
 			&i.RevokedAt,
 			&i.RevokedReason,
+			&i.AuthTime,
+			&i.ImpersonatorID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOperators = `-- name: ListOperators :many
+SELECT id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role FROM users WHERE admin_role IS NOT NULL AND deleted_at IS NULL ORDER BY created_at
+`
+
+func (q *Queries) ListOperators(ctx context.Context) ([]User, error) {
+	rows, err := q.db.Query(ctx, listOperators)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []User{}
+	for rows.Next() {
+		var i User
+		if err := rows.Scan(
+			&i.ID,
+			&i.Email,
+			&i.EmailVerifiedAt,
+			&i.Phone,
+			&i.DisplayName,
+			&i.AvatarUrl,
+			&i.Locale,
+			&i.Status,
+			&i.PublicMetadata,
+			&i.PrivateMetadata,
+			&i.ServerMetadata,
+			&i.TokensValidAfter,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.DeletedAt,
+			&i.AdminRole,
 		); err != nil {
 			return nil, err
 		}
@@ -355,7 +503,7 @@ func (q *Queries) ListSessionRevocationsSince(ctx context.Context, since *time.T
 }
 
 const listSessionsByUser = `-- name: ListSessionsByUser :many
-SELECT id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason FROM sessions WHERE user_id = $1 ORDER BY created_at DESC LIMIT 500
+SELECT id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id FROM sessions WHERE user_id = $1 ORDER BY created_at DESC LIMIT 500
 `
 
 func (q *Queries) ListSessionsByUser(ctx context.Context, userID uuid.UUID) ([]Session, error) {
@@ -383,6 +531,8 @@ func (q *Queries) ListSessionsByUser(ctx context.Context, userID uuid.UUID) ([]S
 			&i.IdleExpiresAt,
 			&i.RevokedAt,
 			&i.RevokedReason,
+			&i.AuthTime,
+			&i.ImpersonatorID,
 		); err != nil {
 			return nil, err
 		}
@@ -406,6 +556,38 @@ type MarkRefreshTokenRotatedParams struct {
 func (q *Queries) MarkRefreshTokenRotated(ctx context.Context, arg MarkRefreshTokenRotatedParams) error {
 	_, err := q.db.Exec(ctx, markRefreshTokenRotated, arg.Now, arg.ID)
 	return err
+}
+
+const revokeAllSessions = `-- name: RevokeAllSessions :many
+UPDATE sessions SET revoked_at = $1, revoked_reason = $2
+WHERE revoked_at IS NULL
+RETURNING id
+`
+
+type RevokeAllSessionsParams struct {
+	Now    *time.Time
+	Reason *string
+}
+
+// Emergency kill switch (REV-4).
+func (q *Queries) RevokeAllSessions(ctx context.Context, arg RevokeAllSessionsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, revokeAllSessions, arg.Now, arg.Reason)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const revokeAppSessions = `-- name: RevokeAppSessions :many
@@ -440,10 +622,49 @@ func (q *Queries) RevokeAppSessions(ctx context.Context, arg RevokeAppSessionsPa
 	return items, nil
 }
 
+const revokeOrgSessions = `-- name: RevokeOrgSessions :many
+UPDATE sessions SET revoked_at = $1, revoked_reason = $2
+WHERE org_id = $3 AND revoked_at IS NULL
+  AND ($4::uuid IS NULL OR user_id = $4)
+RETURNING id
+`
+
+type RevokeOrgSessionsParams struct {
+	Now    *time.Time
+	Reason *string
+	OrgID  *uuid.UUID
+	UserID *uuid.UUID
+}
+
+func (q *Queries) RevokeOrgSessions(ctx context.Context, arg RevokeOrgSessionsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, revokeOrgSessions,
+		arg.Now,
+		arg.Reason,
+		arg.OrgID,
+		arg.UserID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const revokeSession = `-- name: RevokeSession :one
 UPDATE sessions SET revoked_at = $1, revoked_reason = $2
 WHERE id = $3 AND revoked_at IS NULL
-RETURNING id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason
+RETURNING id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id
 `
 
 type RevokeSessionParams struct {
@@ -471,6 +692,8 @@ func (q *Queries) RevokeSession(ctx context.Context, arg RevokeSessionParams) (S
 		&i.IdleExpiresAt,
 		&i.RevokedAt,
 		&i.RevokedReason,
+		&i.AuthTime,
+		&i.ImpersonatorID,
 	)
 	return i, err
 }
@@ -526,6 +749,78 @@ type SetSessionAmrParams struct {
 func (q *Queries) SetSessionAmr(ctx context.Context, arg SetSessionAmrParams) error {
 	_, err := q.db.Exec(ctx, setSessionAmr, arg.Amr, arg.ID)
 	return err
+}
+
+const setSessionOrg = `-- name: SetSessionOrg :one
+UPDATE sessions SET org_id = $1 WHERE id = $2
+RETURNING id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id
+`
+
+type SetSessionOrgParams struct {
+	OrgID *uuid.UUID
+	ID    uuid.UUID
+}
+
+func (q *Queries) SetSessionOrg(ctx context.Context, arg SetSessionOrgParams) (Session, error) {
+	row := q.db.QueryRow(ctx, setSessionOrg, arg.OrgID, arg.ID)
+	var i Session
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.AppID,
+		&i.OrgID,
+		&i.Amr,
+		&i.Ip,
+		&i.UserAgent,
+		&i.DeviceLabel,
+		&i.Geo,
+		&i.CreatedAt,
+		&i.LastActiveAt,
+		&i.ExpiresAt,
+		&i.IdleExpiresAt,
+		&i.RevokedAt,
+		&i.RevokedReason,
+		&i.AuthTime,
+		&i.ImpersonatorID,
+	)
+	return i, err
+}
+
+const stepUpSession = `-- name: StepUpSession :one
+UPDATE sessions SET auth_time = $1, amr = $2 WHERE id = $3
+RETURNING id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id
+`
+
+type StepUpSessionParams struct {
+	AuthTime time.Time
+	Amr      []string
+	ID       uuid.UUID
+}
+
+// Re-authentication (AUTH-12): records fresh proof and the methods used.
+func (q *Queries) StepUpSession(ctx context.Context, arg StepUpSessionParams) (Session, error) {
+	row := q.db.QueryRow(ctx, stepUpSession, arg.AuthTime, arg.Amr, arg.ID)
+	var i Session
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.AppID,
+		&i.OrgID,
+		&i.Amr,
+		&i.Ip,
+		&i.UserAgent,
+		&i.DeviceLabel,
+		&i.Geo,
+		&i.CreatedAt,
+		&i.LastActiveAt,
+		&i.ExpiresAt,
+		&i.IdleExpiresAt,
+		&i.RevokedAt,
+		&i.RevokedReason,
+		&i.AuthTime,
+		&i.ImpersonatorID,
+	)
+	return i, err
 }
 
 const touchSession = `-- name: TouchSession :exec

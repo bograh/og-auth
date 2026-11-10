@@ -24,6 +24,10 @@ const Channel = "og:revocations"
 const (
 	TypeSession = "session_revoked"
 	TypeUser    = "user_revoked"
+	// TypeGlobal invalidates every token issued before At (REV-4 kill switch).
+	TypeGlobal = "global_revoked"
+	// TypeKey withdraws a signing key; Kid names it (REV-8).
+	TypeKey = "key_revoked"
 )
 
 const (
@@ -41,9 +45,12 @@ type Event struct {
 	ID     uuid.UUID `json:"id"`
 	At     time.Time `json:"at"`
 	Reason string    `json:"reason,omitempty"`
+	Kid    string    `json:"kid,omitempty"`
 }
 
-func (e Event) key() string { return e.Type + e.ID.String() + e.At.UTC().Format(time.RFC3339Nano) }
+func (e Event) key() string {
+	return e.Type + e.ID.String() + e.Kid + e.At.UTC().Format(time.RFC3339Nano)
+}
 
 type envelope struct {
 	Origin string `json:"origin"`

@@ -44,6 +44,10 @@ tags:
     description: Admin API — apps, providers, API keys and signing keys.
   - name: admin-audit
     description: Admin API — audit log.
+  - name: admin-orgs
+    description: Admin API — organizations, roles and permissions.
+  - name: admin-webhooks
+    description: Admin API — webhook endpoints and deliveries.
 
 security: []
 
@@ -636,8 +640,10 @@ paths:
       summary: Revocation stream (SSE)
       description: |
         Long-lived Server-Sent Events stream. Event types are
-        `session_revoked` (data: `SessionRevocation`) and `user_revoked`
-        (data: `UserRevocation`); comment lines are sent as heartbeats.
+        `session_revoked` (data: `SessionRevocation`), `user_revoked`
+        (data: `UserRevocation`), `global_revoked` (data:
+        `{"valid_after": …}`) and `key_revoked` (data: `{"kid": …}`);
+        comment lines are sent as heartbeats.
         Reconnect with `Last-Event-ID` to resume. Requires an API key with
         the `revocations:read` scope.
       security: [{ apiKey: [] }]
@@ -1084,6 +1090,1118 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
+  # ------------------------------------------------------------ phase 2 ----
+  /v1/signin/magic-link:
+    post:
+      tags: [auth]
+      operationId: requestMagicLink
+      summary: Email a sign-in link
+      description: |
+        Sends a single-use link that signs the person in, or signs them up
+        if the address is new (AUTH-4). Always answers `202`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MagicLinkRequest" }
+      responses:
+        "202":
+          description: Request accepted.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Accepted" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /v1/signin/magic-link/verify:
+    post:
+      tags: [auth]
+      operationId: verifyMagicLink
+      summary: Sign in with a magic link
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MagicLinkVerifyRequest" }
+      responses:
+        "200": { $ref: "#/components/responses/AuthResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /v1/webauthn/login/begin:
+    post:
+      tags: [auth]
+      operationId: beginPasskeySignIn
+      summary: Start a passkey sign-in
+      description: Returns options for `navigator.credentials.get()`. No email is needed (discoverable credentials).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PasskeySignInBeginRequest" }
+      responses:
+        "200": { $ref: "#/components/responses/PasskeyChallenge" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /v1/webauthn/login/finish:
+    post:
+      tags: [auth]
+      operationId: finishPasskeySignIn
+      summary: Finish a passkey sign-in
+      description: |
+        A passkey that verified the user (biometric or PIN) counts as two
+        factors, so no further step is asked for.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PasskeyResponse" }
+      responses:
+        "200": { $ref: "#/components/responses/AuthResult" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /v1/mfa/challenge/webauthn:
+    post:
+      tags: [auth]
+      operationId: beginPasskeyMfa
+      summary: Use a passkey as the second step
+      description: Returns options for `navigator.credentials.get()`; then call `/v1/mfa/challenge/verify` with `method` `webauthn`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/MfaTokenRequest" }
+      responses:
+        "200": { $ref: "#/components/responses/PasskeyChallenge" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /v1/webauthn/register/begin:
+    post:
+      tags: [me]
+      operationId: beginPasskeyRegistration
+      summary: Start adding a passkey
+      security: [{ accessToken: [] }]
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PasskeyRegisterBeginRequest" }
+      responses:
+        "200": { $ref: "#/components/responses/PasskeyChallenge" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /v1/webauthn/register/finish:
+    post:
+      tags: [me]
+      operationId: finishPasskeyRegistration
+      summary: Finish adding a passkey
+      security: [{ accessToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PasskeyResponse" }
+      responses:
+        "200":
+          description: Passkey added.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TotpConfirmation" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /v1/me/reauthenticate:
+    post:
+      tags: [me]
+      operationId: reauthenticate
+      summary: Confirm it's still you (step-up)
+      description: |
+        Renews `auth_time` for sensitive actions (AUTH-12). Using a second
+        factor also raises `acr` to `aal2`. Returns a fresh access token.
+      security: [{ accessToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReauthenticateRequest" }
+      responses:
+        "200": { $ref: "#/components/responses/AuthTokens" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /v1/me/identities:
+    get:
+      tags: [me]
+      operationId: listMyIdentities
+      summary: List my sign-in methods
+      security: [{ accessToken: [] }]
+      responses:
+        "200":
+          description: Linked sign-in methods.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IdentityList" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /v1/me/identities/{identity_id}:
+    delete:
+      tags: [me]
+      operationId: unlinkMyIdentity
+      summary: Remove a sign-in method
+      description: The last remaining sign-in method cannot be removed. Requires a recent sign-in.
+      security: [{ accessToken: [] }]
+      parameters:
+        - $ref: "#/components/parameters/IdentityId"
+      responses:
+        "204": { description: Removed. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /v1/me/identities/{provider}/link:
+    post:
+      tags: [me]
+      operationId: linkMyIdentity
+      summary: Start linking a social account
+      description: Returns the provider URL to send the browser to. The provider redirects back to `redirect_uri` with `og_action=identity_linked`.
+      security: [{ accessToken: [] }]
+      parameters:
+        - $ref: "#/components/parameters/Provider"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LinkIdentityRequest" }
+      responses:
+        "200":
+          description: Where to send the browser.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthorizationUrl" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/me/organizations:
+    get:
+      tags: [me]
+      operationId: listMyOrganizations
+      summary: List my organizations
+      security: [{ accessToken: [] }]
+      responses:
+        "200":
+          description: Organizations I belong to.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MyOrganizationList" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /v1/me/organization:
+    put:
+      tags: [me]
+      operationId: switchMyOrganization
+      summary: Choose the active organization
+      description: |
+        Sets the organization this session acts for (`null` for none) and
+        returns an access token whose `org_id`, `roles` and `perms` reflect
+        it. The refresh token is unchanged.
+      security: [{ accessToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SwitchOrganizationRequest" }
+      responses:
+        "200": { $ref: "#/components/responses/AuthTokens" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/me/invitations/accept:
+    post:
+      tags: [me]
+      operationId: acceptInvitation
+      summary: Accept an organization invitation
+      description: The invitation only works for the account whose verified email it was sent to.
+      security: [{ accessToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TokenRequest" }
+      responses:
+        "200":
+          description: Joined.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Organization" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/me/export:
+    get:
+      tags: [me]
+      operationId: exportMyData
+      summary: Download my data
+      description: Everything Og-Auth holds about me (GDPR access request).
+      security: [{ accessToken: [] }]
+      responses:
+        "200":
+          description: My data.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PersonalData" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+
+  /v1/admin/me:
+    get:
+      tags: [admin-config]
+      operationId: adminWhoAmI
+      summary: What the caller may do
+      description: The operator role or API key and its scopes. The dashboard uses this to hide what you can't do.
+      security: *adminSecurity
+      responses:
+        "200":
+          description: The caller.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminIdentity" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/admin/users/{user_id}/disable:
+    post:
+      tags: [admin-users]
+      operationId: adminDisableUser
+      summary: Disable an account
+      description: Signs the user out everywhere. Scope `users:actions`.
+      security: *adminSecurity
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      responses:
+        "200": { $ref: "#/components/responses/AdminUser" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/admin/users/{user_id}/enable:
+    post:
+      tags: [admin-users]
+      operationId: adminEnableUser
+      summary: Enable an account
+      security: *adminSecurity
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      responses:
+        "200": { $ref: "#/components/responses/AdminUser" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/admin/users/{user_id}/reset-mfa:
+    post:
+      tags: [admin-users]
+      operationId: adminResetMfa
+      summary: Remove all second factors
+      description: For a user who lost their device. Removes authenticator apps, passkeys and recovery codes, and signs them out everywhere.
+      security: *adminSecurity
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      responses:
+        "204": { description: Second factors removed. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/admin/users/{user_id}/force-reset:
+    post:
+      tags: [admin-users]
+      operationId: adminForcePasswordReset
+      summary: Force a password reset
+      description: Removes the password, signs the user out everywhere and emails a reset link (valid 24 hours).
+      security: *adminSecurity
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AppRef" }
+      responses:
+        "204": { description: Reset link sent. }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/admin/users/{user_id}/impersonate:
+    post:
+      tags: [admin-users]
+      operationId: adminImpersonateUser
+      summary: Sign in as a user (support)
+      description: |
+        Opens a time-boxed session (at most 60 minutes) as the user, for
+        support. Operators only, never API keys, and never as another
+        operator. The session appears in the user's session list, the
+        access token carries an `act` claim naming the operator, sensitive
+        account changes are refused, and the reason is audited.
+      security: [{ accessToken: [] }]
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ImpersonateRequest" }
+      responses:
+        "200":
+          description: Impersonation session.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Impersonation" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /v1/admin/users/{user_id}/export:
+    get:
+      tags: [admin-users]
+      operationId: adminExportUserData
+      summary: Export one user's data (GDPR)
+      security: *adminSecurity
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      responses:
+        "200":
+          description: The user's data.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PersonalData" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/admin/users/{user_id}/roles:
+    parameters:
+      - $ref: "#/components/parameters/UserId"
+    get:
+      tags: [admin-users]
+      operationId: adminListUserRoles
+      summary: List a user's global roles
+      security: *adminSecurity
+      responses:
+        "200":
+          description: Global roles.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RoleList" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [admin-users]
+      operationId: adminGrantUserRole
+      summary: Grant a global role
+      security: *adminSecurity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RoleRef" }
+      responses:
+        "204": { description: Granted. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /v1/admin/users/{user_id}/roles/{role_key}:
+    delete:
+      tags: [admin-users]
+      operationId: adminRevokeUserRole
+      summary: Remove a global role
+      security: *adminSecurity
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+        - name: role_key
+          in: path
+          required: true
+          schema: { type: string, maxLength: 64 }
+      responses:
+        "204": { description: Removed. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/admin/users/import:
+    post:
+      tags: [admin-users]
+      operationId: adminImportUsers
+      summary: Import users
+      description: |
+        Creates up to 1,000 users per request (USR-7). Existing addresses
+        are skipped, never overwritten. Password hashes from another system
+        (`argon2id`, `bcrypt`, `scrypt`) are kept and upgraded to argon2id
+        at the user's next sign-in.
+      security: *adminSecurity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ImportRequest" }
+      responses:
+        "200":
+          description: What happened to each row.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ImportResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /v1/admin/users/export:
+    get:
+      tags: [admin-users]
+      operationId: adminExportUsers
+      summary: Export all users
+      description: |
+        Streams every user, one JSON object per line (`application/x-ndjson`)
+        or as CSV (USR-8). Password hashes and MFA secrets are never
+        included. Scope `users:export`.
+      security: *adminSecurity
+      parameters:
+        - name: format
+          in: query
+          schema: { type: string, enum: [jsonl, csv], default: jsonl }
+      responses:
+        "200":
+          description: The export.
+          content:
+            application/x-ndjson:
+              schema: { type: string }
+            text/csv:
+              schema: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/admin/sessions/revoke:
+    post:
+      tags: [admin-users]
+      operationId: adminBulkRevokeSessions
+      summary: Revoke sessions in bulk
+      description: |
+        Revokes every session of an app, an organization, or (`all`) every
+        session everywhere: the emergency kill switch (REV-4). The kill
+        switch also tells strict-mode SDKs to reject every token issued
+        before now.
+      security: *adminSecurity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BulkRevokeRequest" }
+      responses:
+        "200":
+          description: Sessions revoked.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BulkRevokeResult" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /v1/admin/introspect:
+    post:
+      tags: [admin-config]
+      operationId: adminIntrospect
+      summary: Token introspection (RFC 7662)
+      description: |
+        For services that cannot run an SDK. Unlike local verification,
+        the answer reflects revocation exactly. Scope `tokens:introspect`.
+      security: *adminSecurity
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: { $ref: "#/components/schemas/IntrospectRequest" }
+          application/json:
+            schema: { $ref: "#/components/schemas/IntrospectRequest" }
+      responses:
+        "200":
+          description: Introspection result. Inactive tokens return only `active` false.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/IntrospectResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/admin/signing-keys:
+    get:
+      tags: [admin-config]
+      operationId: adminListSigningKeys
+      summary: List signing keys
+      security: *adminSecurity
+      responses:
+        "200":
+          description: Signing keys and their state.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SigningKeyList" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/admin/signing-keys/{kid}/revoke:
+    post:
+      tags: [admin-config]
+      operationId: adminRevokeSigningKey
+      summary: Revoke a compromised signing key
+      description: |
+        Removes the key from the JWKS at once, so every token it signed
+        stops verifying (REV-8). If it was the active key, signing moves to
+        a new key first. Strict-mode SDKs drop the key within seconds.
+      security: *adminSecurity
+      parameters:
+        - name: kid
+          in: path
+          required: true
+          schema: { type: string, maxLength: 128 }
+      responses:
+        "204": { description: Revoked. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/admin/operators:
+    get:
+      tags: [admin-config]
+      operationId: adminListOperators
+      summary: List dashboard operators
+      security: *adminSecurity
+      responses:
+        "200":
+          description: Operators.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OperatorList" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/admin/operators/{user_id}:
+    put:
+      tags: [admin-config]
+      operationId: adminSetOperatorRole
+      summary: Set a user's operator role
+      description: "`owner`, `admin`, `support`, `viewer`, or `null` to remove access (DASH-11). The last owner cannot be demoted. Scope `operators:write`."
+      security: *adminSecurity
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OperatorRoleRequest" }
+      responses:
+        "204": { description: Updated. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /v1/admin/orgs:
+    get:
+      tags: [admin-orgs]
+      operationId: adminListOrgs
+      summary: List organizations
+      security: *adminSecurity
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string, maxLength: 200 }
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Organizations.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OrganizationList" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [admin-orgs]
+      operationId: adminCreateOrg
+      summary: Create an organization
+      security: *adminSecurity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OrganizationInput" }
+      responses:
+        "201": { $ref: "#/components/responses/Organization" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /v1/admin/orgs/{org_id}:
+    parameters:
+      - $ref: "#/components/parameters/OrgId"
+    get:
+      tags: [admin-orgs]
+      operationId: adminGetOrg
+      summary: Read an organization
+      security: *adminSecurity
+      responses:
+        "200": { $ref: "#/components/responses/Organization" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [admin-orgs]
+      operationId: adminUpdateOrg
+      summary: Update an organization
+      security: *adminSecurity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OrganizationUpdate" }
+      responses:
+        "200": { $ref: "#/components/responses/Organization" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+    delete:
+      tags: [admin-orgs]
+      operationId: adminDeleteOrg
+      summary: Delete an organization
+      description: Sessions acting for the organization are revoked.
+      security: *adminSecurity
+      responses:
+        "204": { description: Deleted. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/admin/orgs/{org_id}/members:
+    get:
+      tags: [admin-orgs]
+      operationId: adminListOrgMembers
+      summary: List members
+      security: *adminSecurity
+      parameters:
+        - $ref: "#/components/parameters/OrgId"
+      responses:
+        "200":
+          description: Members.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MemberList" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/admin/orgs/{org_id}/members/{user_id}:
+    parameters:
+      - $ref: "#/components/parameters/OrgId"
+      - $ref: "#/components/parameters/UserId"
+    put:
+      tags: [admin-orgs]
+      operationId: adminSetOrgMember
+      summary: Add a member or change their role
+      security: *adminSecurity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RoleRef" }
+      responses:
+        "204": { description: Saved. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+    delete:
+      tags: [admin-orgs]
+      operationId: adminRemoveOrgMember
+      summary: Remove a member
+      description: Their sessions acting for this organization are revoked.
+      security: *adminSecurity
+      responses:
+        "204": { description: Removed. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/admin/orgs/{org_id}/invitations:
+    parameters:
+      - $ref: "#/components/parameters/OrgId"
+    get:
+      tags: [admin-orgs]
+      operationId: adminListOrgInvitations
+      summary: List pending invitations
+      security: *adminSecurity
+      responses:
+        "200":
+          description: Pending invitations.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvitationList" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [admin-orgs]
+      operationId: adminInviteOrgMember
+      summary: Invite someone by email
+      description: The link opens `app_id`'s App URL with `og_action=accept_invitation`. Valid 7 days.
+      security: *adminSecurity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InvitationInput" }
+      responses:
+        "201":
+          description: Invitation sent.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Invitation" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /v1/admin/orgs/{org_id}/invitations/{invitation_id}:
+    delete:
+      tags: [admin-orgs]
+      operationId: adminRevokeOrgInvitation
+      summary: Cancel an invitation
+      security: *adminSecurity
+      parameters:
+        - $ref: "#/components/parameters/OrgId"
+        - name: invitation_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204": { description: Cancelled. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/admin/roles:
+    get:
+      tags: [admin-orgs]
+      operationId: adminListRoles
+      summary: List roles
+      security: *adminSecurity
+      responses:
+        "200":
+          description: Roles and their permissions.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RoleList" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [admin-orgs]
+      operationId: adminCreateRole
+      summary: Create a role
+      description: Unknown permission keys are created on the fly.
+      security: *adminSecurity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RoleInput" }
+      responses:
+        "201":
+          description: Role created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Role" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /v1/admin/roles/{role_id}:
+    parameters:
+      - name: role_id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    patch:
+      tags: [admin-orgs]
+      operationId: adminUpdateRole
+      summary: Update a role
+      description: The key cannot change. Tokens pick up new permissions at their next refresh.
+      security: *adminSecurity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RoleUpdate" }
+      responses:
+        "204": { description: Updated. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+    delete:
+      tags: [admin-orgs]
+      operationId: adminDeleteRole
+      summary: Delete a role
+      security: *adminSecurity
+      responses:
+        "204": { description: Deleted. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /v1/admin/webhooks:
+    get:
+      tags: [admin-webhooks]
+      operationId: adminListWebhooks
+      summary: List webhook endpoints
+      security: *adminSecurity
+      responses:
+        "200":
+          description: Endpoints, without secrets.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WebhookList" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    post:
+      tags: [admin-webhooks]
+      operationId: adminCreateWebhook
+      summary: Add a webhook endpoint
+      description: |
+        Returns the signing secret once. Deliveries are signed with
+        `Og-Auth-Signature: t=<unix>,v1=<hex HMAC-SHA256 of "<t>.<body>">`;
+        reject requests older than 5 minutes. Internal and private
+        addresses are refused.
+      security: *adminSecurity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WebhookInput" }
+      responses:
+        "201":
+          description: Endpoint created.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WebhookCreated" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /v1/admin/webhooks/{webhook_id}:
+    parameters:
+      - $ref: "#/components/parameters/WebhookId"
+    get:
+      tags: [admin-webhooks]
+      operationId: adminGetWebhook
+      summary: Read a webhook endpoint
+      security: *adminSecurity
+      responses:
+        "200":
+          description: The endpoint.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Webhook" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      tags: [admin-webhooks]
+      operationId: adminUpdateWebhook
+      summary: Update a webhook endpoint
+      description: "`rotate_secret: true` issues a new signing secret, returned once."
+      security: *adminSecurity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WebhookUpdate" }
+      responses:
+        "200":
+          description: Updated.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WebhookCreated" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+    delete:
+      tags: [admin-webhooks]
+      operationId: adminDeleteWebhook
+      summary: Delete a webhook endpoint
+      security: *adminSecurity
+      responses:
+        "204": { description: Deleted. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/admin/webhooks/{webhook_id}/deliveries:
+    get:
+      tags: [admin-webhooks]
+      operationId: adminListWebhookDeliveries
+      summary: Recent deliveries
+      security: *adminSecurity
+      parameters:
+        - $ref: "#/components/parameters/WebhookId"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Deliveries, newest first.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeliveryList" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/admin/webhooks/{webhook_id}/test:
+    post:
+      tags: [admin-webhooks]
+      operationId: adminTestWebhook
+      summary: Send a test event
+      security: *adminSecurity
+      parameters:
+        - $ref: "#/components/parameters/WebhookId"
+      responses:
+        "202":
+          description: Test event queued.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Accepted" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/admin/webhooks/deliveries/{delivery_id}/replay:
+    post:
+      tags: [admin-webhooks]
+      operationId: adminReplayDelivery
+      summary: Send an event again
+      security: *adminSecurity
+      parameters:
+        - name: delivery_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "202":
+          description: Replay queued.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Delivery" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/admin/email-templates:
+    get:
+      tags: [admin-config]
+      operationId: adminListEmailTemplates
+      summary: List email templates
+      security: *adminSecurity
+      responses:
+        "200":
+          description: Every template with its built-in text and any override.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EmailTemplateList" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/admin/email-templates/{kind}:
+    parameters:
+      - $ref: "#/components/parameters/TemplateKind"
+    put:
+      tags: [admin-config]
+      operationId: adminSetEmailTemplate
+      summary: Override an email template
+      description: Omitted parts keep the built-in text. The template is test-rendered before saving.
+      security: *adminSecurity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EmailTemplateInput" }
+      responses:
+        "204": { description: Saved. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+    delete:
+      tags: [admin-config]
+      operationId: adminResetEmailTemplate
+      summary: Revert to the built-in template
+      security: *adminSecurity
+      responses:
+        "204": { description: Reverted. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/admin/email-templates/{kind}/preview:
+    post:
+      tags: [admin-config]
+      operationId: adminPreviewEmailTemplate
+      summary: Preview a template
+      description: Renders with sample data without saving.
+      security: *adminSecurity
+      parameters:
+        - $ref: "#/components/parameters/TemplateKind"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EmailTemplateInput" }
+      responses:
+        "200":
+          description: The rendered email.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EmailPreview" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
 components:
   securitySchemes:
     accessToken:
@@ -1099,7 +2217,10 @@ components:
         Scopes: `users:read`, `users:write`, `sessions:read`, `sessions:write`,
         `apps:read`, `apps:write`, `providers:read`, `providers:write`,
         `api_keys:read`, `api_keys:write`, `audit:read`, `signing_keys:rotate`,
-        `revocations:read`.
+        `revocations:read`, `orgs:read`, `orgs:write`, `roles:read`,
+        `roles:write`, `webhooks:read`, `webhooks:write`, `tokens:introspect`,
+        `users:actions`, `users:impersonate`, `users:export`,
+        `templates:read`, `templates:write`, `operators:write`.
     refreshCookie:
       type: apiKey
       in: cookie
@@ -1151,6 +2272,26 @@ components:
       in: path
       required: true
       schema: { type: string, format: uuid }
+    OrgId:
+      name: org_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    WebhookId:
+      name: webhook_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    IdentityId:
+      name: identity_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    TemplateKind:
+      name: kind
+      in: path
+      required: true
+      schema: { type: string, maxLength: 64 }
     Limit:
       name: limit
       in: query
@@ -1229,6 +2370,16 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/OAuthProvider" }
+    PasskeyChallenge:
+      description: WebAuthn options.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/PasskeyChallenge" }
+    Organization:
+      description: The organization.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Organization" }
     BadRequest:
       description: Malformed request.
       content:
@@ -1414,11 +2565,19 @@ components:
           items: { $ref: "#/components/schemas/MfaFactorType" }
     MfaVerifyRequest:
       type: object
-      required: [mfa_token, method, code]
+      required: [mfa_token, method]
       properties:
         mfa_token: { type: string, maxLength: 512 }
-        method: { type: string, enum: [totp, recovery_code] }
-        code: { type: string, minLength: 6, maxLength: 64 }
+        method: { type: string, enum: [totp, recovery_code, webauthn] }
+        code: { type: string, minLength: 6, maxLength: 64, description: For totp and recovery_code. }
+        challenge_id:
+          type: string
+          maxLength: 512
+          description: For webauthn, from `/v1/mfa/challenge/webauthn`.
+        credential:
+          type: object
+          additionalProperties: true
+          description: For webauthn, the browser's assertion.
     CsrfTokenResponse:
       type: object
       required: [csrf_token]
@@ -1598,6 +2757,10 @@ components:
         current:
           type: boolean
           description: True for the session making this request.
+        impersonated:
+          type: boolean
+          description: True when an operator opened this session to act as the user (support).
+        org_id: { type: [string, "null"], format: uuid }
         created_at: { type: string, format: date-time }
         last_active_at: { type: string, format: date-time }
         expires_at: { type: string, format: date-time }
@@ -1617,7 +2780,7 @@ components:
     # --------------------------------------------------------------- mfa --
     MfaFactorType:
       type: string
-      enum: [totp, recovery_codes]
+      enum: [totp, recovery_codes, webauthn]
     MfaFactor:
       type: object
       required: [id, type, verified, created_at]
@@ -1704,6 +2867,14 @@ components:
         users:
           type: array
           items: { $ref: "#/components/schemas/UserRevocation" }
+        global_valid_after:
+          type: [string, "null"]
+          format: date-time
+          description: After the kill switch, reject every token issued before this instant.
+        revoked_keys:
+          type: array
+          description: Signing keys withdrawn recently; drop them from any cached JWKS.
+          items: { type: string }
 
     # ------------------------------------------------------------ config --
     AppType:
@@ -1912,3 +3083,469 @@ components:
           type: array
           items: { $ref: "#/components/schemas/AuditEvent" }
         next_cursor: { type: [string, "null"] }
+    # ----------------------------------------------------------- phase 2 --
+    MagicLinkRequest:
+      type: object
+      required: [app_id, email]
+      properties:
+        app_id: { type: string, format: uuid }
+        email: { $ref: "#/components/schemas/Email" }
+    MagicLinkVerifyRequest:
+      type: object
+      required: [app_id, token]
+      properties:
+        app_id: { type: string, format: uuid }
+        token: { type: string, maxLength: 512, description: "The `og_token` from the emailed link." }
+    TokenRequest:
+      type: object
+      required: [token]
+      properties:
+        token: { type: string, maxLength: 512 }
+    MfaTokenRequest:
+      type: object
+      required: [mfa_token]
+      properties:
+        mfa_token: { type: string, maxLength: 512 }
+    PasskeySignInBeginRequest:
+      type: object
+      required: [app_id]
+      properties:
+        app_id: { type: string, format: uuid }
+    PasskeyRegisterBeginRequest:
+      type: object
+      properties:
+        name: { type: string, maxLength: 100 }
+    PasskeyChallenge:
+      type: object
+      required: [challenge_id, options]
+      properties:
+        challenge_id: { type: string }
+        options:
+          type: object
+          additionalProperties: true
+          description: WebAuthn options for `navigator.credentials`; binary fields are base64url strings.
+    PasskeyResponse:
+      type: object
+      required: [challenge_id, credential]
+      properties:
+        challenge_id: { type: string, maxLength: 512 }
+        credential:
+          type: object
+          additionalProperties: true
+          description: The PublicKeyCredential from the browser, JSON-encoded with base64url binary fields.
+    ReauthenticateRequest:
+      type: object
+      required: [method]
+      properties:
+        method: { type: string, enum: [password, totp, recovery_code] }
+        password: { type: string, format: password, maxLength: 128 }
+        code: { type: string, maxLength: 64 }
+    IdentityList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/Identity" }
+    LinkIdentityRequest:
+      type: object
+      required: [redirect_uri]
+      properties:
+        redirect_uri: { type: string, format: uri, maxLength: 2048 }
+    AuthorizationUrl:
+      type: object
+      required: [authorization_url]
+      properties:
+        authorization_url: { type: string, format: uri }
+    Organization:
+      type: object
+      required: [id, name, slug, metadata, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        slug: { type: string }
+        metadata: { $ref: "#/components/schemas/Metadata" }
+        created_at: { type: string, format: date-time }
+    OrganizationList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/Organization" }
+    OrganizationInput:
+      type: object
+      required: [name, slug]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        slug: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,62}$" }
+        metadata: { $ref: "#/components/schemas/Metadata" }
+    OrganizationUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        name: { type: string, minLength: 1, maxLength: 200 }
+        slug: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,62}$" }
+        metadata: { $ref: "#/components/schemas/Metadata" }
+    MyOrganization:
+      type: object
+      required: [organization, role]
+      properties:
+        organization: { $ref: "#/components/schemas/Organization" }
+        role: { type: string }
+    MyOrganizationList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/MyOrganization" }
+    SwitchOrganizationRequest:
+      type: object
+      required: [org_id]
+      properties:
+        org_id: { type: [string, "null"], format: uuid }
+    Member:
+      type: object
+      required: [user_id, email, role, status, created_at]
+      properties:
+        user_id: { type: string, format: uuid }
+        email: { type: string }
+        display_name: { type: [string, "null"] }
+        role: { type: string }
+        status: { $ref: "#/components/schemas/UserStatus" }
+        created_at: { type: string, format: date-time }
+    MemberList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/Member" }
+    RoleRef:
+      type: object
+      required: [role]
+      properties:
+        role: { type: string, maxLength: 64, description: The role key. }
+    Invitation:
+      type: object
+      required: [id, email, role, expires_at, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        role: { type: string }
+        expires_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time }
+    InvitationList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/Invitation" }
+    InvitationInput:
+      type: object
+      required: [email, role, app_id]
+      properties:
+        email: { $ref: "#/components/schemas/Email" }
+        role: { type: string, maxLength: 64 }
+        app_id: { type: string, format: uuid, description: The app whose App URL the invitation link opens. }
+    Role:
+      type: object
+      required: [id, key, name, description, permissions]
+      properties:
+        id: { type: string, format: uuid }
+        key: { type: string, description: "What apps check for, e.g. `billing:admin`. Immutable." }
+        name: { type: string }
+        description: { type: string }
+        permissions:
+          type: array
+          items: { type: string }
+    RoleList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/Role" }
+    RoleInput:
+      type: object
+      required: [key, name]
+      properties:
+        key: { type: string, pattern: "^[a-z0-9_.:-]{1,64}$" }
+        name: { type: string, minLength: 1, maxLength: 100 }
+        description: { type: string, maxLength: 500 }
+        permissions:
+          type: array
+          maxItems: 200
+          items: { type: string, pattern: "^[a-z0-9_.:-]{1,64}$" }
+    RoleUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        description: { type: string, maxLength: 500 }
+        permissions:
+          type: array
+          maxItems: 200
+          items: { type: string, pattern: "^[a-z0-9_.:-]{1,64}$" }
+    AppRef:
+      type: object
+      required: [app_id]
+      properties:
+        app_id: { type: string, format: uuid }
+    ImpersonateRequest:
+      type: object
+      required: [app_id, reason]
+      properties:
+        app_id: { type: string, format: uuid }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+        minutes: { type: integer, minimum: 1, maximum: 60, default: 15 }
+    Impersonation:
+      type: object
+      required: [access_token, refresh_token, expires_in, session_id, session_expires_at]
+      properties:
+        access_token: { type: string }
+        refresh_token: { type: string }
+        expires_in: { type: integer }
+        session_id: { type: string, format: uuid }
+        session_expires_at: { type: string, format: date-time }
+    ImportRequest:
+      type: object
+      required: [users]
+      properties:
+        users:
+          type: array
+          minItems: 1
+          maxItems: 1000
+          items: { $ref: "#/components/schemas/ImportUser" }
+    ImportUser:
+      type: object
+      required: [email]
+      properties:
+        email: { type: string }
+        email_verified: { type: boolean }
+        display_name: { type: string }
+        phone: { type: string }
+        locale: { type: string }
+        public_metadata: { $ref: "#/components/schemas/Metadata" }
+        private_metadata: { $ref: "#/components/schemas/Metadata" }
+        server_metadata: { $ref: "#/components/schemas/Metadata" }
+        created_at: { type: string, format: date-time }
+        password_hash:
+          type: object
+          required: [algorithm, hash]
+          properties:
+            algorithm: { type: string, enum: [argon2id, bcrypt, scrypt] }
+            hash:
+              type: string
+              description: "PHC-style for argon2id, `$2a$…` for bcrypt, `$scrypt$ln=..,r=..,p=..$salt$hash` for scrypt."
+    ImportResult:
+      type: object
+      required: [created, skipped, errors]
+      properties:
+        created: { type: integer }
+        skipped: { type: integer, description: Addresses that already had an account. }
+        errors:
+          type: array
+          items:
+            type: object
+            required: [index, message]
+            properties:
+              index: { type: integer }
+              email: { type: string }
+              message: { type: string }
+    PersonalData:
+      type: object
+      additionalProperties: true
+      description: Profile, sign-in methods, sessions, second factors (no secrets), organizations and audit events.
+    BulkRevokeRequest:
+      type: object
+      properties:
+        app_id: { type: string, format: uuid }
+        org_id: { type: string, format: uuid }
+        all: { type: boolean, description: Emergency kill switch. }
+    BulkRevokeResult:
+      type: object
+      required: [revoked]
+      properties:
+        revoked: { type: integer }
+    IntrospectRequest:
+      type: object
+      required: [token]
+      properties:
+        token: { type: string, maxLength: 8192 }
+        token_type_hint: { type: string, enum: [access_token, refresh_token] }
+    IntrospectResponse:
+      type: object
+      required: [active]
+      properties:
+        active: { type: boolean }
+        token_type: { type: string }
+        sub: { type: string }
+        client_id: { type: string }
+        sid: { type: string }
+        exp: { type: integer }
+        iat: { type: integer }
+        iss: { type: string }
+        org_id: { type: string }
+        roles: { type: array, items: { type: string } }
+        perms: { type: array, items: { type: string } }
+        amr: { type: array, items: { type: string } }
+        act_sub: { type: string, description: "The impersonating operator, if any." }
+    SigningKey:
+      type: object
+      required: [kid, alg, status, created_at]
+      properties:
+        kid: { type: string }
+        alg: { type: string }
+        status: { type: string, enum: [next, active, retired, revoked] }
+        created_at: { type: string, format: date-time }
+        activated_at: { type: [string, "null"], format: date-time }
+        retired_at: { type: [string, "null"], format: date-time }
+        revoked_at: { type: [string, "null"], format: date-time }
+    SigningKeyList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/SigningKey" }
+    OperatorRole:
+      type: string
+      enum: [owner, admin, support, viewer]
+    Operator:
+      type: object
+      required: [user_id, email, role]
+      properties:
+        user_id: { type: string, format: uuid }
+        email: { type: string }
+        display_name: { type: [string, "null"] }
+        role: { $ref: "#/components/schemas/OperatorRole" }
+    OperatorList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/Operator" }
+    OperatorRoleRequest:
+      type: object
+      required: [role]
+      properties:
+        role:
+          oneOf:
+            - $ref: "#/components/schemas/OperatorRole"
+            - type: "null"
+    AdminIdentity:
+      type: object
+      required: [actor_type, actor_id, scopes]
+      properties:
+        actor_type: { type: string, enum: [admin, api_key] }
+        actor_id: { type: string }
+        role: { type: [string, "null"] }
+        scopes: { type: array, items: { type: string } }
+    Webhook:
+      type: object
+      required: [id, url, description, event_types, enabled, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        url: { type: string }
+        description: { type: string }
+        event_types:
+          type: array
+          description: Empty means every event type.
+          items: { type: string }
+        enabled: { type: boolean }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    WebhookList:
+      type: object
+      required: [data, event_types]
+      properties:
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/Webhook" }
+        event_types:
+          type: array
+          description: Every event type an endpoint can subscribe to.
+          items: { type: string }
+    WebhookInput:
+      type: object
+      required: [url]
+      properties:
+        url: { type: string, format: uri, maxLength: 2048 }
+        description: { type: string, maxLength: 500 }
+        event_types: { type: array, items: { type: string } }
+        enabled: { type: boolean, default: true }
+    WebhookUpdate:
+      type: object
+      minProperties: 1
+      properties:
+        url: { type: string, format: uri, maxLength: 2048 }
+        description: { type: string, maxLength: 500 }
+        event_types: { type: array, items: { type: string } }
+        enabled: { type: boolean }
+        rotate_secret: { type: boolean }
+    WebhookCreated:
+      type: object
+      required: [webhook]
+      properties:
+        webhook: { $ref: "#/components/schemas/Webhook" }
+        secret:
+          type: string
+          description: The signing secret (`whsec_…`). Shown once.
+    Delivery:
+      type: object
+      required: [id, event_id, status, attempts, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        event_id: { type: string, format: uuid }
+        event_type: { type: string }
+        status: { type: string, enum: [pending, succeeded, failed, dead] }
+        attempts: { type: integer }
+        last_status_code: { type: [integer, "null"] }
+        last_error: { type: [string, "null"] }
+        created_at: { type: string, format: date-time }
+        delivered_at: { type: [string, "null"], format: date-time }
+    DeliveryList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/Delivery" }
+    EmailTemplate:
+      type: object
+      required: [kind, default_subject, default_text]
+      properties:
+        kind: { type: string }
+        default_subject: { type: string }
+        default_text: { type: string }
+        subject: { type: [string, "null"] }
+        text: { type: [string, "null"] }
+        html: { type: [string, "null"] }
+        updated_at: { type: [string, "null"], format: date-time }
+    EmailTemplateList:
+      type: object
+      required: [data, variables]
+      properties:
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/EmailTemplate" }
+        variables:
+          type: array
+          items: { type: string }
+    EmailTemplateInput:
+      type: object
+      properties:
+        subject: { type: [string, "null"], maxLength: 500 }
+        text: { type: [string, "null"], maxLength: 65536 }
+        html: { type: [string, "null"], maxLength: 65536 }
+    EmailPreview:
+      type: object
+      required: [subject, text]
+      properties:
+        subject: { type: string }
+        text: { type: string }
+        html: { type: string }

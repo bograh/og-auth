@@ -113,6 +113,77 @@ func (q *Queries) ListPublishedSigningKeys(ctx context.Context, retiredAfter *ti
 	return items, nil
 }
 
+const listRevokedKeysSince = `-- name: ListRevokedKeysSince :many
+SELECT kid, revoked_at FROM signing_keys WHERE status = 'revoked' AND revoked_at >= $1
+`
+
+type ListRevokedKeysSinceRow struct {
+	Kid       string
+	RevokedAt *time.Time
+}
+
+func (q *Queries) ListRevokedKeysSince(ctx context.Context, since *time.Time) ([]ListRevokedKeysSinceRow, error) {
+	rows, err := q.db.Query(ctx, listRevokedKeysSince, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRevokedKeysSinceRow{}
+	for rows.Next() {
+		var i ListRevokedKeysSinceRow
+		if err := rows.Scan(&i.Kid, &i.RevokedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSigningKeys = `-- name: ListSigningKeys :many
+SELECT kid, alg, status, created_at, activated_at, retired_at, revoked_at FROM signing_keys ORDER BY created_at DESC
+`
+
+type ListSigningKeysRow struct {
+	Kid         string
+	Alg         string
+	Status      string
+	CreatedAt   time.Time
+	ActivatedAt *time.Time
+	RetiredAt   *time.Time
+	RevokedAt   *time.Time
+}
+
+func (q *Queries) ListSigningKeys(ctx context.Context) ([]ListSigningKeysRow, error) {
+	rows, err := q.db.Query(ctx, listSigningKeys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSigningKeysRow{}
+	for rows.Next() {
+		var i ListSigningKeysRow
+		if err := rows.Scan(
+			&i.Kid,
+			&i.Alg,
+			&i.Status,
+			&i.CreatedAt,
+			&i.ActivatedAt,
+			&i.RetiredAt,
+			&i.RevokedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockSigningKeys = `-- name: LockSigningKeys :exec
 SELECT pg_advisory_xact_lock($1::bigint)
 `
@@ -130,6 +201,23 @@ UPDATE signing_keys SET status = 'retired', retired_at = $1 WHERE status = 'acti
 
 func (q *Queries) RetireActiveSigningKey(ctx context.Context, retiredAt *time.Time) (int64, error) {
 	result, err := q.db.Exec(ctx, retireActiveSigningKey, retiredAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const revokeSigningKey = `-- name: RevokeSigningKey :execrows
+UPDATE signing_keys SET status = 'revoked', revoked_at = $1 WHERE kid = $2 AND status <> 'revoked'
+`
+
+type RevokeSigningKeyParams struct {
+	Now *time.Time
+	Kid string
+}
+
+func (q *Queries) RevokeSigningKey(ctx context.Context, arg RevokeSigningKeyParams) (int64, error) {
+	result, err := q.db.Exec(ctx, revokeSigningKey, arg.Now, arg.Kid)
 	if err != nil {
 		return 0, err
 	}

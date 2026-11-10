@@ -12,6 +12,34 @@ import (
 	"github.com/google/uuid"
 )
 
+const countPasskeys = `-- name: CountPasskeys :one
+SELECT count(*) FROM mfa_factors WHERE user_id = $1 AND type = 'webauthn' AND verified_at IS NOT NULL
+`
+
+func (q *Queries) CountPasskeys(ctx context.Context, userID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countPasskeys, userID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countSecondFactors = `-- name: CountSecondFactors :one
+SELECT count(*) FILTER (WHERE type = 'totp') AS totp, count(*) FILTER (WHERE type = 'webauthn') AS webauthn
+FROM mfa_factors WHERE user_id = $1 AND verified_at IS NOT NULL
+`
+
+type CountSecondFactorsRow struct {
+	Totp     int64
+	Webauthn int64
+}
+
+func (q *Queries) CountSecondFactors(ctx context.Context, userID uuid.UUID) (CountSecondFactorsRow, error) {
+	row := q.db.QueryRow(ctx, countSecondFactors, userID)
+	var i CountSecondFactorsRow
+	err := row.Scan(&i.Totp, &i.Webauthn)
+	return i, err
+}
+
 const countVerifiedTotpFactors = `-- name: CountVerifiedTotpFactors :one
 SELECT count(*) FROM mfa_factors WHERE user_id = $1 AND type = 'totp' AND verified_at IS NOT NULL
 `
@@ -26,7 +54,7 @@ func (q *Queries) CountVerifiedTotpFactors(ctx context.Context, userID uuid.UUID
 const createMfaFactor = `-- name: CreateMfaFactor :one
 INSERT INTO mfa_factors (id, user_id, type, secret_encrypted, name, verified_at, created_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, user_id, type, secret_encrypted, public_key, sign_count, name, verified_at, last_used_at, created_at
+RETURNING id, user_id, type, secret_encrypted, public_key, sign_count, name, verified_at, last_used_at, created_at, credential_id
 `
 
 type CreateMfaFactorParams struct {
@@ -61,6 +89,50 @@ func (q *Queries) CreateMfaFactor(ctx context.Context, arg CreateMfaFactorParams
 		&i.VerifiedAt,
 		&i.LastUsedAt,
 		&i.CreatedAt,
+		&i.CredentialID,
+	)
+	return i, err
+}
+
+const createPasskey = `-- name: CreatePasskey :one
+INSERT INTO mfa_factors (id, user_id, type, public_key, credential_id, sign_count, name, verified_at, created_at)
+VALUES ($1, $2, 'webauthn', $3, $4, $5, $6, $7, $7)
+RETURNING id, user_id, type, secret_encrypted, public_key, sign_count, name, verified_at, last_used_at, created_at, credential_id
+`
+
+type CreatePasskeyParams struct {
+	ID           uuid.UUID
+	UserID       uuid.UUID
+	PublicKey    []byte
+	CredentialID []byte
+	SignCount    int64
+	Name         *string
+	Now          *time.Time
+}
+
+func (q *Queries) CreatePasskey(ctx context.Context, arg CreatePasskeyParams) (MfaFactor, error) {
+	row := q.db.QueryRow(ctx, createPasskey,
+		arg.ID,
+		arg.UserID,
+		arg.PublicKey,
+		arg.CredentialID,
+		arg.SignCount,
+		arg.Name,
+		arg.Now,
+	)
+	var i MfaFactor
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Type,
+		&i.SecretEncrypted,
+		&i.PublicKey,
+		&i.SignCount,
+		&i.Name,
+		&i.VerifiedAt,
+		&i.LastUsedAt,
+		&i.CreatedAt,
+		&i.CredentialID,
 	)
 	return i, err
 }
@@ -106,7 +178,7 @@ func (q *Queries) DeleteUnverifiedTotpFactors(ctx context.Context, userID uuid.U
 }
 
 const getMfaFactor = `-- name: GetMfaFactor :one
-SELECT id, user_id, type, secret_encrypted, public_key, sign_count, name, verified_at, last_used_at, created_at FROM mfa_factors WHERE id = $1 AND user_id = $2
+SELECT id, user_id, type, secret_encrypted, public_key, sign_count, name, verified_at, last_used_at, created_at, credential_id FROM mfa_factors WHERE id = $1 AND user_id = $2
 `
 
 type GetMfaFactorParams struct {
@@ -128,12 +200,13 @@ func (q *Queries) GetMfaFactor(ctx context.Context, arg GetMfaFactorParams) (Mfa
 		&i.VerifiedAt,
 		&i.LastUsedAt,
 		&i.CreatedAt,
+		&i.CredentialID,
 	)
 	return i, err
 }
 
 const getMfaFactorForUpdate = `-- name: GetMfaFactorForUpdate :one
-SELECT id, user_id, type, secret_encrypted, public_key, sign_count, name, verified_at, last_used_at, created_at FROM mfa_factors WHERE id = $1 AND user_id = $2 FOR UPDATE
+SELECT id, user_id, type, secret_encrypted, public_key, sign_count, name, verified_at, last_used_at, created_at, credential_id FROM mfa_factors WHERE id = $1 AND user_id = $2 FOR UPDATE
 `
 
 type GetMfaFactorForUpdateParams struct {
@@ -155,12 +228,36 @@ func (q *Queries) GetMfaFactorForUpdate(ctx context.Context, arg GetMfaFactorFor
 		&i.VerifiedAt,
 		&i.LastUsedAt,
 		&i.CreatedAt,
+		&i.CredentialID,
+	)
+	return i, err
+}
+
+const getPasskeyByCredentialID = `-- name: GetPasskeyByCredentialID :one
+SELECT id, user_id, type, secret_encrypted, public_key, sign_count, name, verified_at, last_used_at, created_at, credential_id FROM mfa_factors WHERE credential_id = $1 AND type = 'webauthn'
+`
+
+func (q *Queries) GetPasskeyByCredentialID(ctx context.Context, credentialID []byte) (MfaFactor, error) {
+	row := q.db.QueryRow(ctx, getPasskeyByCredentialID, credentialID)
+	var i MfaFactor
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Type,
+		&i.SecretEncrypted,
+		&i.PublicKey,
+		&i.SignCount,
+		&i.Name,
+		&i.VerifiedAt,
+		&i.LastUsedAt,
+		&i.CreatedAt,
+		&i.CredentialID,
 	)
 	return i, err
 }
 
 const listMfaFactors = `-- name: ListMfaFactors :many
-SELECT id, user_id, type, secret_encrypted, public_key, sign_count, name, verified_at, last_used_at, created_at FROM mfa_factors WHERE user_id = $1 ORDER BY created_at
+SELECT id, user_id, type, secret_encrypted, public_key, sign_count, name, verified_at, last_used_at, created_at, credential_id FROM mfa_factors WHERE user_id = $1 ORDER BY created_at
 `
 
 func (q *Queries) ListMfaFactors(ctx context.Context, userID uuid.UUID) ([]MfaFactor, error) {
@@ -183,6 +280,43 @@ func (q *Queries) ListMfaFactors(ctx context.Context, userID uuid.UUID) ([]MfaFa
 			&i.VerifiedAt,
 			&i.LastUsedAt,
 			&i.CreatedAt,
+			&i.CredentialID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPasskeys = `-- name: ListPasskeys :many
+SELECT id, user_id, type, secret_encrypted, public_key, sign_count, name, verified_at, last_used_at, created_at, credential_id FROM mfa_factors WHERE user_id = $1 AND type = 'webauthn' ORDER BY created_at
+`
+
+func (q *Queries) ListPasskeys(ctx context.Context, userID uuid.UUID) ([]MfaFactor, error) {
+	rows, err := q.db.Query(ctx, listPasskeys, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []MfaFactor{}
+	for rows.Next() {
+		var i MfaFactor
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.Type,
+			&i.SecretEncrypted,
+			&i.PublicKey,
+			&i.SignCount,
+			&i.Name,
+			&i.VerifiedAt,
+			&i.LastUsedAt,
+			&i.CreatedAt,
+			&i.CredentialID,
 		); err != nil {
 			return nil, err
 		}
@@ -195,7 +329,7 @@ func (q *Queries) ListMfaFactors(ctx context.Context, userID uuid.UUID) ([]MfaFa
 }
 
 const listVerifiedMfaFactorsForUpdate = `-- name: ListVerifiedMfaFactorsForUpdate :many
-SELECT id, user_id, type, secret_encrypted, public_key, sign_count, name, verified_at, last_used_at, created_at FROM mfa_factors
+SELECT id, user_id, type, secret_encrypted, public_key, sign_count, name, verified_at, last_used_at, created_at, credential_id FROM mfa_factors
 WHERE user_id = $1 AND type = $2 AND verified_at IS NOT NULL
 ORDER BY created_at
 FOR UPDATE
@@ -226,6 +360,7 @@ func (q *Queries) ListVerifiedMfaFactorsForUpdate(ctx context.Context, arg ListV
 			&i.VerifiedAt,
 			&i.LastUsedAt,
 			&i.CreatedAt,
+			&i.CredentialID,
 		); err != nil {
 			return nil, err
 		}
@@ -254,7 +389,7 @@ func (q *Queries) MarkMfaFactorUsed(ctx context.Context, arg MarkMfaFactorUsedPa
 const markMfaFactorVerified = `-- name: MarkMfaFactorVerified :one
 UPDATE mfa_factors SET verified_at = $1
 WHERE id = $2 AND verified_at IS NULL
-RETURNING id, user_id, type, secret_encrypted, public_key, sign_count, name, verified_at, last_used_at, created_at
+RETURNING id, user_id, type, secret_encrypted, public_key, sign_count, name, verified_at, last_used_at, created_at, credential_id
 `
 
 type MarkMfaFactorVerifiedParams struct {
@@ -276,6 +411,7 @@ func (q *Queries) MarkMfaFactorVerified(ctx context.Context, arg MarkMfaFactorVe
 		&i.VerifiedAt,
 		&i.LastUsedAt,
 		&i.CreatedAt,
+		&i.CredentialID,
 	)
 	return i, err
 }
@@ -292,5 +428,26 @@ type UpdateMfaFactorSecretParams struct {
 
 func (q *Queries) UpdateMfaFactorSecret(ctx context.Context, arg UpdateMfaFactorSecretParams) error {
 	_, err := q.db.Exec(ctx, updateMfaFactorSecret, arg.SecretEncrypted, arg.LastUsedAt, arg.ID)
+	return err
+}
+
+const updatePasskeyUse = `-- name: UpdatePasskeyUse :exec
+UPDATE mfa_factors SET public_key = $1, sign_count = $2, last_used_at = $3 WHERE id = $4
+`
+
+type UpdatePasskeyUseParams struct {
+	PublicKey []byte
+	SignCount int64
+	Now       *time.Time
+	ID        uuid.UUID
+}
+
+func (q *Queries) UpdatePasskeyUse(ctx context.Context, arg UpdatePasskeyUseParams) error {
+	_, err := q.db.Exec(ctx, updatePasskeyUse,
+		arg.PublicKey,
+		arg.SignCount,
+		arg.Now,
+		arg.ID,
+	)
 	return err
 }

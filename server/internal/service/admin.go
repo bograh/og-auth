@@ -19,19 +19,30 @@ import (
 
 // API key scopes (M2M-1).
 const (
-	ScopeUsersRead       = "users:read"
-	ScopeUsersWrite      = "users:write"
-	ScopeSessionsRead    = "sessions:read"
-	ScopeSessionsWrite   = "sessions:write"
-	ScopeAppsRead        = "apps:read"
-	ScopeAppsWrite       = "apps:write"
-	ScopeProvidersRead   = "providers:read"
-	ScopeProvidersWrite  = "providers:write"
-	ScopeAPIKeysRead     = "api_keys:read" //nolint:gosec // scope names, not credentials
-	ScopeAPIKeysWrite    = "api_keys:write"
-	ScopeAuditRead       = "audit:read"
-	ScopeSigningKeys     = "signing_keys:rotate"
-	ScopeRevocationsRead = "revocations:read"
+	ScopeUsersRead        = "users:read"
+	ScopeUsersWrite       = "users:write"
+	ScopeSessionsRead     = "sessions:read"
+	ScopeSessionsWrite    = "sessions:write"
+	ScopeAppsRead         = "apps:read"
+	ScopeAppsWrite        = "apps:write"
+	ScopeProvidersRead    = "providers:read"
+	ScopeProvidersWrite   = "providers:write"
+	ScopeAPIKeysRead      = "api_keys:read" //nolint:gosec // scope names, not credentials
+	ScopeAPIKeysWrite     = "api_keys:write"
+	ScopeAuditRead        = "audit:read"
+	ScopeSigningKeys      = "signing_keys:rotate"
+	ScopeRevocationsRead  = "revocations:read"
+	ScopeOrgsRead         = "orgs:read"
+	ScopeOrgsWrite        = "orgs:write"
+	ScopeRolesRead        = "roles:read"
+	ScopeRolesWrite       = "roles:write"
+	ScopeIntrospect       = "tokens:introspect"
+	ScopeUsersActions     = "users:actions"
+	ScopeUsersImpersonate = "users:impersonate"
+	ScopeUsersExport      = "users:export"
+	ScopeTemplatesRead    = "templates:read"
+	ScopeTemplatesWrite   = "templates:write"
+	ScopeOperators        = "operators:write"
 )
 
 // AllScopes lists every valid API key scope.
@@ -39,6 +50,9 @@ var AllScopes = []string{
 	ScopeUsersRead, ScopeUsersWrite, ScopeSessionsRead, ScopeSessionsWrite, ScopeAppsRead, ScopeAppsWrite,
 	ScopeProvidersRead, ScopeProvidersWrite, ScopeAPIKeysRead, ScopeAPIKeysWrite, ScopeAuditRead,
 	ScopeSigningKeys, ScopeRevocationsRead,
+	ScopeOrgsRead, ScopeOrgsWrite, ScopeRolesRead, ScopeRolesWrite, ScopeWebhooksRead, ScopeWebhooksWrite,
+	ScopeIntrospect, ScopeUsersActions, ScopeUsersImpersonate, ScopeUsersExport, ScopeTemplatesRead, ScopeTemplatesWrite,
+	ScopeOperators,
 }
 
 const (
@@ -66,12 +80,11 @@ type AdminPrincipal struct {
 	// everything; API keys are limited to their scopes.
 	scopes []string
 	apiKey bool
+	role   string
 }
 
 // Can reports whether the caller holds scope.
-func (a *AdminPrincipal) Can(scope string) bool {
-	return !a.apiKey || slices.Contains(a.scopes, scope)
-}
+func (a *AdminPrincipal) Can(scope string) bool { return slices.Contains(a.scopes, scope) }
 
 // AuthenticateAdmin accepts an API key or the access token of an operator
 // whose session used MFA.
@@ -110,7 +123,15 @@ func (s *Service) AuthenticateAdmin(ctx context.Context, bearer string) (*AdminP
 	if !p.HasMFA() {
 		return nil, ErrMFARequired
 	}
-	return &AdminPrincipal{Actor: Actor{Type: "admin", ID: p.User.ID.String()}}, nil
+	scopes := OperatorScopes(*p.User.AdminRole)
+	if scopes == nil {
+		return nil, ErrForbidden
+	}
+	// Operators acting through an impersonation session are not operators.
+	if p.Session.ImpersonatorID != nil {
+		return nil, ErrForbidden
+	}
+	return &AdminPrincipal{Actor: Actor{Type: "admin", ID: p.User.ID.String()}, scopes: scopes, role: *p.User.AdminRole}, nil
 }
 
 type cursor struct {
@@ -329,6 +350,7 @@ func (s *Service) AdminCreateUser(ctx context.Context, meta RequestMeta, actor A
 				return err
 			}
 		}
+		t.emit(ctx, EventUserCreated, userPayload(user))
 		t.onCommit(func(ctx context.Context) {
 			s.audit(ctx, meta, auditEntry{Actor: actor, Action: "user.created", TargetType: "user", TargetID: user.ID.String(),
 				Details: map[string]any{"method": "admin"}})
@@ -425,6 +447,10 @@ func (s *Service) AdminUpdateUser(ctx context.Context, meta RequestMeta, actor A
 
 		if user, err = t.q.UpdateUser(ctx, p); err != nil {
 			return err
+		}
+		t.emit(ctx, EventUserUpdated, userPayload(user))
+		if p.SetStatus && (status == statusLocked || status == statusDisabled) {
+			t.emit(ctx, EventUserLocked, map[string]any{"user_id": id, "status": status, "by": "admin"})
 		}
 		t.onCommit(func(ctx context.Context) {
 			details := map[string]any{}
@@ -685,6 +711,9 @@ func (s *Service) AdminDeleteApp(ctx context.Context, meta RequestMeta, actor Ac
 		}
 		if n == 0 {
 			return ErrNotFound
+		}
+		for _, sid := range ids {
+			t.emit(ctx, EventSessionRevoked, map[string]any{"session_id": sid, "app_id": id, "reason": reason})
 		}
 		t.onCommit(func(ctx context.Context) {
 			for _, sid := range ids {

@@ -40,3 +40,24 @@ DELETE FROM mfa_factors WHERE user_id = @user_id AND type = @type;
 
 -- name: DeleteUnverifiedTotpFactors :exec
 DELETE FROM mfa_factors WHERE user_id = @user_id AND type = 'totp' AND verified_at IS NULL;
+
+-- name: CountPasskeys :one
+SELECT count(*) FROM mfa_factors WHERE user_id = @user_id AND type = 'webauthn' AND verified_at IS NOT NULL;
+
+-- name: CreatePasskey :one
+INSERT INTO mfa_factors (id, user_id, type, public_key, credential_id, sign_count, name, verified_at, created_at)
+VALUES (@id, @user_id, 'webauthn', @public_key, @credential_id, @sign_count, @name, @now, @now)
+RETURNING *;
+
+-- name: GetPasskeyByCredentialID :one
+SELECT * FROM mfa_factors WHERE credential_id = @credential_id AND type = 'webauthn';
+
+-- name: ListPasskeys :many
+SELECT * FROM mfa_factors WHERE user_id = @user_id AND type = 'webauthn' ORDER BY created_at;
+
+-- name: UpdatePasskeyUse :exec
+UPDATE mfa_factors SET public_key = @public_key, sign_count = @sign_count, last_used_at = @now WHERE id = @id;
+
+-- name: CountSecondFactors :one
+SELECT count(*) FILTER (WHERE type = 'totp') AS totp, count(*) FILTER (WHERE type = 'webauthn') AS webauthn
+FROM mfa_factors WHERE user_id = @user_id AND verified_at IS NOT NULL;

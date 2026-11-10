@@ -106,6 +106,11 @@ func (s *Service) startSession(ctx context.Context, t *txScope, user dbgen.User,
 	if err != nil {
 		return nil, err
 	}
+	if err := s.maybeAlertNewDevice(ctx, t, user, app, session, meta); err != nil {
+		return nil, err
+	}
+	t.emit(ctx, EventSessionCreated, map[string]any{"session_id": session.ID, "user_id": user.ID, "app_id": app.ID, "amr": amr,
+		"device": session.DeviceLabel})
 	t.onCommit(func(ctx context.Context) {
 		s.audit(ctx, meta, auditEntry{Actor: userActor(user.ID), Action: "session.created", TargetType: "session",
 			TargetID: session.ID.String(), Details: map[string]any{"app_id": app.ID, "amr": amr}})
@@ -128,6 +133,20 @@ func (s *Service) issueTokens(ctx context.Context, t *txScope, user dbgen.User, 
 		return nil, fmt.Errorf("service: store refresh token: %w", err)
 	}
 
+	access, expiresIn, err := s.signAccess(ctx, t, user, app, session)
+	if err != nil {
+		return nil, err
+	}
+	return &Tokens{
+		AccessToken: access, ExpiresIn: expiresIn, RefreshToken: refresh,
+		SessionID: session.ID, RefreshExpiresAt: refreshExpires, CookieMode: cookieMode(app),
+	}, nil
+}
+
+// signAccess signs an access token for the session's current state.
+func (s *Service) signAccess(ctx context.Context, t *txScope, user dbgen.User, app dbgen.App, session dbgen.Session) (string, int, error) {
+	now := s.now()
+	lt := s.lifetimesFor(app)
 	// After "revoke all sessions", SDKs reject tokens issued before
 	// tokens_valid_after. That instant is rounded up to a whole second, so a
 	// token minted in the same second must carry it as iat to stay valid.
@@ -136,17 +155,43 @@ func (s *Service) issueTokens(ctx context.Context, t *txScope, user dbgen.User, 
 		issuedAt = *user.TokensValidAfter
 	}
 	accessExpires := minTime(now.Add(lt.access), session.ExpiresAt)
+	roles, perms, err := s.tokenAuthorization(ctx, t, user.ID, session.OrgID)
+	if err != nil {
+		return "", 0, err
+	}
+	acr := "aal1"
+	if slices.Contains(session.Amr, amrMFA) {
+		acr = "aal2"
+	}
 	access, err := s.Tokens.Issue(ctx, accesstoken.Claims{
 		Subject: user.ID, Audience: app.ID, SessionID: session.ID,
-		IssuedAt: issuedAt, ExpiresAt: accessExpires, AuthTime: session.CreatedAt, AMR: session.Amr,
+		IssuedAt: issuedAt, ExpiresAt: accessExpires, AuthTime: session.AuthTime, AMR: session.Amr,
+		ACR: acr, OrgID: session.OrgID, Roles: roles, Permissions: perms, ActorID: session.ImpersonatorID,
 	})
 	if err != nil {
-		return nil, err
+		return "", 0, err
 	}
-	return &Tokens{
-		AccessToken: access, ExpiresIn: int(accessExpires.Sub(now).Seconds()), RefreshToken: refresh,
-		SessionID: session.ID, RefreshExpiresAt: refreshExpires, CookieMode: cookieMode(app),
-	}, nil
+	return access, int(accessExpires.Sub(now).Seconds()), nil
+}
+
+// tokenAuthorization returns the role keys and permissions a token
+// carries: global roles plus the role in the active organization (USR-11).
+func (s *Service) tokenAuthorization(ctx context.Context, t *txScope, userID uuid.UUID, orgID *uuid.UUID) (roles, perms []string, err error) {
+	rows, err := t.q.TokenAuthorization(ctx, dbgen.TokenAuthorizationParams{UserID: userID, OrgID: orgID})
+	if err != nil {
+		return nil, nil, fmt.Errorf("service: load roles: %w", err)
+	}
+	for _, r := range rows {
+		if !slices.Contains(roles, r.RoleKey) {
+			roles = append(roles, r.RoleKey)
+		}
+		if r.Permission != nil && !slices.Contains(perms, *r.Permission) {
+			perms = append(perms, *r.Permission)
+		}
+	}
+	slices.Sort(roles)
+	slices.Sort(perms)
+	return roles, perms, nil
 }
 
 func sessionLive(sess dbgen.Session, now time.Time) bool {
@@ -239,6 +284,16 @@ func (s *Service) Refresh(ctx context.Context, meta RequestMeta, raw string) (*T
 				return fmt.Errorf("service: touch session: %w", err)
 			}
 		}
+		if session.OrgID != nil {
+			// Removed from the organization since: carry on without it.
+			if _, err := t.q.GetMembership(ctx, dbgen.GetMembershipParams{OrgID: *session.OrgID, UserID: user.ID}); notFound(err) {
+				if session, err = t.q.SetSessionOrg(ctx, dbgen.SetSessionOrgParams{ID: session.ID}); err != nil {
+					return fmt.Errorf("service: clear session org: %w", err)
+				}
+			} else if err != nil {
+				return fmt.Errorf("service: load membership: %w", err)
+			}
+		}
 		out, err = s.issueTokens(ctx, t, user, app, session, rt.FamilyID, &rt.ID)
 		if err != nil {
 			return err
@@ -309,6 +364,7 @@ func (s *Service) revokeSessionTx(ctx context.Context, t *txScope, meta RequestM
 	} else if err != nil {
 		return fmt.Errorf("service: revoke session: %w", err)
 	}
+	t.emit(ctx, EventSessionRevoked, sessionPayload(session.ID, session.UserID, &session.AppID, reason))
 	t.onCommit(func(ctx context.Context) {
 		s.Hub.Publish(ctx, revocation.Event{Type: revocation.TypeSession, ID: session.ID, At: now, Reason: reason})
 		s.audit(ctx, meta, auditEntry{Actor: actor, Action: "session.revoked", TargetType: "session", TargetID: session.ID.String(),
@@ -343,6 +399,9 @@ func (s *Service) revokeUserSessionsTx(ctx context.Context, t *txScope, meta Req
 			events = append(events, revocation.Event{Type: revocation.TypeSession, ID: id, At: now, Reason: reason})
 		}
 	}
+	for _, id := range ids {
+		t.emit(ctx, EventSessionRevoked, sessionPayload(id, userID, nil, reason))
+	}
 	t.onCommit(func(ctx context.Context) {
 		for _, ev := range events {
 			s.Hub.Publish(ctx, ev)
@@ -362,7 +421,8 @@ type Principal struct {
 // HasMFA reports whether the session was authenticated with a second factor.
 func (p *Principal) HasMFA() bool { return slices.Contains(p.Session.Amr, amrMFA) }
 
-// recentAuthWindow is how fresh a sign-in must be for sensitive actions.
+// recentAuthWindow is how fresh authentication must be for sensitive
+// actions; POST /v1/me/reauthenticate renews it (AUTH-12).
 const recentAuthWindow = 10 * time.Minute
 
 // Authenticate validates an access token and loads its user and session.
@@ -396,6 +456,11 @@ func (s *Service) Authenticate(ctx context.Context, bearer string) (*Principal, 
 	}
 	if user.TokensValidAfter != nil && claims.IssuedAt.Before(*user.TokensValidAfter) {
 		return nil, ErrUnauthenticated
+	}
+	if epoch, err := s.q.LatestRevocationEpoch(ctx); err == nil && claims.IssuedAt.Before(epoch) {
+		return nil, ErrUnauthenticated
+	} else if err != nil && !notFound(err) {
+		return nil, fmt.Errorf("service: load revocation epoch: %w", err)
 	}
 	return &Principal{User: user, Session: session}, nil
 }
@@ -488,6 +553,18 @@ func (s *Service) RevocationsSince(ctx context.Context, since time.Time) ([]revo
 	}
 	for _, r := range users {
 		events = append(events, revocation.Event{Type: revocation.TypeUser, ID: r.ID, At: *r.TokensValidAfter})
+	}
+	if epoch, err := s.q.LatestRevocationEpoch(ctx); err == nil && !epoch.Before(since) {
+		events = append(events, revocation.Event{Type: revocation.TypeGlobal, At: epoch})
+	} else if err != nil && !notFound(err) {
+		return nil, fmt.Errorf("service: load revocation epoch: %w", err)
+	}
+	revokedKeys, err := s.Keys.RevokedSince(ctx, since)
+	if err != nil {
+		return nil, err
+	}
+	for _, k := range revokedKeys {
+		events = append(events, revocation.Event{Type: revocation.TypeKey, Kid: k.Kid, At: *k.RevokedAt})
 	}
 	return events, nil
 }

@@ -253,14 +253,15 @@ func TestSocialSignInRefusals(t *testing.T) {
 	e.enableProvider("google")
 	appID := e.newApp("spa", spaOrigin)
 
-	// An existing password account is not silently linked to a social login.
-	owner := e.client()
-	taken := owner.register(appID)
+	// An existing account whose address Og-Auth never verified is not
+	// linked: whoever registered it may not own it (pre-hijacking).
+	unverifiedOwner := uniqueEmail("unverified-owner")
+	e.client().expect(202, "POST", "/v1/signup", map[string]any{"app_id": appID, "email": unverifiedOwner, "password": goodPass})
 	c := e.browser()
 	authURL, state := c.beginOAuth("google", appID)
-	q := c.finishOAuth("google", e.idp.approve(t, authURL, idpProfile{Sub: "g-" + taken, Email: taken, EmailVerified: true}), state)
+	q := c.finishOAuth("google", e.idp.approve(t, authURL, idpProfile{Sub: "g-" + unverifiedOwner, Email: unverifiedOwner, EmailVerified: true}), state)
 	if q.Get("og_error") != "account_exists" || c.cookies()["og_rt"] != nil {
-		t.Fatalf("existing account: query=%v cookies=%v", q, c.cookies())
+		t.Fatalf("unverified existing account: query=%v cookies=%v", q, c.cookies())
 	}
 
 	// An address the provider has not verified proves nothing.
@@ -324,6 +325,36 @@ func TestSocialSignInRefusals(t *testing.T) {
 			t.Errorf("%s: status %d, want %d (%s)", name, res.status, tc.want, res.body)
 		}
 	}
+}
+
+func TestSocialSignInLinksVerifiedAccounts(t *testing.T) {
+	e := newEnv(t)
+	e.enableProvider("google")
+	appID := e.newApp("spa", spaOrigin)
+	owner := e.client()
+	email := owner.register(appID) // verified password account
+	owner.signIn(appID, email, goodPass)
+	userID := owner.expect(200, "GET", "/v1/me", nil).json(t)["id"]
+
+	// AUTH-8: both Google and Og-Auth vouch for the address, so the Google
+	// login lands in the same account.
+	c := e.browser()
+	authURL, state := c.beginOAuth("google", appID)
+	q := c.finishOAuth("google", e.idp.approve(t, authURL, idpProfile{Sub: "g-" + email, Email: email, EmailVerified: true}), state)
+	if q.Get("og_action") != "signed_in" {
+		t.Fatalf("link: %v", q)
+	}
+	c.csrf = c.expect(200, "GET", "/v1/csrf", nil).json(t)["csrf_token"].(string)
+	c.adopt(c.expect(200, "POST", "/v1/token/refresh", nil, noAuth()))
+	if got := c.expect(200, "GET", "/v1/me", nil).json(t)["id"]; got != userID {
+		t.Fatalf("linked to a different user: %v vs %v", got, userID)
+	}
+	ids := owner.expect(200, "GET", "/v1/me/identities", nil).json(t)["data"].([]any)
+	if len(ids) != 2 {
+		t.Fatalf("want password + google identities, got %v", ids)
+	}
+	// The owner is told, so a link they did not make is noticed.
+	e.waitMail(email, "new sign-in method", 0)
 }
 
 func TestGitHubSignIn(t *testing.T) {

@@ -111,3 +111,30 @@ DELETE FROM verification_tokens WHERE verification_tokens.user_id = @user_id;
 -- name: DeleteErasedUsers :execrows
 -- Hard delete, step two (maintenance job).
 DELETE FROM users WHERE deleted_at < @before AND server_metadata @> '{"og_erase": true}';
+
+-- name: DeletePasswordCredential :exec
+DELETE FROM password_credentials WHERE user_id = @user_id;
+
+-- name: DeleteIdentity :execrows
+DELETE FROM identities WHERE id = @id AND user_id = @user_id;
+
+-- name: DeleteIdentityByProvider :exec
+DELETE FROM identities WHERE user_id = @user_id AND provider = @provider;
+
+-- name: ImportPasswordCredential :exec
+INSERT INTO password_credentials (user_id, hash, algorithm, params, created_at, updated_at)
+VALUES (@user_id, @hash, @algorithm, '{}', @now, @now);
+
+-- name: ListAuditEventsForUser :many
+SELECT * FROM audit_events
+WHERE actor_id = @user_id::text OR target_id = @user_id::text
+ORDER BY occurred_at DESC
+LIMIT 1000;
+
+-- name: ListAllUsersPage :many
+-- Export: every user including deleted ones, in creation order.
+SELECT * FROM users
+WHERE (sqlc.narg('after_created_at')::timestamptz IS NULL
+       OR (created_at, id) > (sqlc.narg('after_created_at'), sqlc.narg('after_id')::uuid))
+ORDER BY created_at, id
+LIMIT @lim;

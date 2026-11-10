@@ -25,3 +25,12 @@ UPDATE signing_keys SET status = 'retired', retired_at = @retired_at WHERE statu
 -- name: ActivateNextSigningKey :one
 UPDATE signing_keys SET status = 'active', activated_at = @activated_at WHERE status = 'next'
 RETURNING kid;
+
+-- name: ListSigningKeys :many
+SELECT kid, alg, status, created_at, activated_at, retired_at, revoked_at FROM signing_keys ORDER BY created_at DESC;
+
+-- name: RevokeSigningKey :execrows
+UPDATE signing_keys SET status = 'revoked', revoked_at = @now WHERE kid = @kid AND status <> 'revoked';
+
+-- name: ListRevokedKeysSince :many
+SELECT kid, revoked_at FROM signing_keys WHERE status = 'revoked' AND revoked_at >= @since;

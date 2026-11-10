@@ -19,6 +19,7 @@ import (
 	"github.com/og-auth/og-auth/server/internal/config"
 	"github.com/og-auth/og-auth/server/internal/dashboardui"
 	"github.com/og-auth/og-auth/server/internal/db"
+	"github.com/og-auth/og-auth/server/internal/db/dbgen"
 	"github.com/og-auth/og-auth/server/internal/envelope"
 	"github.com/og-auth/og-auth/server/internal/httpapi"
 	"github.com/og-auth/og-auth/server/internal/jobs"
@@ -154,9 +155,11 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger, opts Opti
 	if opts.SkipBootstrap {
 		work = false
 	}
+	templates := mail.NewTemplates(cfg.Email.TemplatesDir).WithStore(service.NewTemplateStore(dbgen.New(pool)))
 	a.jobs, err = jobs.New(jobs.Deps{
-		Pool: pool, Logger: logger, Sealer: sealer, Sender: sender, Templates: mail.NewTemplates(cfg.Email.TemplatesDir),
+		Pool: pool, Logger: logger, Sealer: sealer, Sender: sender, Templates: templates,
 		Keys: a.keys, KeyInterval: cfg.Tokens.KeyRotationInterval, Retention: dataRetention,
+		AuditRetention: cfg.Audit.Retention, AllowPrivateWebhooks: cfg.Security.WebhookAllowPrivate,
 	}, work)
 	if err != nil {
 		return fail(err)
@@ -165,7 +168,7 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger, opts Opti
 	deps := service.Deps{
 		Config: cfg, Logger: logger, Pool: pool, Redis: a.redis, Hasher: hasher, Breach: breach,
 		Tokens: accesstoken.New(a.keys, cfg.Issuer(), opts.Now), Keys: a.keys, Sealer: sealer,
-		Limiter: ratelimit.New(a.redis, logger), Email: a.jobs, Now: opts.Now, OAuth: opts.OAuth,
+		Limiter: ratelimit.New(a.redis, logger), Email: a.jobs, Events: a.jobs, Webhooks: a.jobs, Templates: templates, Now: opts.Now, OAuth: opts.OAuth,
 	}
 	// The hub reads revocations from the service, and the service publishes
 	// to the hub.

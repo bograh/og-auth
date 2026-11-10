@@ -1,8 +1,8 @@
 -- name: CreateSession :one
-INSERT INTO sessions (id, user_id, app_id, amr, ip, user_agent, device_label, geo,
-                      created_at, last_active_at, expires_at, idle_expires_at)
-VALUES (@id, @user_id, @app_id, @amr, @ip, @user_agent, @device_label, @geo,
-        @now, @now, @expires_at, @idle_expires_at)
+INSERT INTO sessions (id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo,
+                      created_at, last_active_at, auth_time, expires_at, idle_expires_at, impersonator_id)
+VALUES (@id, @user_id, @app_id, sqlc.narg('org_id'), @amr, @ip, @user_agent, @device_label, @geo,
+        @now, @now, @now, @expires_at, @idle_expires_at, sqlc.narg('impersonator_id'))
 RETURNING *;
 
 -- name: GetSession :one
@@ -42,6 +42,49 @@ WHERE id = @id;
 -- name: SetSessionAmr :exec
 UPDATE sessions SET amr = @amr WHERE id = @id;
 
+-- name: StepUpSession :one
+-- Re-authentication (AUTH-12): records fresh proof and the methods used.
+UPDATE sessions SET auth_time = @auth_time, amr = @amr WHERE id = @id
+RETURNING *;
+
+-- name: SetSessionOrg :one
+UPDATE sessions SET org_id = sqlc.narg('org_id') WHERE id = @id
+RETURNING *;
+
+-- name: RevokeOrgSessions :many
+UPDATE sessions SET revoked_at = @now, revoked_reason = @reason
+WHERE org_id = @org_id AND revoked_at IS NULL
+  AND (sqlc.narg('user_id')::uuid IS NULL OR user_id = sqlc.narg('user_id'))
+RETURNING id;
+
+-- name: RevokeAllSessions :many
+-- Emergency kill switch (REV-4).
+UPDATE sessions SET revoked_at = @now, revoked_reason = @reason
+WHERE revoked_at IS NULL
+RETURNING id;
+
+-- name: CountRecentDeviceSessions :one
+-- Has this user signed in from this device and network before? (NTF-3)
+SELECT count(*) FROM sessions
+WHERE user_id = @user_id AND id <> @exclude_id
+  AND device_label IS NOT DISTINCT FROM sqlc.narg('device_label')
+  AND ip IS NOT NULL AND ip << @network::cidr;
+
+-- name: InsertRevocationEpoch :exec
+INSERT INTO revocation_epochs (valid_after, reason, created_at) VALUES (@valid_after, @reason, @now);
+
+-- name: LatestRevocationEpoch :one
+SELECT valid_after FROM revocation_epochs ORDER BY id DESC LIMIT 1;
+
+-- name: CountUserSessions :one
+SELECT count(*) FROM sessions WHERE user_id = @user_id;
+
+-- name: ListOperators :many
+SELECT * FROM users WHERE admin_role IS NOT NULL AND deleted_at IS NULL ORDER BY created_at;
+
+-- name: CountOwners :one
+SELECT count(*) FROM users WHERE admin_role = 'owner' AND deleted_at IS NULL;
+
 -- name: ListSessionRevocationsSince :many
 SELECT id, revoked_at, revoked_reason FROM sessions
 WHERE revoked_at IS NOT NULL AND revoked_at >= @since
@@ -77,3 +120,6 @@ WHERE user_id = @user_id AND purpose = @purpose AND consumed_at IS NULL;
 
 -- name: DeleteExpiredVerificationTokens :execrows
 DELETE FROM verification_tokens WHERE expires_at < @before;
+
+-- name: GetRefreshToken :one
+SELECT * FROM refresh_tokens WHERE id = @id;

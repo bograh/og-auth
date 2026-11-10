@@ -9,6 +9,7 @@ import (
 	htmltemplate "html/template"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	texttemplate "text/template"
 
@@ -25,6 +26,10 @@ const (
 	KindAccountExists   = "account_exists"
 	KindPasswordChanged = "password_changed"
 	KindMFAChanged      = "mfa_changed"
+	KindMagicLink       = "magic_link"
+	KindIdentityLinked  = "identity_linked"
+	KindNewDevice       = "new_device"
+	KindOrgInvitation   = "org_invitation"
 )
 
 // Message is a rendered email.
@@ -85,6 +90,26 @@ var defaults = map[string]tmpl{
 		"The password for your {{.AppName}} account was just changed, and your other devices were signed out.\n\nIf you didn't do this, reset your password immediately.",
 		"",
 	},
+	KindMagicLink: {
+		"Your sign-in link for {{.AppName}}",
+		"Use this link to sign in to {{.AppName}}. It expires in {{.ExpiresIn}} and works once.\n\nIf you didn't ask for it, ignore this email; nobody can sign in without the link.",
+		"Sign in",
+	},
+	KindIdentityLinked: {
+		"A new sign-in method was added to your {{.AppName}} account",
+		"{{.Detail}} can now be used to sign in to your {{.AppName}} account.\n\nIf you didn't do this, reset your password and remove it from your account settings.",
+		"",
+	},
+	KindNewDevice: {
+		"New sign-in to your {{.AppName}} account",
+		"Your account was just signed in to from a device we haven't seen before: {{.Detail}}.\n\nIf this was you, no action is needed. If not, reset your password and sign out your other devices.",
+		"",
+	},
+	KindOrgInvitation: {
+		"You're invited to join {{.Detail}} on {{.AppName}}",
+		"You've been invited to join {{.Detail}} on {{.AppName}}. This invitation expires in {{.ExpiresIn}}.\n\nIf you weren't expecting it, you can ignore this email.",
+		"Accept invitation",
+	},
 	KindMFAChanged: {
 		"Two-step verification changed on your {{.AppName}} account",
 		"{{.Detail}}\n\nIf you didn't make this change, reset your password and review your account immediately.",
@@ -108,9 +133,41 @@ var htmlLayout = htmltemplate.Must(htmltemplate.New("layout").Parse(`<!doctype h
 {{end}}</body></html>
 `))
 
-// Templates renders messages, using operator overrides when present.
+// Override is an operator's replacement for parts of a template. Nil parts
+// keep the next layer (file override, then built-in).
+type Override struct {
+	Subject, Text, HTML *string
+}
+
+// Store provides overrides edited in the dashboard.
+type Store interface {
+	EmailTemplate(ctx context.Context, kind string) (*Override, error)
+}
+
+// Templates renders messages, using operator overrides when present:
+// first the dashboard store, then files in dir, then the built-in text.
 type Templates struct {
-	dir string
+	dir   string
+	store Store
+}
+
+// WithStore adds dashboard-edited overrides.
+func (t *Templates) WithStore(s Store) *Templates { t.store = s; return t }
+
+// Kinds lists every template kind.
+func Kinds() []string {
+	out := make([]string, 0, len(defaults))
+	for k := range defaults {
+		out = append(out, k)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// Default returns the built-in subject, text and HTML-layout body of kind.
+func Default(kind string) (subject, text string, ok bool) {
+	d, ok := defaults[kind]
+	return d.subject, d.body, ok
 }
 
 // NewTemplates returns the template set. dir may be empty; otherwise files
@@ -119,6 +176,14 @@ type Templates struct {
 func NewTemplates(dir string) *Templates { return &Templates{dir: dir} }
 
 func (t *Templates) override(kind, suffix string) (string, bool) {
+	if t.store != nil {
+		if o, err := t.store.EmailTemplate(context.Background(), kind); err == nil && o != nil {
+			part := map[string]*string{".subject.txt": o.Subject, ".txt": o.Text, ".html": o.HTML}[suffix]
+			if part != nil {
+				return *part, true
+			}
+		}
+	}
 	if t.dir == "" {
 		return "", false
 	}
@@ -127,6 +192,36 @@ func (t *Templates) override(kind, suffix string) (string, bool) {
 		return "", false
 	}
 	return string(raw), true
+}
+
+// RenderWith renders kind with o layered on top of the usual overrides,
+// for previews and for validating an edit before it is saved.
+func (t *Templates) RenderWith(kind, to string, data Data, o Override) (Message, error) {
+	preview := &Templates{dir: t.dir, store: fixedStore{o: o, next: t.store}}
+	return preview.Render(kind, to, data)
+}
+
+type fixedStore struct {
+	o    Override
+	next Store
+}
+
+func (f fixedStore) EmailTemplate(ctx context.Context, kind string) (*Override, error) {
+	merged := f.o
+	if f.next != nil {
+		if base, err := f.next.EmailTemplate(ctx, kind); err == nil && base != nil {
+			if merged.Subject == nil {
+				merged.Subject = base.Subject
+			}
+			if merged.Text == nil {
+				merged.Text = base.Text
+			}
+			if merged.HTML == nil {
+				merged.HTML = base.HTML
+			}
+		}
+	}
+	return &merged, nil
 }
 
 // Render produces the message of the given kind for the recipient.

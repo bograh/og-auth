@@ -43,6 +43,8 @@ type Config struct {
 	Tokens    Tokens   `yaml:"tokens"`
 	Security  Security `yaml:"security"`
 	Worker    Worker   `yaml:"worker"`
+	Audit     Audit    `yaml:"audit"`
+	WebAuthn  WebAuthn `yaml:"webauthn"`
 	Email     Email    `yaml:"email"`
 	Log       Log      `yaml:"log"`
 }
@@ -60,6 +62,34 @@ type Security struct {
 	// TrustedProxies is a comma-separated list of CIDRs whose
 	// X-Forwarded-For header is trusted for the client IP. Empty: trust none.
 	TrustedProxies string `yaml:"trusted_proxies"`
+	// AutoLinkVerifiedEmail links a social sign-in to an existing account
+	// with the same address, when both the provider and Og-Auth have
+	// verified it (AUTH-8). Off: such sign-ins are refused.
+	AutoLinkVerifiedEmail bool `yaml:"auto_link_verified_email"`
+	// NewDeviceAlerts emails users when they sign in from a device and
+	// network not seen before (NTF-3).
+	NewDeviceAlerts bool `yaml:"new_device_alerts"`
+	// WebhookAllowPrivate lets webhooks reach private, loopback and
+	// link-local addresses. Never enable in production: it lets anyone who
+	// can create a webhook probe your internal network.
+	WebhookAllowPrivate bool `yaml:"webhook_allow_private"`
+}
+
+// Audit configures the audit log.
+type Audit struct {
+	// Retention is how long audit events are kept (AUD-3). 0 keeps them forever.
+	Retention time.Duration `yaml:"retention"`
+}
+
+// WebAuthn configures passkeys (AUTH-9).
+type WebAuthn struct {
+	// RPID is the relying-party ID: a domain that the auth server and every
+	// app using passkeys share, e.g. "example.com" when the server is
+	// auth.example.com and the app is app.example.com. Defaults to the
+	// public URL's host.
+	RPID string `yaml:"rp_id"`
+	// RPName is shown by the browser when creating a passkey.
+	RPName string `yaml:"rp_name"`
 }
 
 // Argon2 holds the argon2id cost parameters (SEC-1).
@@ -159,10 +189,15 @@ func Default() Config {
 			Argon2:         Argon2{MemoryKiB: 64 * 1024, Iterations: 3, Parallelism: 2},
 			CookieSameSite: "lax",
 			RefreshGrace:   10 * time.Second,
+
+			AutoLinkVerifiedEmail: true,
+			NewDeviceAlerts:       true,
 		},
-		Worker: Worker{Enabled: true},
-		Email:  Email{SMTP: SMTP{Port: 587, TLS: "starttls"}},
-		Log:    Log{Level: "info", Format: "json"},
+		Audit:    Audit{Retention: 365 * 24 * time.Hour},
+		WebAuthn: WebAuthn{RPName: "Og-Auth"},
+		Worker:   Worker{Enabled: true},
+		Email:    Email{SMTP: SMTP{Port: 587, TLS: "starttls"}},
+		Log:      Log{Level: "info", Format: "json"},
 	}
 }
 
@@ -301,6 +336,22 @@ func (c *Config) Validate() error {
 		fail("security.trusted_proxies", "must be a comma-separated list of CIDRs such as 10.0.0.0/8")
 	}
 
+	if c.Security.WebhookAllowPrivate && c.Env == EnvProduction {
+		fail("security.webhook_allow_private", "must not be enabled in production")
+	}
+	if c.Audit.Retention != 0 && c.Audit.Retention < 24*time.Hour {
+		fail("audit.retention", "must be 0 (keep forever) or at least 24h")
+	}
+	if c.WebAuthn.RPID != "" {
+		host := ""
+		if u, err := url.Parse(c.Server.PublicURL); err == nil {
+			host = u.Hostname()
+		}
+		if host != c.WebAuthn.RPID && !strings.HasSuffix(host, "."+c.WebAuthn.RPID) {
+			fail("webauthn.rp_id", "must be the public URL's host or a parent domain of it")
+		}
+	}
+
 	if c.Email.SMTP.Host != "" {
 		if c.Email.From == "" {
 			fail("email.from", "is required when email.smtp.host is set")
@@ -357,6 +408,17 @@ func (c *Config) TrustedProxyPrefixes() ([]netip.Prefix, error) {
 		out = append(out, p)
 	}
 	return out, nil
+}
+
+// RPID returns the WebAuthn relying-party ID.
+func (c *Config) RPID() string {
+	if c.WebAuthn.RPID != "" {
+		return c.WebAuthn.RPID
+	}
+	if u, err := url.Parse(c.Server.PublicURL); err == nil {
+		return u.Hostname()
+	}
+	return ""
 }
 
 // Issuer is the token issuer: the public URL without a trailing slash.

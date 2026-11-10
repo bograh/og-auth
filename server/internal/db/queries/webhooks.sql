@@ -1,0 +1,68 @@
+-- name: InsertOutboxEvent :exec
+INSERT INTO outbox_events (id, type, payload, occurred_at) VALUES (@id, @type, @payload, @occurred_at);
+
+-- name: GetOutboxEvent :one
+SELECT * FROM outbox_events WHERE id = @id;
+
+-- name: MarkOutboxDispatched :exec
+UPDATE outbox_events SET dispatched_at = @now WHERE id = @id;
+
+-- name: ListUndispatchedEvents :many
+-- Safety net: events whose dispatch job never ran.
+SELECT id FROM outbox_events WHERE dispatched_at IS NULL AND occurred_at < @before ORDER BY occurred_at LIMIT 500;
+
+-- name: DeleteOldOutboxEvents :execrows
+DELETE FROM outbox_events WHERE occurred_at < @before;
+
+-- name: CreateWebhookEndpoint :one
+INSERT INTO webhook_endpoints (id, url, description, secret_encrypted, event_types, enabled, created_at, updated_at)
+VALUES (@id, @url, @description, @secret_encrypted, @event_types, @enabled, @now, @now)
+RETURNING *;
+
+-- name: GetWebhookEndpoint :one
+SELECT * FROM webhook_endpoints WHERE id = @id;
+
+-- name: ListWebhookEndpoints :many
+SELECT * FROM webhook_endpoints ORDER BY created_at;
+
+-- name: ListEndpointsForEvent :many
+SELECT * FROM webhook_endpoints
+WHERE enabled AND (cardinality(event_types) = 0 OR @type::text = ANY (event_types));
+
+-- name: UpdateWebhookEndpoint :one
+UPDATE webhook_endpoints SET
+    url = COALESCE(sqlc.narg('url'), url),
+    description = COALESCE(sqlc.narg('description'), description),
+    event_types = COALESCE(sqlc.narg('event_types')::text[], event_types),
+    enabled = COALESCE(sqlc.narg('enabled'), enabled),
+    secret_encrypted = COALESCE(sqlc.narg('secret_encrypted'), secret_encrypted),
+    updated_at = @now
+WHERE id = @id
+RETURNING *;
+
+-- name: DeleteWebhookEndpoint :execrows
+DELETE FROM webhook_endpoints WHERE id = @id;
+
+-- name: CreateWebhookDelivery :one
+INSERT INTO webhook_deliveries (id, endpoint_id, event_id, created_at, updated_at)
+VALUES (@id, @endpoint_id, @event_id, @now, @now)
+RETURNING *;
+
+-- name: GetWebhookDelivery :one
+SELECT * FROM webhook_deliveries WHERE id = @id;
+
+-- name: RecordDeliveryAttempt :exec
+UPDATE webhook_deliveries SET
+    status = @status, attempts = attempts + 1, last_status_code = sqlc.narg('status_code'),
+    last_error = sqlc.narg('error'), updated_at = @now,
+    delivered_at = CASE WHEN @status = 'succeeded' THEN @now ELSE delivered_at END
+WHERE id = @id;
+
+-- name: MarkDeliveryDead :exec
+UPDATE webhook_deliveries SET status = 'dead', updated_at = @now WHERE id = @id;
+
+-- name: ListWebhookDeliveries :many
+SELECT d.*, e.type AS event_type FROM webhook_deliveries d JOIN outbox_events e ON e.id = d.event_id
+WHERE d.endpoint_id = @endpoint_id
+ORDER BY d.created_at DESC
+LIMIT @lim;

@@ -63,7 +63,7 @@ var errMFAUnavailable = newError(http.StatusServiceUnavailable, "mfa_unavailable
 // newMFAChallenge stores a pending second-factor step in Redis (§6.6). The
 // token is high-entropy and stored hashed, so reading Redis does not let
 // anyone complete someone else's sign-in.
-func (s *Service) newMFAChallenge(ctx context.Context, userID, appID uuid.UUID, amr []string) (*MFAChallenge, error) {
+func (s *Service) newMFAChallenge(ctx context.Context, userID, appID uuid.UUID, amr []string, hasTOTP, hasPasskey bool) (*MFAChallenge, error) {
 	if s.Redis == nil {
 		return nil, errMFAUnavailable
 	}
@@ -73,7 +73,14 @@ func (s *Service) newMFAChallenge(ctx context.Context, userID, appID uuid.UUID, 
 		s.Logger.ErrorContext(ctx, "mfa challenge could not be stored", "err", err)
 		return nil, errMFAUnavailable // fail closed: never skip the second factor
 	}
-	return &MFAChallenge{Token: token, Factors: []string{FactorTOTP, FactorRecoveryCodes}}, nil
+	factors := []string{}
+	if hasTOTP {
+		factors = append(factors, FactorTOTP)
+	}
+	if hasPasskey {
+		factors = append(factors, FactorWebAuthn)
+	}
+	return &MFAChallenge{Token: token, Factors: append(factors, FactorRecoveryCodes)}, nil
 }
 
 // VerifyMFA completes sign-in with a TOTP or recovery code (AUTH-10).
@@ -84,7 +91,7 @@ func (s *Service) VerifyMFA(ctx context.Context, meta RequestMeta, token, method
 	if s.Redis == nil {
 		return nil, errMFAUnavailable
 	}
-	if token == "" || len(token) > 512 || (method != MethodTOTP && method != MethodRecoveryCode) {
+	if token == "" || len(token) > 512 || (method != MethodTOTP && method != MethodRecoveryCode && method != MethodWebAuthn) {
 		return nil, ErrInvalidMFA
 	}
 	// Take the challenge out while it is being checked, so parallel guesses
@@ -118,8 +125,11 @@ func (s *Service) VerifyMFA(ctx context.Context, meta RequestMeta, token, method
 			return ErrInvalidMFA
 		}
 		amr := append(slices.Clone(state.AMR), amrMFA)
-		if method == MethodTOTP {
+		switch method {
+		case MethodTOTP:
 			amr = append(amr, amrOTP)
+		case MethodWebAuthn:
+			amr = append(amr, amrHardwareKey)
 		}
 		tokens, err = s.startSession(ctx, t, user, app, amr, meta)
 		return err
@@ -149,6 +159,14 @@ func (s *Service) checkSecondFactor(ctx context.Context, t *txScope, userID uuid
 	}
 	if method == MethodRecoveryCode {
 		return s.useRecoveryCode(ctx, t, userID, code)
+	}
+	if method == MethodWebAuthn {
+		// code is "<challenge id>\n<credential JSON>".
+		challengeID, credential, ok := strings.Cut(code, "\n")
+		if !ok {
+			return false, nil
+		}
+		return s.checkPasskeyFactor(ctx, t, userID, challengeID, json.RawMessage(credential))
 	}
 	factors, err := t.q.ListVerifiedMfaFactorsForUpdate(ctx, dbgen.ListVerifiedMfaFactorsForUpdateParams{UserID: userID, Type: FactorTOTP})
 	if err != nil {
@@ -330,6 +348,9 @@ type TOTPEnrollment struct {
 // EnrollTOTP creates an unverified TOTP factor (AUTH-10). It protects
 // nothing until ConfirmTOTP proves the user's app produces valid codes.
 func (s *Service) EnrollTOTP(ctx context.Context, meta RequestMeta, p *Principal, name string) (*TOTPEnrollment, error) {
+	if err := forbidImpersonation(p); err != nil {
+		return nil, err
+	}
 	if err := s.allow(ctx, "mfa:enroll", p.User.ID.String(), 10, 10*time.Minute); err != nil {
 		return nil, err
 	}
@@ -387,6 +408,9 @@ func (s *Service) EnrollTOTP(ctx context.Context, meta RequestMeta, p *Principal
 // ConfirmTOTP activates a pending TOTP factor. The first time a user turns
 // MFA on it also returns their recovery codes.
 func (s *Service) ConfirmTOTP(ctx context.Context, meta RequestMeta, p *Principal, factorID uuid.UUID, code string) (dbgen.MfaFactor, []string, error) {
+	if err := forbidImpersonation(p); err != nil {
+		return dbgen.MfaFactor{}, nil, err
+	}
 	if err := s.allow(ctx, "mfa:user", p.User.ID.String(), 10, 5*time.Minute); err != nil {
 		return dbgen.MfaFactor{}, nil, err
 	}
@@ -406,10 +430,11 @@ func (s *Service) ConfirmTOTP(ctx context.Context, meta RequestMeta, p *Principa
 		if !ok {
 			return newError(http.StatusBadRequest, "invalid_mfa_code", "That code is incorrect. Check your authenticator app and try again.")
 		}
-		before, err := t.q.CountVerifiedTotpFactors(ctx, p.User.ID)
+		counts, err := t.q.CountSecondFactors(ctx, p.User.ID)
 		if err != nil {
 			return fmt.Errorf("service: count factors: %w", err)
 		}
+		before := counts.Totp + counts.Webauthn
 		now := s.now()
 		factor, err = t.q.MarkMfaFactorVerified(ctx, dbgen.MarkMfaFactorVerifiedParams{ID: factorID, Now: &now})
 		if err != nil {
@@ -430,6 +455,7 @@ func (s *Service) ConfirmTOTP(ctx context.Context, meta RequestMeta, p *Principa
 		if err := t.q.SetSessionAmr(ctx, dbgen.SetSessionAmrParams{ID: p.Session.ID, Amr: amr}); err != nil {
 			return fmt.Errorf("service: update session amr: %w", err)
 		}
+		t.emit(ctx, EventMFAEnrolled, map[string]any{"user_id": p.User.ID, "factor_id": factorID, "type": FactorTOTP})
 		t.onCommit(func(ctx context.Context) {
 			s.audit(ctx, meta, auditEntry{Actor: userActor(p.User.ID), Action: "mfa.enrolled", TargetType: "user",
 				TargetID: p.User.ID.String(), Details: map[string]any{"type": FactorTOTP, "factor_id": factorID}})
@@ -447,12 +473,12 @@ func (s *Service) RegenerateRecoveryCodes(ctx context.Context, meta RequestMeta,
 	}
 	var codes []string
 	err := s.inTx(ctx, func(t *txScope) error {
-		n, err := t.q.CountVerifiedTotpFactors(ctx, p.User.ID)
+		counts, err := t.q.CountSecondFactors(ctx, p.User.ID)
 		if err != nil {
 			return fmt.Errorf("service: count factors: %w", err)
 		}
-		if n == 0 {
-			return newError(http.StatusConflict, "mfa_not_enabled", "Set up an authenticator app first.")
+		if counts.Totp+counts.Webauthn == 0 {
+			return newError(http.StatusConflict, "mfa_not_enabled", "Set up an authenticator app or passkey first.")
 		}
 		codes, err = s.replaceRecoveryCodes(ctx, t.q, p.User.ID)
 		if err != nil {
@@ -483,7 +509,7 @@ func (s *Service) DeleteFactor(ctx context.Context, meta RequestMeta, p *Princip
 func (s *Service) removeFactorsTx(ctx context.Context, t *txScope, meta RequestMeta, user dbgen.User, factorID, keepSession *uuid.UUID, actor Actor) error {
 	if factorID != nil {
 		f, err := t.q.GetMfaFactorForUpdate(ctx, dbgen.GetMfaFactorForUpdateParams{ID: *factorID, UserID: user.ID})
-		if notFound(err) || (err == nil && f.Type != FactorTOTP) {
+		if notFound(err) || (err == nil && f.Type == FactorRecoveryCodes) {
 			return ErrNotFound // recovery codes are managed as a set, not deleted individually
 		} else if err != nil {
 			return fmt.Errorf("service: load factor: %w", err)
@@ -491,18 +517,25 @@ func (s *Service) removeFactorsTx(ctx context.Context, t *txScope, meta RequestM
 		if _, err := t.q.DeleteMfaFactor(ctx, dbgen.DeleteMfaFactorParams{ID: *factorID, UserID: user.ID}); err != nil {
 			return fmt.Errorf("service: delete factor: %w", err)
 		}
-	} else if err := t.q.DeleteMfaFactorsByType(ctx, dbgen.DeleteMfaFactorsByTypeParams{UserID: user.ID, Type: FactorTOTP}); err != nil {
-		return fmt.Errorf("service: delete factors: %w", err)
+	} else {
+		// A full reset (lost device): authenticator apps and passkeys.
+		for _, typ := range []string{FactorTOTP, FactorWebAuthn} {
+			if err := t.q.DeleteMfaFactorsByType(ctx, dbgen.DeleteMfaFactorsByTypeParams{UserID: user.ID, Type: typ}); err != nil {
+				return fmt.Errorf("service: delete factors: %w", err)
+			}
+		}
 	}
-	remaining, err := t.q.CountVerifiedTotpFactors(ctx, user.ID)
+	counts, err := t.q.CountSecondFactors(ctx, user.ID)
 	if err != nil {
 		return fmt.Errorf("service: count factors: %w", err)
 	}
+	remaining := counts.Totp + counts.Webauthn
 	if remaining == 0 {
 		if err := t.q.DeleteMfaFactorsByType(ctx, dbgen.DeleteMfaFactorsByTypeParams{UserID: user.ID, Type: FactorRecoveryCodes}); err != nil {
 			return fmt.Errorf("service: delete recovery codes: %w", err)
 		}
 	}
+	t.emit(ctx, EventMFARemoved, map[string]any{"user_id": user.ID, "mfa_still_enabled": remaining > 0})
 	t.onCommit(func(ctx context.Context) {
 		s.audit(ctx, meta, auditEntry{Actor: actor, Action: "mfa.removed", TargetType: "user", TargetID: user.ID.String(),
 			Details: map[string]any{"mfa_still_enabled": remaining > 0}})
@@ -519,9 +552,9 @@ func (s *Service) removeFactorsTx(ctx context.Context, t *txScope, meta RequestM
 
 // MFAEnabled reports whether the user has a verified second factor.
 func (s *Service) MFAEnabled(ctx context.Context, userID uuid.UUID) (bool, error) {
-	n, err := s.q.CountVerifiedTotpFactors(ctx, userID)
+	counts, err := s.q.CountSecondFactors(ctx, userID)
 	if err != nil {
 		return false, fmt.Errorf("service: count factors: %w", err)
 	}
-	return n > 0, nil
+	return counts.Totp+counts.Webauthn > 0, nil
 }

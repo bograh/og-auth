@@ -125,6 +125,46 @@ func (q *Queries) DeleteErasedUsers(ctx context.Context, before *time.Time) (int
 	return result.RowsAffected(), nil
 }
 
+const deleteIdentity = `-- name: DeleteIdentity :execrows
+DELETE FROM identities WHERE id = $1 AND user_id = $2
+`
+
+type DeleteIdentityParams struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+func (q *Queries) DeleteIdentity(ctx context.Context, arg DeleteIdentityParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteIdentity, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteIdentityByProvider = `-- name: DeleteIdentityByProvider :exec
+DELETE FROM identities WHERE user_id = $1 AND provider = $2
+`
+
+type DeleteIdentityByProviderParams struct {
+	UserID   uuid.UUID
+	Provider string
+}
+
+func (q *Queries) DeleteIdentityByProvider(ctx context.Context, arg DeleteIdentityByProviderParams) error {
+	_, err := q.db.Exec(ctx, deleteIdentityByProvider, arg.UserID, arg.Provider)
+	return err
+}
+
+const deletePasswordCredential = `-- name: DeletePasswordCredential :exec
+DELETE FROM password_credentials WHERE user_id = $1
+`
+
+func (q *Queries) DeletePasswordCredential(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deletePasswordCredential, userID)
+	return err
+}
+
 const deleteUserCredentials = `-- name: DeleteUserCredentials :exec
 WITH a AS (DELETE FROM identities WHERE identities.user_id = $1),
      b AS (DELETE FROM password_credentials WHERE password_credentials.user_id = $1),
@@ -132,7 +172,7 @@ WITH a AS (DELETE FROM identities WHERE identities.user_id = $1),
 DELETE FROM verification_tokens WHERE verification_tokens.user_id = $1
 `
 
-func (q *Queries) DeleteUserCredentials(ctx context.Context, userID uuid.UUID) error {
+func (q *Queries) DeleteUserCredentials(ctx context.Context, userID *uuid.UUID) error {
 	_, err := q.db.Exec(ctx, deleteUserCredentials, userID)
 	return err
 }
@@ -299,6 +339,120 @@ func (q *Queries) HardDeleteUser(ctx context.Context, id uuid.UUID) (int64, erro
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const importPasswordCredential = `-- name: ImportPasswordCredential :exec
+INSERT INTO password_credentials (user_id, hash, algorithm, params, created_at, updated_at)
+VALUES ($1, $2, $3, '{}', $4, $4)
+`
+
+type ImportPasswordCredentialParams struct {
+	UserID    uuid.UUID
+	Hash      string
+	Algorithm string
+	Now       time.Time
+}
+
+func (q *Queries) ImportPasswordCredential(ctx context.Context, arg ImportPasswordCredentialParams) error {
+	_, err := q.db.Exec(ctx, importPasswordCredential,
+		arg.UserID,
+		arg.Hash,
+		arg.Algorithm,
+		arg.Now,
+	)
+	return err
+}
+
+const listAllUsersPage = `-- name: ListAllUsersPage :many
+SELECT id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role FROM users
+WHERE ($1::timestamptz IS NULL
+       OR (created_at, id) > ($1, $2::uuid))
+ORDER BY created_at, id
+LIMIT $3
+`
+
+type ListAllUsersPageParams struct {
+	AfterCreatedAt *time.Time
+	AfterID        *uuid.UUID
+	Lim            int32
+}
+
+// Export: every user including deleted ones, in creation order.
+func (q *Queries) ListAllUsersPage(ctx context.Context, arg ListAllUsersPageParams) ([]User, error) {
+	rows, err := q.db.Query(ctx, listAllUsersPage, arg.AfterCreatedAt, arg.AfterID, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []User{}
+	for rows.Next() {
+		var i User
+		if err := rows.Scan(
+			&i.ID,
+			&i.Email,
+			&i.EmailVerifiedAt,
+			&i.Phone,
+			&i.DisplayName,
+			&i.AvatarUrl,
+			&i.Locale,
+			&i.Status,
+			&i.PublicMetadata,
+			&i.PrivateMetadata,
+			&i.ServerMetadata,
+			&i.TokensValidAfter,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.DeletedAt,
+			&i.AdminRole,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAuditEventsForUser = `-- name: ListAuditEventsForUser :many
+SELECT id, occurred_at, actor_type, actor_id, action, target_type, target_id, ip, user_agent, request_id, result, details FROM audit_events
+WHERE actor_id = $1::text OR target_id = $1::text
+ORDER BY occurred_at DESC
+LIMIT 1000
+`
+
+func (q *Queries) ListAuditEventsForUser(ctx context.Context, userID string) ([]AuditEvent, error) {
+	rows, err := q.db.Query(ctx, listAuditEventsForUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AuditEvent{}
+	for rows.Next() {
+		var i AuditEvent
+		if err := rows.Scan(
+			&i.ID,
+			&i.OccurredAt,
+			&i.ActorType,
+			&i.ActorID,
+			&i.Action,
+			&i.TargetType,
+			&i.TargetID,
+			&i.Ip,
+			&i.UserAgent,
+			&i.RequestID,
+			&i.Result,
+			&i.Details,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listIdentitiesByUser = `-- name: ListIdentitiesByUser :many

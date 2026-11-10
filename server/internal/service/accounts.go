@@ -20,9 +20,11 @@ const (
 	purposeEmailVerify = "email_verify"
 	purposeReset       = "reset"
 	purposeEmailChange = "email_change"
+	purposeMagicLink   = "magic_link"
 
 	emailVerifyTTL = 24 * time.Hour
 	resetTTL       = time.Hour
+	magicLinkTTL   = 15 * time.Minute
 )
 
 const providerPassword = "password"
@@ -75,12 +77,12 @@ func (s *Service) storePassword(ctx context.Context, q *dbgen.Queries, userID uu
 // and stores a new one, returning the raw token for the email.
 func (s *Service) newVerificationToken(ctx context.Context, q *dbgen.Queries, userID uuid.UUID, purpose, email string, ttl time.Duration) (string, error) {
 	now := s.now()
-	if err := q.ConsumeUserVerificationTokens(ctx, dbgen.ConsumeUserVerificationTokensParams{UserID: userID, Purpose: purpose, Now: &now}); err != nil {
+	if err := q.ConsumeUserVerificationTokens(ctx, dbgen.ConsumeUserVerificationTokensParams{UserID: &userID, Purpose: purpose, Now: &now}); err != nil {
 		return "", fmt.Errorf("service: invalidate old tokens: %w", err)
 	}
 	token, hash := secrettoken.NewOpaque()
 	if err := q.CreateVerificationToken(ctx, dbgen.CreateVerificationTokenParams{
-		ID: newID(), UserID: userID, Purpose: purpose, TokenHash: hash, Email: &email, ExpiresAt: now.Add(ttl), Now: now,
+		ID: newID(), UserID: &userID, Purpose: purpose, TokenHash: hash, Email: &email, ExpiresAt: now.Add(ttl), Now: now,
 	}); err != nil {
 		return "", fmt.Errorf("service: store verification token: %w", err)
 	}
@@ -163,6 +165,7 @@ func (s *Service) SignUp(ctx context.Context, meta RequestMeta, in SignUpInput) 
 		if err := s.storePassword(ctx, t.q, user.ID, hash); err != nil {
 			return err
 		}
+		t.emit(ctx, EventUserCreated, userPayload(user))
 		t.onCommit(func(ctx context.Context) {
 			s.audit(ctx, meta, auditEntry{Actor: userActor(user.ID), Action: "user.created", TargetType: "user",
 				TargetID: user.ID.String(), Details: map[string]any{"method": "password", "app_id": app.ID}})
@@ -224,7 +227,7 @@ func (s *Service) consumeToken(ctx context.Context, q *dbgen.Queries, raw string
 	for _, p := range purposes {
 		okPurpose = okPurpose || vt.Purpose == p
 	}
-	if !okPurpose || vt.ConsumedAt != nil || !now.Before(vt.ExpiresAt) {
+	if !okPurpose || vt.ConsumedAt != nil || !now.Before(vt.ExpiresAt) || (vt.UserID == nil && vt.Purpose != purposeMagicLink) {
 		return dbgen.VerificationToken{}, ErrInvalidToken
 	}
 	if err := q.ConsumeVerificationToken(ctx, dbgen.ConsumeVerificationTokenParams{ID: vt.ID, Now: &now}); err != nil {
@@ -243,7 +246,7 @@ func (s *Service) VerifyEmail(ctx context.Context, meta RequestMeta, raw string)
 		if err != nil {
 			return err
 		}
-		user, err := t.q.GetUserForUpdate(ctx, vt.UserID)
+		user, err := t.q.GetUserForUpdate(ctx, *vt.UserID)
 		if err != nil || user.DeletedAt != nil || vt.Email == nil {
 			return ErrInvalidToken
 		}
@@ -256,6 +259,9 @@ func (s *Service) VerifyEmail(ctx context.Context, meta RequestMeta, raw string)
 			}
 			if _, err := t.q.MarkUserEmailVerified(ctx, dbgen.MarkUserEmailVerifiedParams{ID: user.ID, Now: &now}); err != nil {
 				return fmt.Errorf("service: mark email verified: %w", err)
+			}
+			if verified, err := t.q.GetUser(ctx, user.ID); err == nil {
+				t.emit(ctx, EventUserUpdated, userPayload(verified))
 			}
 			t.onCommit(func(ctx context.Context) {
 				s.audit(ctx, meta, auditEntry{Actor: userActor(user.ID), Action: "user.email_verified", TargetType: "user", TargetID: user.ID.String()})
@@ -270,6 +276,9 @@ func (s *Service) VerifyEmail(ctx context.Context, meta RequestMeta, raw string)
 			return ErrInvalidToken
 		} else if err != nil {
 			return fmt.Errorf("service: change email: %w", err)
+		}
+		if changed, err := t.q.GetUser(ctx, user.ID); err == nil {
+			t.emit(ctx, EventUserUpdated, userPayload(changed))
 		}
 		t.onCommit(func(ctx context.Context) {
 			s.audit(ctx, meta, auditEntry{Actor: userActor(user.ID), Action: "user.email_changed", TargetType: "user", TargetID: user.ID.String()})
@@ -359,7 +368,7 @@ func (s *Service) ResetPassword(ctx context.Context, meta RequestMeta, raw, newP
 		if err != nil {
 			return err
 		}
-		user, err := t.q.GetUserForUpdate(ctx, vt.UserID)
+		user, err := t.q.GetUserForUpdate(ctx, *vt.UserID)
 		if err != nil || user.DeletedAt != nil || user.Status == "disabled" {
 			return ErrInvalidToken
 		}
@@ -386,6 +395,7 @@ func (s *Service) ResetPassword(ctx context.Context, meta RequestMeta, raw, newP
 				return fmt.Errorf("service: mark email verified: %w", err)
 			}
 		}
+		t.emit(ctx, EventPasswordChanged, map[string]any{"user_id": user.ID, "via": "reset"})
 		t.onCommit(func(ctx context.Context) {
 			s.Limiter.Reset(ctx, user.ID.String())
 			s.audit(ctx, meta, auditEntry{Actor: userActor(user.ID), Action: "password.changed", TargetType: "user",
@@ -466,12 +476,15 @@ func (s *Service) SignInPassword(ctx context.Context, meta RequestMeta, appID uu
 		s.Hasher.VerifyDummy(ctx, pw)
 		return fail("locked_out")
 	}
-	match, rehash, err := s.Hasher.Verify(ctx, pw, cred.Hash)
+	match, rehash, err := s.Hasher.VerifyAny(ctx, cred.Algorithm, pw, cred.Hash)
 	if err != nil {
 		return nil, fmt.Errorf("service: verify password: %w", err)
 	}
 	if !match {
 		if lock := s.Limiter.RecordFailure(ctx, user.ID.String()); lock > 0 {
+			if err := s.emitNow(ctx, EventUserLocked, map[string]any{"user_id": user.ID, "status": "locked_out", "seconds": int(lock.Seconds())}); err != nil {
+				s.Logger.WarnContext(ctx, "lockout event not recorded", "err", err)
+			}
 			s.audit(ctx, meta, auditEntry{Actor: systemActor, Action: "user.locked_out", TargetType: "user",
 				TargetID: user.ID.String(), Details: map[string]any{"seconds": int(lock.Seconds())}})
 		}
@@ -503,12 +516,12 @@ func (s *Service) SignInPassword(ctx context.Context, meta RequestMeta, appID uu
 // completeFirstFactor either starts a session or, if the user has a second
 // factor, issues an MFA challenge.
 func (s *Service) completeFirstFactor(ctx context.Context, meta RequestMeta, user dbgen.User, app dbgen.App, amr []string) (*SignInResult, error) {
-	n, err := s.q.CountVerifiedTotpFactors(ctx, user.ID)
+	counts, err := s.q.CountSecondFactors(ctx, user.ID)
 	if err != nil {
 		return nil, fmt.Errorf("service: count factors: %w", err)
 	}
-	if n > 0 {
-		challenge, err := s.newMFAChallenge(ctx, user.ID, app.ID, amr)
+	if counts.Totp+counts.Webauthn > 0 {
+		challenge, err := s.newMFAChallenge(ctx, user.ID, app.ID, amr, counts.Totp > 0, counts.Webauthn > 0)
 		if err != nil {
 			return nil, err
 		}
@@ -543,9 +556,16 @@ func (s *Service) UpdateProfile(ctx context.Context, meta RequestMeta, p *Princi
 	set(in.DisplayName, &params.SetDisplayName, &params.DisplayName)
 	set(in.AvatarURL, &params.SetAvatarUrl, &params.AvatarUrl)
 	set(in.Locale, &params.SetLocale, &params.Locale)
-	user, err := s.q.UpdateUser(ctx, params)
+	var user dbgen.User
+	err := s.inTx(ctx, func(t *txScope) (err error) {
+		if user, err = t.q.UpdateUser(ctx, params); err != nil {
+			return fmt.Errorf("service: update profile: %w", err)
+		}
+		t.emit(ctx, EventUserUpdated, userPayload(user))
+		return nil
+	})
 	if err != nil {
-		return dbgen.User{}, fmt.Errorf("service: update profile: %w", err)
+		return dbgen.User{}, err
 	}
 	s.audit(ctx, meta, auditEntry{Actor: userActor(user.ID), Action: "user.updated", TargetType: "user", TargetID: user.ID.String()})
 	return user, nil
@@ -554,6 +574,9 @@ func (s *Service) UpdateProfile(ctx context.Context, meta RequestMeta, p *Princi
 // verifyCurrentPassword re-checks the caller's password for a sensitive
 // change, with the same throttling as sign-in.
 func (s *Service) verifyCurrentPassword(ctx context.Context, p *Principal, pw string) error {
+	if err := forbidImpersonation(p); err != nil {
+		return err
+	}
 	if err := s.allow(ctx, "reauth", p.User.ID.String(), 5, time.Minute); err != nil {
 		return err
 	}
@@ -565,7 +588,7 @@ func (s *Service) verifyCurrentPassword(ctx context.Context, p *Principal, pw st
 	} else if err != nil {
 		return fmt.Errorf("service: load password: %w", err)
 	}
-	match, _, err := s.Hasher.Verify(ctx, pw, cred.Hash)
+	match, _, err := s.Hasher.VerifyAny(ctx, cred.Algorithm, pw, cred.Hash)
 	if err != nil {
 		return fmt.Errorf("service: verify password: %w", err)
 	}
@@ -592,6 +615,7 @@ func (s *Service) ChangePassword(ctx context.Context, meta RequestMeta, p *Princ
 		if err := s.storePassword(ctx, t.q, p.User.ID, hash); err != nil {
 			return err
 		}
+		t.emit(ctx, EventPasswordChanged, map[string]any{"user_id": p.User.ID, "via": "change"})
 		t.onCommit(func(ctx context.Context) {
 			s.audit(ctx, meta, auditEntry{Actor: userActor(p.User.ID), Action: "password.changed", TargetType: "user",
 				TargetID: p.User.ID.String(), Details: map[string]any{"via": "change"}})
@@ -642,7 +666,10 @@ func (s *Service) ChangeEmail(ctx context.Context, meta RequestMeta, p *Principa
 
 // requireRecentAuth guards sensitive self-service actions.
 func (s *Service) requireRecentAuth(p *Principal) error {
-	if s.now().Sub(p.Session.CreatedAt) > recentAuthWindow {
+	if err := forbidImpersonation(p); err != nil {
+		return err
+	}
+	if s.now().Sub(p.Session.AuthTime) > recentAuthWindow {
 		return ErrReauthRequired
 	}
 	return nil
@@ -670,7 +697,7 @@ func (s *Service) deleteUserTx(ctx context.Context, t *txScope, meta RequestMeta
 	if hard {
 		// Erase personal data now; the emptied row is removed by the
 		// maintenance job once its access tokens can no longer be live.
-		if err := t.q.DeleteUserCredentials(ctx, userID); err != nil {
+		if err := t.q.DeleteUserCredentials(ctx, &userID); err != nil {
 			return fmt.Errorf("service: delete user credentials: %w", err)
 		}
 		n, err = t.q.EraseUser(ctx, dbgen.EraseUserParams{ID: userID, Now: now})
@@ -683,6 +710,7 @@ func (s *Service) deleteUserTx(ctx context.Context, t *txScope, meta RequestMeta
 	if n == 0 {
 		return ErrNotFound
 	}
+	t.emit(ctx, EventUserDeleted, map[string]any{"user_id": userID, "hard": hard})
 	t.onCommit(func(ctx context.Context) {
 		s.audit(ctx, meta, auditEntry{Actor: actor, Action: "user.deleted", TargetType: "user", TargetID: userID.String(),
 			Details: map[string]any{"hard": hard}})

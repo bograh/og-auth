@@ -197,6 +197,63 @@ func (m *Manager) RotateIfDue(ctx context.Context, interval time.Duration) (bool
 	return rotated, err
 }
 
+// KeyInfo describes a signing key, without key material.
+type KeyInfo = dbgen.ListSigningKeysRow
+
+// List returns every signing key and its lifecycle state.
+func (m *Manager) List(ctx context.Context) ([]KeyInfo, error) {
+	keys, err := m.q.ListSigningKeys(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("keys: list: %w", err)
+	}
+	return keys, nil
+}
+
+// ErrUnknownKey is returned when revoking a key that does not exist.
+var ErrUnknownKey = errors.New("keys: no such key")
+
+// Revoke withdraws a compromised key (REV-8): it leaves the JWKS at once,
+// so every token it signed stops verifying. If it is the active key, a
+// rotation happens first so signing continues with a fresh key.
+func (m *Manager) Revoke(ctx context.Context, kid string) error {
+	err := m.inLockedTx(ctx, func(q *dbgen.Queries) error {
+		active, err := q.GetSigningKeyByStatus(ctx, statusActive)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("keys: load active key: %w", err)
+		}
+		if err == nil && active.Kid == kid {
+			if _, err := m.rotateLocked(ctx, q); err != nil {
+				return err
+			}
+		}
+		next, err := q.GetSigningKeyByStatus(ctx, statusNext)
+		if err == nil && next.Kid == kid {
+			// Revoking the successor: stage a replacement.
+			defer func() { _, _ = m.insertNew(ctx, q, statusNext, m.opts.Now()) }()
+		}
+		now := m.opts.Now()
+		n, err := q.RevokeSigningKey(ctx, dbgen.RevokeSigningKeyParams{Kid: kid, Now: &now})
+		if err != nil {
+			return fmt.Errorf("keys: revoke: %w", err)
+		}
+		if n == 0 {
+			return ErrUnknownKey
+		}
+		return nil
+	})
+	m.invalidate()
+	return err
+}
+
+// RevokedSince lists keys revoked at or after since.
+func (m *Manager) RevokedSince(ctx context.Context, since time.Time) ([]dbgen.ListRevokedKeysSinceRow, error) {
+	rows, err := m.q.ListRevokedKeysSince(ctx, &since)
+	if err != nil {
+		return nil, fmt.Errorf("keys: list revoked: %w", err)
+	}
+	return rows, nil
+}
+
 // JWKS returns the public keys resource servers need to verify tokens.
 func (m *Manager) JWKS(ctx context.Context) (*jose.JSONWebKeySet, error) {
 	m.mu.Lock()

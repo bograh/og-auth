@@ -22,6 +22,7 @@ import (
 	"github.com/og-auth/og-auth/server/internal/db/dbgen"
 	"github.com/og-auth/og-auth/server/internal/envelope"
 	"github.com/og-auth/og-auth/server/internal/mail"
+	"github.com/og-auth/og-auth/server/internal/webhook"
 )
 
 // emailAAD binds sealed email payloads to their purpose.
@@ -61,6 +62,12 @@ type Deps struct {
 	// Retention is how long expired sessions and tokens are kept before
 	// being deleted.
 	Retention time.Duration
+	// AuditRetention is how long audit events are kept (AUD-3). Zero keeps
+	// them forever.
+	AuditRetention time.Duration
+	// AllowPrivateWebhooks lets webhooks reach private and loopback
+	// addresses. Development only.
+	AllowPrivateWebhooks bool
 }
 
 // Runner owns the River client.
@@ -88,6 +95,8 @@ func New(deps Deps, work bool) (*Runner, error) {
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &emailWorker{deps: deps})
 	river.AddWorker(workers, &maintenanceWorker{deps: deps})
+	river.AddWorker(workers, &dispatchWorker{deps: deps})
+	river.AddWorker(workers, &deliverWorker{deps: deps, client: webhook.NewClient(deps.AllowPrivateWebhooks, deliveryTimeout)})
 
 	cfg := &river.Config{Workers: workers, Logger: deps.Logger, JobTimeout: time.Minute}
 	if work {
@@ -192,6 +201,26 @@ func (w *maintenanceWorker) Work(ctx context.Context, _ *river.Job[MaintenanceAr
 	tokens, err := q.DeleteExpiredVerificationTokens(ctx, before)
 	if err != nil {
 		errs = append(errs, fmt.Errorf("delete expired verification tokens: %w", err))
+	}
+
+	// Safety net for events whose dispatch job was lost.
+	if ids, err := q.ListUndispatchedEvents(ctx, now.Add(-10*time.Minute)); err != nil {
+		errs = append(errs, fmt.Errorf("list undispatched events: %w", err))
+	} else {
+		client := river.ClientFromContext[pgx.Tx](ctx)
+		for _, id := range ids {
+			if _, err := client.Insert(ctx, DispatchArgs{EventID: id}, nil); err != nil {
+				errs = append(errs, fmt.Errorf("requeue event: %w", err))
+			}
+		}
+	}
+	if _, err := q.DeleteOldOutboxEvents(ctx, now.Add(-w.deps.Retention)); err != nil {
+		errs = append(errs, fmt.Errorf("delete old events: %w", err))
+	}
+	if w.deps.AuditRetention > 0 {
+		if err := dropAuditPartitions(ctx, w.deps.Pool, now.Add(-w.deps.AuditRetention)); err != nil {
+			errs = append(errs, fmt.Errorf("audit retention: %w", err))
+		}
 	}
 
 	// Finish hard deletes once the erased users' access tokens have expired.

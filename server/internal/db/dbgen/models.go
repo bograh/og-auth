@@ -66,6 +66,15 @@ type AuditEventsDefault struct {
 	Details    []byte
 }
 
+type EmailTemplate struct {
+	Kind      string
+	Subject   *string
+	TextBody  *string
+	HtmlBody  *string
+	UpdatedBy *string
+	UpdatedAt time.Time
+}
+
 type Identity struct {
 	ID              uuid.UUID
 	UserID          uuid.UUID
@@ -75,6 +84,13 @@ type Identity struct {
 	RawProfile      []byte
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
+}
+
+type Membership struct {
+	OrgID     uuid.UUID
+	UserID    uuid.UUID
+	RoleID    uuid.UUID
+	CreatedAt time.Time
 }
 
 type MfaFactor struct {
@@ -88,6 +104,7 @@ type MfaFactor struct {
 	VerifiedAt      *time.Time
 	LastUsedAt      *time.Time
 	CreatedAt       time.Time
+	CredentialID    []byte
 }
 
 type OauthProvider struct {
@@ -101,6 +118,35 @@ type OauthProvider struct {
 	UpdatedAt             time.Time
 }
 
+type OrgInvitation struct {
+	ID         uuid.UUID
+	OrgID      uuid.UUID
+	Email      string
+	RoleID     uuid.UUID
+	TokenHash  []byte
+	InvitedBy  *string
+	ExpiresAt  time.Time
+	AcceptedAt *time.Time
+	CreatedAt  time.Time
+}
+
+type Organization struct {
+	ID        uuid.UUID
+	Name      string
+	Slug      string
+	Metadata  []byte
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+type OutboxEvent struct {
+	ID           uuid.UUID
+	Type         string
+	Payload      []byte
+	OccurredAt   time.Time
+	DispatchedAt *time.Time
+}
+
 type PasswordCredential struct {
 	UserID    uuid.UUID
 	Hash      string
@@ -108,6 +154,12 @@ type PasswordCredential struct {
 	Params    []byte
 	CreatedAt time.Time
 	UpdatedAt time.Time
+}
+
+type Permission struct {
+	Key         string
+	Description string
+	CreatedAt   time.Time
 }
 
 type RefreshToken struct {
@@ -121,22 +173,45 @@ type RefreshToken struct {
 	CreatedAt time.Time
 }
 
+type RevocationEpoch struct {
+	ID         int64
+	ValidAfter time.Time
+	Reason     string
+	CreatedAt  time.Time
+}
+
+type Role struct {
+	ID          uuid.UUID
+	Key         string
+	Name        string
+	Description string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
+type RolePermission struct {
+	RoleID     uuid.UUID
+	Permission string
+}
+
 type Session struct {
-	ID            uuid.UUID
-	UserID        uuid.UUID
-	AppID         uuid.UUID
-	OrgID         *uuid.UUID
-	Amr           []string
-	Ip            *netip.Addr
-	UserAgent     *string
-	DeviceLabel   *string
-	Geo           []byte
-	CreatedAt     time.Time
-	LastActiveAt  time.Time
-	ExpiresAt     time.Time
-	IdleExpiresAt time.Time
-	RevokedAt     *time.Time
-	RevokedReason *string
+	ID             uuid.UUID
+	UserID         uuid.UUID
+	AppID          uuid.UUID
+	OrgID          *uuid.UUID
+	Amr            []string
+	Ip             *netip.Addr
+	UserAgent      *string
+	DeviceLabel    *string
+	Geo            []byte
+	CreatedAt      time.Time
+	LastActiveAt   time.Time
+	ExpiresAt      time.Time
+	IdleExpiresAt  time.Time
+	RevokedAt      *time.Time
+	RevokedReason  *string
+	AuthTime       time.Time
+	ImpersonatorID *uuid.UUID
 }
 
 type SigningKey struct {
@@ -170,13 +245,43 @@ type User struct {
 	AdminRole        *string
 }
 
+type UserRole struct {
+	UserID    uuid.UUID
+	RoleID    uuid.UUID
+	CreatedAt time.Time
+}
+
 type VerificationToken struct {
 	ID         uuid.UUID
-	UserID     uuid.UUID
+	UserID     *uuid.UUID
 	Purpose    string
 	TokenHash  []byte
 	Email      *string
 	ExpiresAt  time.Time
 	ConsumedAt *time.Time
 	CreatedAt  time.Time
+}
+
+type WebhookDelivery struct {
+	ID             uuid.UUID
+	EndpointID     uuid.UUID
+	EventID        uuid.UUID
+	Status         string
+	Attempts       int32
+	LastStatusCode *int32
+	LastError      *string
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+	DeliveredAt    *time.Time
+}
+
+type WebhookEndpoint struct {
+	ID              uuid.UUID
+	Url             string
+	Description     string
+	SecretEncrypted []byte
+	EventTypes      []string
+	Enabled         bool
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
 }
