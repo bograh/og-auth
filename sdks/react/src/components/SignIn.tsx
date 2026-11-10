@@ -1,7 +1,7 @@
-import { OgAuthError, type Provider } from "@og-auth/js";
+import { OgAuthError, passkeysSupported, type Provider } from "@og-auth/js";
 import { useEffect, useState, type FormEvent } from "react";
 
-import { useOgAuthContext, useSignIn } from "../context";
+import { useOgAuthContext, useSignIn, useStrings } from "../context";
 import { rootProps, type Appearance } from "../styles";
 import { ErrorAlert, Field, Notice, providerLabels, SubmitButton } from "./parts";
 
@@ -12,18 +12,23 @@ export interface SignInProps {
   signUpUrl?: string;
   /** Where social providers send the user back. Must be registered on the app. Defaults to the current page. */
   redirectUri?: string;
+  /** Offer "email me a sign-in link". Default true. */
+  magicLink?: boolean;
+  /** Offer passkey sign-in when the browser supports it. Default true. */
+  passkeys?: boolean;
   appearance?: Appearance;
 }
 
-type View = "password" | "forgot" | "forgotSent" | "resetDone";
+type View = "password" | "forgot" | "forgotSent" | "resetDone" | "magicSent";
 
 /**
- * A complete sign-in form: email and password, two-step verification,
- * social providers, "forgot password", and the reset form that opens from
- * the emailed link.
+ * A complete sign-in form: password, magic link, passkeys, two-step
+ * verification (code, recovery code or passkey), social providers, "forgot
+ * password", and the reset form that opens from the emailed link.
  */
-export function SignIn({ onSignedIn, signUpUrl, redirectUri, appearance }: SignInProps) {
+export function SignIn({ onSignedIn, signUpUrl, redirectUri, magicLink = true, passkeys = true, appearance }: SignInProps) {
   const { client, pendingAction, clearPendingAction, appearance: inherited } = useOgAuthContext();
+  const t = useStrings();
   const signIn = useSignIn();
   const [view, setView] = useState<View>("password");
   const [email, setEmail] = useState("");
@@ -35,6 +40,7 @@ export function SignIn({ onSignedIn, signUpUrl, redirectUri, appearance }: SignI
   const [busy, setBusy] = useState(false);
   const [flowError, setFlowError] = useState<OgAuthError | null>(null);
   const [resent, setResent] = useState(false);
+  const [canPasskey] = useState(() => passkeys && passkeysSupported());
 
   useEffect(() => {
     let cancelled = false;
@@ -53,16 +59,15 @@ export function SignIn({ onSignedIn, signUpUrl, redirectUri, appearance }: SignI
   const error = flowError ?? signIn.error;
   const needsVerification = signIn.error?.code === "email_not_verified";
 
-  /** Runs a non-sign-in request with the shared busy/error state. */
-  async function run(fn: () => Promise<void>): Promise<boolean> {
+  /** Runs a request with the shared busy/error state. */
+  async function run<T>(fn: () => Promise<T>): Promise<T | undefined> {
     setBusy(true);
     setFlowError(null);
     try {
-      await fn();
-      return true;
+      return await fn();
     } catch (err) {
       setFlowError(err instanceof OgAuthError ? err : new OgAuthError(0, "unknown_error", "Something went wrong. Try again."));
-      return false;
+      return undefined;
     } finally {
       setBusy(false);
     }
@@ -92,14 +97,17 @@ export function SignIn({ onSignedIn, signUpUrl, redirectUri, appearance }: SignI
     return (
       <div {...root}>
         <div className="ogauth-card">
-          <h2 className="ogauth-title">Choose a new password</h2>
-          <p className="ogauth-subtitle">You’ll be signed out on all your devices.</p>
+          <h2 className="ogauth-title">{t.newPasswordTitle}</h2>
+          <p className="ogauth-subtitle">{t.newPasswordPrompt}</p>
           <ErrorAlert error={error} />
           <form
             className="ogauth-form"
             onSubmit={(e) => {
               e.preventDefault();
-              void run(() => client.resetPassword(resetToken, newPassword)).then((ok) => {
+              void run(async () => {
+                await client.resetPassword(resetToken, newPassword);
+                return true;
+              }).then((ok) => {
                 if (ok) {
                   setNewPassword("");
                   clearPendingAction();
@@ -109,17 +117,17 @@ export function SignIn({ onSignedIn, signUpUrl, redirectUri, appearance }: SignI
             }}
           >
             <Field
-              label="New password"
+              label={t.newPassword}
               type="password"
               autoComplete="new-password"
               required
               minLength={10}
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
-              hint="At least 10 characters."
+              hint={t.passwordHint}
               error={error?.fields["new_password"]}
             />
-            <SubmitButton loading={busy}>Change password</SubmitButton>
+            <SubmitButton loading={busy}>{t.changePassword}</SubmitButton>
           </form>
           {error?.code === "invalid_token" && (
             <p className="ogauth-footer">
@@ -132,7 +140,7 @@ export function SignIn({ onSignedIn, signUpUrl, redirectUri, appearance }: SignI
                   setView("forgot");
                 }}
               >
-                Request a new link
+                {t.requestNewLink}
               </button>
             </p>
           )}
@@ -143,17 +151,16 @@ export function SignIn({ onSignedIn, signUpUrl, redirectUri, appearance }: SignI
 
   // --- two-step verification ---
   if (signIn.mfaRequired) {
+    const mfaToken = pendingAction?.type === "mfa" ? pendingAction.mfaToken : undefined;
     return (
       <div {...root}>
         <div className="ogauth-card">
-          <h2 className="ogauth-title">Two-step verification</h2>
-          <p className="ogauth-subtitle">
-            {useRecovery ? "Enter one of your recovery codes." : "Enter the 6-digit code from your authenticator app."}
-          </p>
+          <h2 className="ogauth-title">{t.mfaTitle}</h2>
+          <p className="ogauth-subtitle">{useRecovery ? t.mfaRecoveryPrompt : t.mfaCodePrompt}</p>
           <ErrorAlert error={error} />
           <form className="ogauth-form" onSubmit={(e) => void submitCode(e)}>
             <Field
-              label={useRecovery ? "Recovery code" : "Code"}
+              label={useRecovery ? t.recoveryCode : t.code}
               inputMode={useRecovery ? "text" : "numeric"}
               autoComplete="one-time-code"
               autoFocus
@@ -161,8 +168,25 @@ export function SignIn({ onSignedIn, signUpUrl, redirectUri, appearance }: SignI
               value={code}
               onChange={(e) => setCode(e.target.value)}
             />
-            <SubmitButton loading={signIn.isLoading}>Verify</SubmitButton>
+            <SubmitButton loading={signIn.isLoading}>{t.verify}</SubmitButton>
           </form>
+          {canPasskey && (
+            <div className="ogauth-stack" style={{ marginTop: 12 }}>
+              <button
+                type="button"
+                className="ogauth-button ogauth-button-secondary"
+                disabled={busy}
+                onClick={() =>
+                  void run(async () => {
+                    await signIn.verifyWithPasskey(mfaToken);
+                    return true;
+                  }).then((ok) => ok && onSignedIn?.())
+                }
+              >
+                {t.usePasskey}
+              </button>
+            </div>
+          )}
           <p className="ogauth-footer ogauth-row">
             <button
               type="button"
@@ -172,7 +196,7 @@ export function SignIn({ onSignedIn, signUpUrl, redirectUri, appearance }: SignI
                 setCode("");
               }}
             >
-              {useRecovery ? "Use authenticator app" : "Use a recovery code"}
+              {useRecovery ? t.useAuthenticator : t.useRecoveryCode}
             </button>
             <button
               type="button"
@@ -182,7 +206,7 @@ export function SignIn({ onSignedIn, signUpUrl, redirectUri, appearance }: SignI
                 setCode("");
               }}
             >
-              Back to sign in
+              {t.backToSignIn}
             </button>
           </p>
         </div>
@@ -195,30 +219,25 @@ export function SignIn({ onSignedIn, signUpUrl, redirectUri, appearance }: SignI
     return (
       <div {...root}>
         <div className="ogauth-card">
-          <h2 className="ogauth-title">Reset your password</h2>
+          <h2 className="ogauth-title">{t.resetTitle}</h2>
           {view === "forgotSent" ? (
-            <Notice>If an account exists for {email}, a reset link is on its way. The link expires in 1 hour.</Notice>
+            <Notice>{t.resetSent(email)}</Notice>
           ) : (
             <>
-              <p className="ogauth-subtitle">We’ll email you a link to choose a new one.</p>
+              <p className="ogauth-subtitle">{t.resetPrompt}</p>
               <ErrorAlert error={error} />
               <form
                 className="ogauth-form"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  void run(() => client.forgotPassword(email)).then((ok) => ok && setView("forgotSent"));
+                  void run(async () => {
+                    await client.forgotPassword(email);
+                    return true;
+                  }).then((ok) => ok && setView("forgotSent"));
                 }}
               >
-                <Field
-                  label="Email"
-                  type="email"
-                  autoComplete="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  error={error?.fields["email"]}
-                />
-                <SubmitButton loading={busy}>Send reset link</SubmitButton>
+                <Field label={t.email} type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} error={error?.fields["email"]} />
+                <SubmitButton loading={busy}>{t.sendResetLink}</SubmitButton>
               </form>
             </>
           )}
@@ -231,7 +250,7 @@ export function SignIn({ onSignedIn, signUpUrl, redirectUri, appearance }: SignI
                 setView("password");
               }}
             >
-              Back to sign in
+              {t.backToSignIn}
             </button>
           </p>
         </div>
@@ -243,9 +262,10 @@ export function SignIn({ onSignedIn, signUpUrl, redirectUri, appearance }: SignI
   return (
     <div {...root}>
       <div className="ogauth-card">
-        <h2 className="ogauth-title">Sign in</h2>
-        {view === "resetDone" && <Notice>Password changed. Sign in with your new password.</Notice>}
-        {verified && <Notice>Email confirmed. You can sign in now.</Notice>}
+        <h2 className="ogauth-title">{t.signInTitle}</h2>
+        {view === "resetDone" && <Notice>{t.passwordChangedSignIn}</Notice>}
+        {view === "magicSent" && <Notice>{t.magicLinkSent(email)}</Notice>}
+        {verified && <Notice>{t.emailConfirmed}</Notice>}
         {linkMessage && !error && (
           <p role="alert" className="ogauth-alert ogauth-alert-error">
             {linkMessage}
@@ -255,38 +275,29 @@ export function SignIn({ onSignedIn, signUpUrl, redirectUri, appearance }: SignI
         {needsVerification && (
           <p className="ogauth-footer" style={{ margin: "0 0 14px" }}>
             {resent ? (
-              <span role="status">Confirmation email sent. Check your inbox.</span>
+              <span role="status">{t.confirmationSent}</span>
             ) : (
               <button
                 type="button"
                 className="ogauth-link"
-                onClick={() => void run(() => client.resendVerification(email)).then((ok) => ok && setResent(true))}
+                onClick={() =>
+                  void run(async () => {
+                    await client.resendVerification(email);
+                    return true;
+                  }).then((ok) => ok && setResent(true))
+                }
               >
-                Resend confirmation email
+                {t.resendConfirmation}
               </button>
             )}
           </p>
         )}
         <form className="ogauth-form" onSubmit={(e) => void submitPassword(e)}>
-          <Field
-            label="Email"
-            type="email"
-            autoComplete="email"
-            required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-          />
-          <Field
-            label="Password"
-            type="password"
-            autoComplete="current-password"
-            required
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-          <SubmitButton loading={signIn.isLoading}>Sign in</SubmitButton>
+          <Field label={t.email} type="email" autoComplete="email webauthn" required value={email} onChange={(e) => setEmail(e.target.value)} />
+          <Field label={t.password} type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+          <SubmitButton loading={signIn.isLoading}>{t.signIn}</SubmitButton>
         </form>
-        <p className="ogauth-footer">
+        <p className="ogauth-footer ogauth-row">
           <button
             type="button"
             className="ogauth-link"
@@ -296,16 +307,49 @@ export function SignIn({ onSignedIn, signUpUrl, redirectUri, appearance }: SignI
               setView("forgot");
             }}
           >
-            Forgot password?
+            {t.forgotPassword}
           </button>
+          {magicLink && (
+            <button
+              type="button"
+              className="ogauth-link"
+              onClick={() => {
+                if (!email) {
+                  setFlowError(new OgAuthError(0, "email_required", "Enter your email address first."));
+                  return;
+                }
+                void run(async () => {
+                  await client.requestMagicLink(email);
+                  return true;
+                }).then((ok) => ok && setView("magicSent"));
+              }}
+            >
+              {t.emailMeALink}
+            </button>
+          )}
         </p>
-        {providers.length > 0 && (
+        {(providers.length > 0 || canPasskey) && (
           <>
-            <div className="ogauth-divider">or</div>
+            <div className="ogauth-divider">{t.orDivider}</div>
             <div className="ogauth-stack">
+              {canPasskey && (
+                <button
+                  type="button"
+                  className="ogauth-button ogauth-button-secondary"
+                  disabled={busy}
+                  onClick={() =>
+                    void run(() => client.signInWithPasskey()).then((res) => {
+                      if (res?.status === "signedIn") onSignedIn?.();
+                      else if (res?.status === "mfaRequired") signIn.continueWithMfa(res.mfaToken);
+                    })
+                  }
+                >
+                  {t.signInWithPasskey}
+                </button>
+              )}
               {providers.map((p) => (
                 <button key={p} type="button" className="ogauth-button ogauth-button-secondary" onClick={() => signIn.signInWith(p, redirectUri)}>
-                  Continue with {providerLabels[p] ?? p}
+                  {t.continueWith(providerLabels[p] ?? p)}
                 </button>
               ))}
             </div>
@@ -313,9 +357,9 @@ export function SignIn({ onSignedIn, signUpUrl, redirectUri, appearance }: SignI
         )}
         {signUpUrl && (
           <p className="ogauth-footer">
-            New here?{" "}
+            {t.newHere}{" "}
             <a className="ogauth-link" href={signUpUrl}>
-              Create an account
+              {t.createAccount}
             </a>
           </p>
         )}

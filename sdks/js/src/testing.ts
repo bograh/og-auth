@@ -35,6 +35,12 @@ export class FakeOgAuth {
   mfaCode: string | null = null;
   roles: string[] = [];
   orgId: string | undefined;
+  factors: Record<string, unknown>[] = [];
+  orgs: { organization: { id: string; name: string; slug: string }; role: string }[] = [];
+  requireReauth = false;
+  otherSessions: Record<string, unknown>[] = [
+    { id: "sess-2", current: false, device_label: "Safari on iOS", ip: "203.0.113.9", last_active_at: new Date(Date.now() - 3 * 3600_000).toISOString() },
+  ];
   /** Whether the browser holds a valid refresh cookie. */
   cookie = false;
   accessTtl = 600;
@@ -152,7 +158,34 @@ export class FakeOgAuth {
         Object.assign(this.user, body);
         return json(200, this.user);
       case "GET /v1/me/sessions":
-        return authed ? json(200, { data: [{ id: "sess-1", current: true, device_label: "Chrome on macOS" }] }) : problem(401, "unauthenticated", "");
+        return authed
+          ? json(200, { data: [{ id: "sess-1", current: true, device_label: "Chrome on macOS", last_active_at: new Date().toISOString() }, ...this.otherSessions] })
+          : problem(401, "unauthenticated", "");
+      case "GET /v1/me/mfa":
+        return authed ? json(200, { data: this.factors }) : problem(401, "unauthenticated", "");
+      case "POST /v1/me/mfa/totp":
+        return authed ? json(201, { factor_id: "f-totp", secret: "JBSWY3DPEHPK3PXP", otpauth_uri: "otpauth://totp/x?secret=JBSWY3DPEHPK3PXP" }) : problem(401, "unauthenticated", "");
+      case "POST /v1/me/mfa/totp/f-totp/confirm":
+        if (body?.["code"] !== "123456") return problem(400, "invalid_mfa_code", "That code is incorrect. Check your authenticator app and try again.");
+        this.user.mfa_enabled = true;
+        this.factors.push({ id: "f-totp", type: "totp", name: "Phone", verified: true, created_at: "2026-11-10T12:00:00Z" });
+        return json(200, { factor: this.factors.at(-1), recovery_codes: ["aaaa-bbbb-cccc-dddd", "eeee-ffff-gggg-hhhh"] });
+      case "GET /v1/me/identities":
+        return authed ? json(200, { data: [{ id: "i-1", provider: "password", created_at: "2026-11-10T12:00:00Z" }] }) : problem(401, "unauthenticated", "");
+      case "GET /v1/me/organizations":
+        return authed ? json(200, { data: this.orgs }) : problem(401, "unauthenticated", "");
+      case "DELETE /v1/me":
+        if (!authed) return problem(401, "unauthenticated", "");
+        if (this.requireReauth) return problem(403, "reauthentication_required", "Sign in again to confirm this action.");
+        this.revoke();
+        return new Response(null, { status: 204 });
+      case "POST /v1/me/reauthenticate":
+        if (body?.["password"] !== this.password) return problem(401, "reauthentication_failed", "That didn't match. Try again.");
+        this.requireReauth = false;
+        return this.tokens();
+      case "DELETE /v1/me/sessions/sess-2":
+        this.otherSessions = [];
+        return new Response(null, { status: 204 });
       case "GET /api/orders": // the app's own API
         return authed ? json(200, { orders: [] }) : new Response(null, { status: 401 });
       default:

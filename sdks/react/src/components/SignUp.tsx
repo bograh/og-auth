@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 
-import { useOgAuthContext, useSignUp } from "../context";
+import { useOgAuthContext, useSignUp, useStrings } from "../context";
 import { rootProps, type Appearance } from "../styles";
 import { ErrorAlert, Field, Notice, SubmitButton } from "./parts";
 
@@ -17,6 +17,7 @@ export interface SignUpProps {
  */
 export function SignUp({ signInUrl, appearance }: SignUpProps) {
   const { appearance: inherited } = useOgAuthContext();
+  const t = useStrings();
   const { signUp, pendingEmail, resendVerification, isLoading, error } = useSignUp();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -33,13 +34,11 @@ export function SignUp({ signInUrl, appearance }: SignUpProps) {
     return (
       <div {...root}>
         <div className="ogauth-card">
-          <h2 className="ogauth-title">Check your email</h2>
-          <p className="ogauth-subtitle">
-            We sent a confirmation link to {pendingEmail}. Open it to finish creating your account. The link expires in 24 hours.
-          </p>
+          <h2 className="ogauth-title">{t.checkEmailTitle}</h2>
+          <p className="ogauth-subtitle">{t.checkEmailBody(pendingEmail)}</p>
           <ErrorAlert error={error} />
           {resent ? (
-            <Notice>Sent again. It can take a minute to arrive.</Notice>
+            <Notice>{t.sentAgain}</Notice>
           ) : (
             <button
               type="button"
@@ -47,7 +46,7 @@ export function SignUp({ signInUrl, appearance }: SignUpProps) {
               disabled={isLoading}
               onClick={() => void resendVerification().then((ok) => ok && setResent(true))}
             >
-              Resend email
+              {t.resendEmail}
             </button>
           )}
         </div>
@@ -58,12 +57,12 @@ export function SignUp({ signInUrl, appearance }: SignUpProps) {
   return (
     <div {...root}>
       <div className="ogauth-card">
-        <h2 className="ogauth-title">Create your account</h2>
+        <h2 className="ogauth-title">{t.signUpTitle}</h2>
         <ErrorAlert error={error} />
         <form className="ogauth-form" onSubmit={(e) => void submit(e)}>
-          <Field label="Name (optional)" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} error={error?.fields["display_name"]} />
+          <Field label={t.name} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} error={error?.fields["display_name"]} />
           <Field
-            label="Email"
+            label={t.email}
             type="email"
             autoComplete="email"
             required
@@ -72,23 +71,23 @@ export function SignUp({ signInUrl, appearance }: SignUpProps) {
             error={error?.fields["email"]}
           />
           <Field
-            label="Password"
+            label={t.password}
             type="password"
             autoComplete="new-password"
             required
             minLength={10}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            hint="At least 10 characters."
+            hint={t.passwordHint}
             error={error?.fields["password"]}
           />
-          <SubmitButton loading={isLoading}>Create account</SubmitButton>
+          <SubmitButton loading={isLoading}>{t.createAccountButton}</SubmitButton>
         </form>
         {signInUrl && (
           <p className="ogauth-footer">
-            Already have an account?{" "}
+            {t.haveAccount}{" "}
             <a className="ogauth-link" href={signInUrl}>
-              Sign in
+              {t.signIn}
             </a>
           </p>
         )}

@@ -1,6 +1,7 @@
-import { createOgAuth, OgAuthError, type AuthState, type OgAuthClient, type PendingAction, type Provider, type Schemas, type User } from "@og-auth/js";
+import { createOgAuth, OgAuthError, type AuthState, type OgAuthClient, type PendingAction, type Provider, type Schemas, type Session, type User } from "@og-auth/js";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 
+import { en, type Localization, type Strings } from "./strings";
 import { css, type Appearance } from "./styles";
 
 interface ContextValue {
@@ -9,6 +10,7 @@ interface ContextValue {
   pendingAction: PendingAction | null;
   clearPendingAction: () => void;
   appearance: Appearance | undefined;
+  strings: Strings;
 }
 
 const OgAuthContext = createContext<ContextValue | null>(null);
@@ -22,6 +24,12 @@ export interface OgAuthProviderProps {
   client?: OgAuthClient;
   /** Theme for every Og-Auth component below this provider. */
   appearance?: Appearance;
+  /** Replace any of the components' text (UI-4); missing keys stay English. */
+  localization?: Localization;
+  /** Mirror the access token into this first-party cookie for server rendering (see @og-auth/nextjs). */
+  sessionCookie?: string;
+  /** Called when an emailed invitation link was accepted. */
+  onInvitationAccepted?: (org: Schemas["Organization"]) => void;
   children: ReactNode;
 }
 
@@ -29,29 +37,43 @@ export interface OgAuthProviderProps {
  * Makes authentication available to the component tree. Render it once,
  * near the root of your app.
  */
-export function OgAuthProvider({ issuer, appId, client: provided, appearance, children }: OgAuthProviderProps) {
+export function OgAuthProvider({ issuer, appId, client: provided, appearance, localization, sessionCookie, onInvitationAccepted, children }: OgAuthProviderProps) {
   const [client] = useState(() => {
     if (provided) return provided;
     if (!issuer || !appId) throw new Error("<OgAuthProvider> needs `issuer` and `appId`, or a `client`.");
-    return createOgAuth({ issuer, appId });
+    return createOgAuth({ issuer, appId, ...(sessionCookie ? { sessionCookie } : {}) });
   });
+  const strings = useMemo(() => ({ ...en, ...localization }) as Strings, [localization]);
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    void client.start().then((action) => {
-      if (!cancelled && action) setPendingAction(action);
+    void client.start().then(async (action) => {
+      if (cancelled || !action) return;
+      // An invitation link: accept it straight away if signed in.
+      if (action.type === "accept_invitation" && client.getState().status === "signedIn") {
+        try {
+          const org = await client.acceptInvitation(action.token);
+          onInvitationAccepted?.(org);
+          return;
+        } catch (err) {
+          const e = err as OgAuthError;
+          setPendingAction({ type: "error", code: e.code, message: e.message });
+          return;
+        }
+      }
+      setPendingAction(action);
     });
     return () => {
       cancelled = true;
       if (!provided) client.stop();
     };
-  }, [client, provided]);
+  }, [client, provided, onInvitationAccepted]);
 
   const clearPendingAction = useCallback(() => setPendingAction(null), []);
   const value = useMemo(
-    () => ({ client, pendingAction, clearPendingAction, appearance }),
-    [client, pendingAction, clearPendingAction, appearance],
+    () => ({ client, pendingAction, clearPendingAction, appearance, strings }),
+    [client, pendingAction, clearPendingAction, appearance, strings],
   );
   return (
     <OgAuthContext.Provider value={value}>
@@ -162,6 +184,10 @@ export interface UseSignInResult {
   error: OgAuthError | null;
   /** Abandons a pending MFA step and clears the error. */
   reset: () => void;
+  /** Completes the pending MFA step with a passkey. */
+  verifyWithPasskey: (mfaToken?: string) => Promise<boolean>;
+  /** Enters the MFA step for a challenge obtained elsewhere (e.g. a passkey without user verification). */
+  continueWithMfa: (mfaToken: string) => void;
 }
 
 /** Headless sign-in, for building your own form. */
@@ -198,8 +224,22 @@ export function useSignIn(): UseSignInResult {
     if (pendingAction?.type === "mfa") clearPendingAction();
   }, [clearError, pendingAction, clearPendingAction]);
   const signInWith = useCallback((provider: Provider, redirectUri?: string) => client.signInWith(provider, redirectUri), [client]);
+  const verifyWithPasskey = useCallback(
+    async (token?: string) => {
+      const t = token ?? mfaToken;
+      if (!t) return false;
+      const user = await run(() => client.verifyMfaWithPasskey(t));
+      if (user) {
+        setChallenge(null);
+        clearPendingAction();
+      }
+      return Boolean(user);
+    },
+    [client, run, mfaToken, clearPendingAction],
+  );
+  const continueWithMfa = useCallback((token: string) => setChallenge(token), []);
 
-  return { signIn, mfaRequired: mfaToken !== null, verifyMfa, signInWith, isLoading, error, reset };
+  return { signIn, mfaRequired: mfaToken !== null, verifyMfa, signInWith, isLoading, error, reset, verifyWithPasskey, continueWithMfa };
 }
 
 export interface UseSignUpResult {
@@ -232,4 +272,72 @@ export function useSignUp(): UseSignUpResult {
   }, [client, run, pendingEmail]);
 
   return { signUp, pendingEmail, resendVerification, isLoading, error };
+}
+
+/** The component text for the current localization. */
+export function useStrings(): Strings {
+  return useOgAuthContext().strings;
+}
+
+export interface UseSessionsResult {
+  sessions: Session[];
+  isLoading: boolean;
+  error: OgAuthError | null;
+  refresh: () => Promise<void>;
+  revoke: (sessionId: string) => Promise<void>;
+  revokeOthers: () => Promise<void>;
+}
+
+/** The signed-in user's devices, with sign-out controls. */
+export function useSessions(): UseSessionsResult {
+  const { client } = useOgAuthContext();
+  const state = useAuthState();
+  const [sessions, setSessions] = useState<Session[]>([]);
+  const { isLoading, error, run } = useAction();
+  const refresh = useCallback(async () => {
+    const list = await run(() => client.listSessions());
+    if (list) setSessions(list);
+  }, [client, run]);
+  useEffect(() => {
+    // Fetch when signed in; refresh sets a loading flag first, by design.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (state.status === "signedIn") void refresh();
+  }, [state.status, refresh]);
+  const revoke = useCallback(async (id: string) => {
+    await run(() => client.revokeSession(id));
+    await refresh();
+  }, [client, run, refresh]);
+  const revokeOthers = useCallback(async () => {
+    await run(() => client.revokeOtherSessions());
+    await refresh();
+  }, [client, run, refresh]);
+  return { sessions, isLoading, error, refresh, revoke, revokeOthers };
+}
+
+export interface UseOrganizationResult {
+  /** The active organization's ID, from the token, or null. */
+  orgId: string | null;
+  organizations: Schemas["MyOrganization"][];
+  isLoading: boolean;
+  switchTo: (orgId: string | null) => Promise<void>;
+}
+
+/** The user's organizations and the one the session acts for (USR-10). */
+export function useOrganization(): UseOrganizationResult {
+  const { client } = useOgAuthContext();
+  const state = useAuthState();
+  const [organizations, setOrganizations] = useState<Schemas["MyOrganization"][]>([]);
+  const { isLoading, run } = useAction();
+  useEffect(() => {
+    if (state.status !== "signedIn") return;
+    let cancelled = false;
+    void run(() => client.listOrganizations()).then((list) => {
+      if (list && !cancelled) setOrganizations(list);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [client, run, state.status]);
+  const switchTo = useCallback(async (orgId: string | null) => void (await run(() => client.switchOrganization(orgId))), [client, run]);
+  return { orgId: state.claims?.org_id ?? null, organizations, isLoading, switchTo };
 }
