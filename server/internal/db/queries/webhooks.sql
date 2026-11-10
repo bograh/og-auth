@@ -1,5 +1,5 @@
 -- name: InsertOutboxEvent :exec
-INSERT INTO outbox_events (id, type, payload, occurred_at) VALUES (@id, @type, @payload, @occurred_at);
+INSERT INTO outbox_events (id, project_id, type, payload, occurred_at) VALUES (@id, @project_id, @type, @payload, @occurred_at);
 
 -- name: GetOutboxEvent :one
 SELECT * FROM outbox_events WHERE id = @id;
@@ -15,19 +15,19 @@ SELECT id FROM outbox_events WHERE dispatched_at IS NULL AND occurred_at < @befo
 DELETE FROM outbox_events WHERE occurred_at < @before;
 
 -- name: CreateWebhookEndpoint :one
-INSERT INTO webhook_endpoints (id, url, description, secret_encrypted, event_types, enabled, created_at, updated_at)
-VALUES (@id, @url, @description, @secret_encrypted, @event_types, @enabled, @now, @now)
+INSERT INTO webhook_endpoints (id, project_id, url, description, secret_encrypted, event_types, enabled, created_at, updated_at)
+VALUES (@id, @project_id, @url, @description, @secret_encrypted, @event_types, @enabled, @now, @now)
 RETURNING *;
 
 -- name: GetWebhookEndpoint :one
-SELECT * FROM webhook_endpoints WHERE id = @id;
+SELECT * FROM webhook_endpoints WHERE id = @id AND project_id = @project_id;
 
 -- name: ListWebhookEndpoints :many
-SELECT * FROM webhook_endpoints ORDER BY created_at;
+SELECT * FROM webhook_endpoints WHERE project_id = @project_id ORDER BY created_at;
 
 -- name: ListEndpointsForEvent :many
 SELECT * FROM webhook_endpoints
-WHERE enabled AND (cardinality(event_types) = 0 OR @type::text = ANY (event_types));
+WHERE project_id = @project_id AND enabled AND (cardinality(event_types) = 0 OR @type::text = ANY (event_types));
 
 -- name: UpdateWebhookEndpoint :one
 UPDATE webhook_endpoints SET
@@ -37,11 +37,11 @@ UPDATE webhook_endpoints SET
     enabled = COALESCE(sqlc.narg('enabled'), enabled),
     secret_encrypted = COALESCE(sqlc.narg('secret_encrypted'), secret_encrypted),
     updated_at = @now
-WHERE id = @id
+WHERE id = @id AND project_id = @project_id
 RETURNING *;
 
 -- name: DeleteWebhookEndpoint :execrows
-DELETE FROM webhook_endpoints WHERE id = @id;
+DELETE FROM webhook_endpoints WHERE id = @id AND project_id = @project_id;
 
 -- name: CreateWebhookDelivery :one
 INSERT INTO webhook_deliveries (id, endpoint_id, event_id, created_at, updated_at)
@@ -49,7 +49,12 @@ VALUES (@id, @endpoint_id, @event_id, @now, @now)
 RETURNING *;
 
 -- name: GetWebhookDelivery :one
+-- Internal (delivery jobs). Admin paths use GetProjectWebhookDelivery.
 SELECT * FROM webhook_deliveries WHERE id = @id;
+
+-- name: GetProjectWebhookDelivery :one
+SELECT d.* FROM webhook_deliveries d JOIN webhook_endpoints w ON w.id = d.endpoint_id
+WHERE d.id = @id AND w.project_id = @project_id;
 
 -- name: RecordDeliveryAttempt :exec
 UPDATE webhook_deliveries SET

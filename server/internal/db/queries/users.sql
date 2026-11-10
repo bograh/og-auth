@@ -1,18 +1,18 @@
 -- name: CreateUser :one
-INSERT INTO users (id, email, email_verified_at, phone, display_name, avatar_url, locale, status,
+INSERT INTO users (id, project_id, email, email_verified_at, phone, display_name, avatar_url, locale, status,
                    public_metadata, private_metadata, server_metadata, created_at, updated_at)
-VALUES (@id, @email, @email_verified_at, @phone, @display_name, @avatar_url, @locale, @status,
+VALUES (@id, @project_id, @email, @email_verified_at, @phone, @display_name, @avatar_url, @locale, @status,
         @public_metadata, @private_metadata, @server_metadata, @now, @now)
 RETURNING *;
 
 -- name: GetUser :one
-SELECT * FROM users WHERE id = @id;
+SELECT * FROM users WHERE id = @id AND project_id = @project_id;
 
 -- name: GetUserForUpdate :one
-SELECT * FROM users WHERE id = @id FOR UPDATE;
+SELECT * FROM users WHERE id = @id AND project_id = @project_id FOR UPDATE;
 
 -- name: GetLiveUserByEmail :one
-SELECT * FROM users WHERE email = @email AND deleted_at IS NULL;
+SELECT * FROM users WHERE project_id = @project_id AND email = @email AND deleted_at IS NULL;
 
 -- name: UpdateUser :one
 UPDATE users SET
@@ -27,7 +27,7 @@ UPDATE users SET
     private_metadata  = CASE WHEN @set_private_metadata::bool THEN @private_metadata ELSE private_metadata END,
     server_metadata   = CASE WHEN @set_server_metadata::bool THEN @server_metadata ELSE server_metadata END,
     updated_at        = @now
-WHERE id = @id AND deleted_at IS NULL
+WHERE id = @id AND project_id = @project_id AND deleted_at IS NULL
 RETURNING *;
 
 -- name: MarkUserEmailVerified :one
@@ -40,10 +40,10 @@ RETURNING *;
 
 -- name: SoftDeleteUser :execrows
 UPDATE users SET status = 'deleted', deleted_at = @now, updated_at = @now
-WHERE id = @id AND deleted_at IS NULL;
+WHERE id = @id AND project_id = @project_id AND deleted_at IS NULL;
 
 -- name: HardDeleteUser :execrows
-DELETE FROM users WHERE id = @id;
+DELETE FROM users WHERE id = @id AND project_id = @project_id;
 
 -- name: SetUserTokensValidAfter :exec
 UPDATE users SET tokens_valid_after = @tokens_valid_after WHERE id = @id;
@@ -54,7 +54,8 @@ UPDATE users SET admin_role = sqlc.narg('admin_role'), updated_at = @now WHERE i
 -- name: ListUsers :many
 -- Keyset pagination, newest first. Deleted users appear only when asked for.
 SELECT u.* FROM users u
-WHERE (CASE WHEN sqlc.narg('status')::text IS NULL THEN u.deleted_at IS NULL ELSE u.status = sqlc.narg('status') END)
+WHERE u.project_id = @project_id
+  AND (CASE WHEN sqlc.narg('status')::text IS NULL THEN u.deleted_at IS NULL ELSE u.status = sqlc.narg('status') END)
   AND (sqlc.narg('exact_id')::uuid IS NULL OR u.id = sqlc.narg('exact_id'))
   AND (sqlc.narg('email_prefix')::text IS NULL OR lower(u.email::text) LIKE sqlc.narg('email_prefix') || '%')
   AND (sqlc.narg('provider')::text IS NULL OR EXISTS (
@@ -67,17 +68,18 @@ ORDER BY u.created_at DESC, u.id DESC
 LIMIT @lim;
 
 -- name: ListUserRevocationsSince :many
-SELECT id, tokens_valid_after FROM users
-WHERE tokens_valid_after IS NOT NULL AND tokens_valid_after >= @since
+SELECT id, project_id, tokens_valid_after FROM users
+WHERE (sqlc.narg('project_id')::uuid IS NULL OR project_id = sqlc.narg('project_id'))
+  AND tokens_valid_after IS NOT NULL AND tokens_valid_after >= @since
 ORDER BY tokens_valid_after;
 
 -- name: CreateIdentity :one
-INSERT INTO identities (id, user_id, provider, provider_subject, provider_email, raw_profile, created_at, updated_at)
-VALUES (@id, @user_id, @provider, @provider_subject, @provider_email, @raw_profile, @now, @now)
+INSERT INTO identities (id, project_id, user_id, provider, provider_subject, provider_email, raw_profile, created_at, updated_at)
+VALUES (@id, @project_id, @user_id, @provider, @provider_subject, @provider_email, @raw_profile, @now, @now)
 RETURNING *;
 
 -- name: GetIdentityByProviderSubject :one
-SELECT * FROM identities WHERE provider = @provider AND provider_subject = @provider_subject;
+SELECT * FROM identities WHERE project_id = @project_id AND provider = @provider AND provider_subject = @provider_subject;
 
 -- name: ListIdentitiesByUser :many
 SELECT * FROM identities WHERE user_id = @user_id ORDER BY created_at;
@@ -127,14 +129,16 @@ VALUES (@user_id, @hash, @algorithm, '{}', @now, @now);
 
 -- name: ListAuditEventsForUser :many
 SELECT * FROM audit_events
-WHERE actor_id = @user_id::text OR target_id = @user_id::text
+WHERE project_id = @project_id::uuid AND (actor_id = @user_id::text OR target_id = @user_id::text)
 ORDER BY occurred_at DESC
 LIMIT 1000;
 
 -- name: ListAllUsersPage :many
 -- Export: every user including deleted ones, in creation order.
 SELECT * FROM users
-WHERE (sqlc.narg('after_created_at')::timestamptz IS NULL
+WHERE project_id = @project_id
+  AND (sqlc.narg('after_created_at')::timestamptz IS NULL
        OR (created_at, id) > (sqlc.narg('after_created_at'), sqlc.narg('after_id')::uuid))
 ORDER BY created_at, id
 LIMIT @lim;
+

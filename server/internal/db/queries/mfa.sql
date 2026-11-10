@@ -50,7 +50,9 @@ VALUES (@id, @user_id, 'webauthn', @public_key, @credential_id, @sign_count, @na
 RETURNING *;
 
 -- name: GetPasskeyByCredentialID :one
-SELECT * FROM mfa_factors WHERE credential_id = @credential_id AND type = 'webauthn';
+-- A passkey only signs in to apps of its user's project.
+SELECT f.* FROM mfa_factors f JOIN users u ON u.id = f.user_id
+WHERE f.credential_id = @credential_id AND f.type = 'webauthn' AND u.project_id = @project_id;
 
 -- name: ListPasskeys :many
 SELECT * FROM mfa_factors WHERE user_id = @user_id AND type = 'webauthn' ORDER BY created_at;

@@ -45,7 +45,8 @@ func (q *Queries) ConsumeVerificationToken(ctx context.Context, arg ConsumeVerif
 }
 
 const countOwners = `-- name: CountOwners :one
-SELECT count(*) FROM users WHERE admin_role = 'owner' AND deleted_at IS NULL
+SELECT count(*) FROM users
+WHERE project_id = '00000000-0000-0000-0000-000000000001' AND admin_role = 'owner' AND deleted_at IS NULL
 `
 
 func (q *Queries) CountOwners(ctx context.Context) (int64, error) {
@@ -122,15 +123,16 @@ func (q *Queries) CreateRefreshToken(ctx context.Context, arg CreateRefreshToken
 }
 
 const createSession = `-- name: CreateSession :one
-INSERT INTO sessions (id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo,
+INSERT INTO sessions (id, project_id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo,
                       created_at, last_active_at, auth_time, expires_at, idle_expires_at, impersonator_id)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
-        $10, $10, $10, $11, $12, $13)
-RETURNING id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+        $11, $11, $11, $12, $13, $14)
+RETURNING id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id, project_id
 `
 
 type CreateSessionParams struct {
 	ID             uuid.UUID
+	ProjectID      uuid.UUID
 	UserID         uuid.UUID
 	AppID          uuid.UUID
 	OrgID          *uuid.UUID
@@ -148,6 +150,7 @@ type CreateSessionParams struct {
 func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (Session, error) {
 	row := q.db.QueryRow(ctx, createSession,
 		arg.ID,
+		arg.ProjectID,
 		arg.UserID,
 		arg.AppID,
 		arg.OrgID,
@@ -180,17 +183,19 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (S
 		&i.RevokedReason,
 		&i.AuthTime,
 		&i.ImpersonatorID,
+		&i.ProjectID,
 	)
 	return i, err
 }
 
 const createVerificationToken = `-- name: CreateVerificationToken :exec
-INSERT INTO verification_tokens (id, user_id, purpose, token_hash, email, expires_at, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO verification_tokens (id, project_id, user_id, purpose, token_hash, email, expires_at, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 `
 
 type CreateVerificationTokenParams struct {
 	ID        uuid.UUID
+	ProjectID uuid.UUID
 	UserID    *uuid.UUID
 	Purpose   string
 	TokenHash []byte
@@ -202,6 +207,7 @@ type CreateVerificationTokenParams struct {
 func (q *Queries) CreateVerificationToken(ctx context.Context, arg CreateVerificationTokenParams) error {
 	_, err := q.db.Exec(ctx, createVerificationToken,
 		arg.ID,
+		arg.ProjectID,
 		arg.UserID,
 		arg.Purpose,
 		arg.TokenHash,
@@ -234,6 +240,41 @@ func (q *Queries) DeleteExpiredVerificationTokens(ctx context.Context, before ti
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const getProjectSession = `-- name: GetProjectSession :one
+SELECT id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id, project_id FROM sessions WHERE id = $1 AND project_id = $2
+`
+
+type GetProjectSessionParams struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+}
+
+func (q *Queries) GetProjectSession(ctx context.Context, arg GetProjectSessionParams) (Session, error) {
+	row := q.db.QueryRow(ctx, getProjectSession, arg.ID, arg.ProjectID)
+	var i Session
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.AppID,
+		&i.OrgID,
+		&i.Amr,
+		&i.Ip,
+		&i.UserAgent,
+		&i.DeviceLabel,
+		&i.Geo,
+		&i.CreatedAt,
+		&i.LastActiveAt,
+		&i.ExpiresAt,
+		&i.IdleExpiresAt,
+		&i.RevokedAt,
+		&i.RevokedReason,
+		&i.AuthTime,
+		&i.ImpersonatorID,
+		&i.ProjectID,
+	)
+	return i, err
 }
 
 const getRefreshToken = `-- name: GetRefreshToken :one
@@ -277,9 +318,11 @@ func (q *Queries) GetRefreshTokenForUpdate(ctx context.Context, id uuid.UUID) (R
 }
 
 const getSession = `-- name: GetSession :one
-SELECT id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id FROM sessions WHERE id = $1
+SELECT id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id, project_id FROM sessions WHERE id = $1
 `
 
+// Internal: the ID comes from a verified token or refresh token. Admin
+// paths use GetProjectSession.
 func (q *Queries) GetSession(ctx context.Context, id uuid.UUID) (Session, error) {
 	row := q.db.QueryRow(ctx, getSession, id)
 	var i Session
@@ -301,12 +344,13 @@ func (q *Queries) GetSession(ctx context.Context, id uuid.UUID) (Session, error)
 		&i.RevokedReason,
 		&i.AuthTime,
 		&i.ImpersonatorID,
+		&i.ProjectID,
 	)
 	return i, err
 }
 
 const getSessionForUpdate = `-- name: GetSessionForUpdate :one
-SELECT id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id FROM sessions WHERE id = $1 FOR UPDATE
+SELECT id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id, project_id FROM sessions WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetSessionForUpdate(ctx context.Context, id uuid.UUID) (Session, error) {
@@ -330,12 +374,13 @@ func (q *Queries) GetSessionForUpdate(ctx context.Context, id uuid.UUID) (Sessio
 		&i.RevokedReason,
 		&i.AuthTime,
 		&i.ImpersonatorID,
+		&i.ProjectID,
 	)
 	return i, err
 }
 
 const getVerificationTokenForUpdate = `-- name: GetVerificationTokenForUpdate :one
-SELECT id, user_id, purpose, token_hash, email, expires_at, consumed_at, created_at FROM verification_tokens WHERE token_hash = $1 FOR UPDATE
+SELECT id, user_id, purpose, token_hash, email, expires_at, consumed_at, created_at, project_id FROM verification_tokens WHERE token_hash = $1 FOR UPDATE
 `
 
 func (q *Queries) GetVerificationTokenForUpdate(ctx context.Context, tokenHash []byte) (VerificationToken, error) {
@@ -350,38 +395,49 @@ func (q *Queries) GetVerificationTokenForUpdate(ctx context.Context, tokenHash [
 		&i.ExpiresAt,
 		&i.ConsumedAt,
 		&i.CreatedAt,
+		&i.ProjectID,
 	)
 	return i, err
 }
 
 const insertRevocationEpoch = `-- name: InsertRevocationEpoch :exec
-INSERT INTO revocation_epochs (valid_after, reason, created_at) VALUES ($1, $2, $3)
+INSERT INTO revocation_epochs (project_id, valid_after, reason, created_at)
+VALUES ($1, $2, $3, $4)
 `
 
 type InsertRevocationEpochParams struct {
+	ProjectID  *uuid.UUID
 	ValidAfter time.Time
 	Reason     string
 	Now        time.Time
 }
 
 func (q *Queries) InsertRevocationEpoch(ctx context.Context, arg InsertRevocationEpochParams) error {
-	_, err := q.db.Exec(ctx, insertRevocationEpoch, arg.ValidAfter, arg.Reason, arg.Now)
+	_, err := q.db.Exec(ctx, insertRevocationEpoch,
+		arg.ProjectID,
+		arg.ValidAfter,
+		arg.Reason,
+		arg.Now,
+	)
 	return err
 }
 
 const latestRevocationEpoch = `-- name: LatestRevocationEpoch :one
-SELECT valid_after FROM revocation_epochs ORDER BY id DESC LIMIT 1
+SELECT COALESCE(max(valid_after), 'epoch'::timestamptz)::timestamptz AS valid_after
+FROM revocation_epochs WHERE project_id = $1::uuid OR project_id IS NULL
 `
 
-func (q *Queries) LatestRevocationEpoch(ctx context.Context) (time.Time, error) {
-	row := q.db.QueryRow(ctx, latestRevocationEpoch)
+// The instant before which no token of this project is valid: its own kill
+// switch or the instance-wide one, whichever is later.
+func (q *Queries) LatestRevocationEpoch(ctx context.Context, projectID uuid.UUID) (time.Time, error) {
+	row := q.db.QueryRow(ctx, latestRevocationEpoch, projectID)
 	var valid_after time.Time
 	err := row.Scan(&valid_after)
 	return valid_after, err
 }
 
 const listActiveSessionsByUser = `-- name: ListActiveSessionsByUser :many
-SELECT id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id FROM sessions
+SELECT id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id, project_id FROM sessions
 WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > $2 AND idle_expires_at > $2
 ORDER BY last_active_at DESC
 `
@@ -418,6 +474,7 @@ func (q *Queries) ListActiveSessionsByUser(ctx context.Context, arg ListActiveSe
 			&i.RevokedReason,
 			&i.AuthTime,
 			&i.ImpersonatorID,
+			&i.ProjectID,
 		); err != nil {
 			return nil, err
 		}
@@ -430,9 +487,12 @@ func (q *Queries) ListActiveSessionsByUser(ctx context.Context, arg ListActiveSe
 }
 
 const listOperators = `-- name: ListOperators :many
-SELECT id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role FROM users WHERE admin_role IS NOT NULL AND deleted_at IS NULL ORDER BY created_at
+SELECT id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id FROM users
+WHERE project_id = '00000000-0000-0000-0000-000000000001' AND admin_role IS NOT NULL AND deleted_at IS NULL
+ORDER BY created_at
 `
 
+// Operators are users of the default project (see projects migration).
 func (q *Queries) ListOperators(ctx context.Context) ([]User, error) {
 	rows, err := q.db.Query(ctx, listOperators)
 	if err != nil {
@@ -459,6 +519,7 @@ func (q *Queries) ListOperators(ctx context.Context) ([]User, error) {
 			&i.UpdatedAt,
 			&i.DeletedAt,
 			&i.AdminRole,
+			&i.ProjectID,
 		); err != nil {
 			return nil, err
 		}
@@ -470,20 +531,57 @@ func (q *Queries) ListOperators(ctx context.Context) ([]User, error) {
 	return items, nil
 }
 
+const listRevocationEpochsSince = `-- name: ListRevocationEpochsSince :many
+SELECT project_id, valid_after FROM revocation_epochs WHERE valid_after >= $1 ORDER BY id
+`
+
+type ListRevocationEpochsSinceRow struct {
+	ProjectID  *uuid.UUID
+	ValidAfter time.Time
+}
+
+func (q *Queries) ListRevocationEpochsSince(ctx context.Context, since time.Time) ([]ListRevocationEpochsSinceRow, error) {
+	rows, err := q.db.Query(ctx, listRevocationEpochsSince, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRevocationEpochsSinceRow{}
+	for rows.Next() {
+		var i ListRevocationEpochsSinceRow
+		if err := rows.Scan(&i.ProjectID, &i.ValidAfter); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSessionRevocationsSince = `-- name: ListSessionRevocationsSince :many
-SELECT id, revoked_at, revoked_reason FROM sessions
-WHERE revoked_at IS NOT NULL AND revoked_at >= $1
+SELECT id, project_id, revoked_at, revoked_reason FROM sessions
+WHERE ($1::uuid IS NULL OR project_id = $1)
+  AND revoked_at IS NOT NULL AND revoked_at >= $2
 ORDER BY revoked_at
 `
 
+type ListSessionRevocationsSinceParams struct {
+	ProjectID *uuid.UUID
+	Since     *time.Time
+}
+
 type ListSessionRevocationsSinceRow struct {
 	ID            uuid.UUID
+	ProjectID     uuid.UUID
 	RevokedAt     *time.Time
 	RevokedReason *string
 }
 
-func (q *Queries) ListSessionRevocationsSince(ctx context.Context, since *time.Time) ([]ListSessionRevocationsSinceRow, error) {
-	rows, err := q.db.Query(ctx, listSessionRevocationsSince, since)
+// One project, or every project when project_id is NULL (the hub's poll).
+func (q *Queries) ListSessionRevocationsSince(ctx context.Context, arg ListSessionRevocationsSinceParams) ([]ListSessionRevocationsSinceRow, error) {
+	rows, err := q.db.Query(ctx, listSessionRevocationsSince, arg.ProjectID, arg.Since)
 	if err != nil {
 		return nil, err
 	}
@@ -491,7 +589,12 @@ func (q *Queries) ListSessionRevocationsSince(ctx context.Context, since *time.T
 	items := []ListSessionRevocationsSinceRow{}
 	for rows.Next() {
 		var i ListSessionRevocationsSinceRow
-		if err := rows.Scan(&i.ID, &i.RevokedAt, &i.RevokedReason); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.RevokedAt,
+			&i.RevokedReason,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -503,7 +606,7 @@ func (q *Queries) ListSessionRevocationsSince(ctx context.Context, since *time.T
 }
 
 const listSessionsByUser = `-- name: ListSessionsByUser :many
-SELECT id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id FROM sessions WHERE user_id = $1 ORDER BY created_at DESC LIMIT 500
+SELECT id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id, project_id FROM sessions WHERE user_id = $1 ORDER BY created_at DESC LIMIT 500
 `
 
 func (q *Queries) ListSessionsByUser(ctx context.Context, userID uuid.UUID) ([]Session, error) {
@@ -533,6 +636,7 @@ func (q *Queries) ListSessionsByUser(ctx context.Context, userID uuid.UUID) ([]S
 			&i.RevokedReason,
 			&i.AuthTime,
 			&i.ImpersonatorID,
+			&i.ProjectID,
 		); err != nil {
 			return nil, err
 		}
@@ -561,28 +665,36 @@ func (q *Queries) MarkRefreshTokenRotated(ctx context.Context, arg MarkRefreshTo
 const revokeAllSessions = `-- name: RevokeAllSessions :many
 UPDATE sessions SET revoked_at = $1, revoked_reason = $2
 WHERE revoked_at IS NULL
-RETURNING id
+  AND ($3::uuid IS NULL OR project_id = $3)
+RETURNING id, project_id
 `
 
 type RevokeAllSessionsParams struct {
-	Now    *time.Time
-	Reason *string
+	Now       *time.Time
+	Reason    *string
+	ProjectID *uuid.UUID
 }
 
-// Emergency kill switch (REV-4).
-func (q *Queries) RevokeAllSessions(ctx context.Context, arg RevokeAllSessionsParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, revokeAllSessions, arg.Now, arg.Reason)
+type RevokeAllSessionsRow struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+}
+
+// Emergency kill switch (REV-4), for one project or (project_id NULL) for
+// the whole instance.
+func (q *Queries) RevokeAllSessions(ctx context.Context, arg RevokeAllSessionsParams) ([]RevokeAllSessionsRow, error) {
+	rows, err := q.db.Query(ctx, revokeAllSessions, arg.Now, arg.Reason, arg.ProjectID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []uuid.UUID{}
+	items := []RevokeAllSessionsRow{}
 	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
+		var i RevokeAllSessionsRow
+		if err := rows.Scan(&i.ID, &i.ProjectID); err != nil {
 			return nil, err
 		}
-		items = append(items, id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -592,18 +704,24 @@ func (q *Queries) RevokeAllSessions(ctx context.Context, arg RevokeAllSessionsPa
 
 const revokeAppSessions = `-- name: RevokeAppSessions :many
 UPDATE sessions SET revoked_at = $1, revoked_reason = $2
-WHERE app_id = $3 AND revoked_at IS NULL
+WHERE project_id = $3 AND app_id = $4 AND revoked_at IS NULL
 RETURNING id
 `
 
 type RevokeAppSessionsParams struct {
-	Now    *time.Time
-	Reason *string
-	AppID  uuid.UUID
+	Now       *time.Time
+	Reason    *string
+	ProjectID uuid.UUID
+	AppID     uuid.UUID
 }
 
 func (q *Queries) RevokeAppSessions(ctx context.Context, arg RevokeAppSessionsParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, revokeAppSessions, arg.Now, arg.Reason, arg.AppID)
+	rows, err := q.db.Query(ctx, revokeAppSessions,
+		arg.Now,
+		arg.Reason,
+		arg.ProjectID,
+		arg.AppID,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -624,22 +742,24 @@ func (q *Queries) RevokeAppSessions(ctx context.Context, arg RevokeAppSessionsPa
 
 const revokeOrgSessions = `-- name: RevokeOrgSessions :many
 UPDATE sessions SET revoked_at = $1, revoked_reason = $2
-WHERE org_id = $3 AND revoked_at IS NULL
-  AND ($4::uuid IS NULL OR user_id = $4)
+WHERE project_id = $3 AND org_id = $4 AND revoked_at IS NULL
+  AND ($5::uuid IS NULL OR user_id = $5)
 RETURNING id
 `
 
 type RevokeOrgSessionsParams struct {
-	Now    *time.Time
-	Reason *string
-	OrgID  *uuid.UUID
-	UserID *uuid.UUID
+	Now       *time.Time
+	Reason    *string
+	ProjectID uuid.UUID
+	OrgID     *uuid.UUID
+	UserID    *uuid.UUID
 }
 
 func (q *Queries) RevokeOrgSessions(ctx context.Context, arg RevokeOrgSessionsParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, revokeOrgSessions,
 		arg.Now,
 		arg.Reason,
+		arg.ProjectID,
 		arg.OrgID,
 		arg.UserID,
 	)
@@ -663,18 +783,24 @@ func (q *Queries) RevokeOrgSessions(ctx context.Context, arg RevokeOrgSessionsPa
 
 const revokeSession = `-- name: RevokeSession :one
 UPDATE sessions SET revoked_at = $1, revoked_reason = $2
-WHERE id = $3 AND revoked_at IS NULL
-RETURNING id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id
+WHERE id = $3 AND project_id = $4 AND revoked_at IS NULL
+RETURNING id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id, project_id
 `
 
 type RevokeSessionParams struct {
-	Now    *time.Time
-	Reason *string
-	ID     uuid.UUID
+	Now       *time.Time
+	Reason    *string
+	ID        uuid.UUID
+	ProjectID uuid.UUID
 }
 
 func (q *Queries) RevokeSession(ctx context.Context, arg RevokeSessionParams) (Session, error) {
-	row := q.db.QueryRow(ctx, revokeSession, arg.Now, arg.Reason, arg.ID)
+	row := q.db.QueryRow(ctx, revokeSession,
+		arg.Now,
+		arg.Reason,
+		arg.ID,
+		arg.ProjectID,
+	)
 	var i Session
 	err := row.Scan(
 		&i.ID,
@@ -694,6 +820,7 @@ func (q *Queries) RevokeSession(ctx context.Context, arg RevokeSessionParams) (S
 		&i.RevokedReason,
 		&i.AuthTime,
 		&i.ImpersonatorID,
+		&i.ProjectID,
 	)
 	return i, err
 }
@@ -753,7 +880,7 @@ func (q *Queries) SetSessionAmr(ctx context.Context, arg SetSessionAmrParams) er
 
 const setSessionOrg = `-- name: SetSessionOrg :one
 UPDATE sessions SET org_id = $1 WHERE id = $2
-RETURNING id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id
+RETURNING id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id, project_id
 `
 
 type SetSessionOrgParams struct {
@@ -782,13 +909,14 @@ func (q *Queries) SetSessionOrg(ctx context.Context, arg SetSessionOrgParams) (S
 		&i.RevokedReason,
 		&i.AuthTime,
 		&i.ImpersonatorID,
+		&i.ProjectID,
 	)
 	return i, err
 }
 
 const stepUpSession = `-- name: StepUpSession :one
 UPDATE sessions SET auth_time = $1, amr = $2 WHERE id = $3
-RETURNING id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id
+RETURNING id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id, project_id
 `
 
 type StepUpSessionParams struct {
@@ -819,6 +947,7 @@ func (q *Queries) StepUpSession(ctx context.Context, arg StepUpSessionParams) (S
 		&i.RevokedReason,
 		&i.AuthTime,
 		&i.ImpersonatorID,
+		&i.ProjectID,
 	)
 	return i, err
 }

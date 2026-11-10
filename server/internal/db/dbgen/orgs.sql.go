@@ -27,13 +27,14 @@ func (q *Queries) AcceptInvitation(ctx context.Context, arg AcceptInvitationPara
 }
 
 const createInvitation = `-- name: CreateInvitation :one
-INSERT INTO org_invitations (id, org_id, email, role_id, token_hash, invited_by, expires_at, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-RETURNING id, org_id, email, role_id, token_hash, invited_by, expires_at, accepted_at, created_at
+INSERT INTO org_invitations (id, project_id, org_id, email, role_id, token_hash, invited_by, expires_at, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+RETURNING id, org_id, email, role_id, token_hash, invited_by, expires_at, accepted_at, created_at, project_id
 `
 
 type CreateInvitationParams struct {
 	ID        uuid.UUID
+	ProjectID uuid.UUID
 	OrgID     uuid.UUID
 	Email     string
 	RoleID    uuid.UUID
@@ -46,6 +47,7 @@ type CreateInvitationParams struct {
 func (q *Queries) CreateInvitation(ctx context.Context, arg CreateInvitationParams) (OrgInvitation, error) {
 	row := q.db.QueryRow(ctx, createInvitation,
 		arg.ID,
+		arg.ProjectID,
 		arg.OrgID,
 		arg.Email,
 		arg.RoleID,
@@ -65,27 +67,30 @@ func (q *Queries) CreateInvitation(ctx context.Context, arg CreateInvitationPara
 		&i.ExpiresAt,
 		&i.AcceptedAt,
 		&i.CreatedAt,
+		&i.ProjectID,
 	)
 	return i, err
 }
 
 const createOrganization = `-- name: CreateOrganization :one
-INSERT INTO organizations (id, name, slug, metadata, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $5)
-RETURNING id, name, slug, metadata, created_at, updated_at
+INSERT INTO organizations (id, project_id, name, slug, metadata, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $6)
+RETURNING id, name, slug, metadata, created_at, updated_at, project_id
 `
 
 type CreateOrganizationParams struct {
-	ID       uuid.UUID
-	Name     string
-	Slug     string
-	Metadata []byte
-	Now      time.Time
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+	Name      string
+	Slug      string
+	Metadata  []byte
+	Now       time.Time
 }
 
 func (q *Queries) CreateOrganization(ctx context.Context, arg CreateOrganizationParams) (Organization, error) {
 	row := q.db.QueryRow(ctx, createOrganization,
 		arg.ID,
+		arg.ProjectID,
 		arg.Name,
 		arg.Slug,
 		arg.Metadata,
@@ -99,33 +104,36 @@ func (q *Queries) CreateOrganization(ctx context.Context, arg CreateOrganization
 		&i.Metadata,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ProjectID,
 	)
 	return i, err
 }
 
 const createPermission = `-- name: CreatePermission :exec
-INSERT INTO permissions (key, description) VALUES ($1, $2)
-ON CONFLICT (key) DO UPDATE SET description = EXCLUDED.description
+INSERT INTO permissions (project_id, key, description) VALUES ($1, $2, $3)
+ON CONFLICT (project_id, key) DO UPDATE SET description = EXCLUDED.description
 `
 
 type CreatePermissionParams struct {
+	ProjectID   uuid.UUID
 	Key         string
 	Description string
 }
 
 func (q *Queries) CreatePermission(ctx context.Context, arg CreatePermissionParams) error {
-	_, err := q.db.Exec(ctx, createPermission, arg.Key, arg.Description)
+	_, err := q.db.Exec(ctx, createPermission, arg.ProjectID, arg.Key, arg.Description)
 	return err
 }
 
 const createRole = `-- name: CreateRole :one
-INSERT INTO roles (id, key, name, description, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $5)
-RETURNING id, key, name, description, created_at, updated_at
+INSERT INTO roles (id, project_id, key, name, description, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $6)
+RETURNING id, key, name, description, created_at, updated_at, project_id
 `
 
 type CreateRoleParams struct {
 	ID          uuid.UUID
+	ProjectID   uuid.UUID
 	Key         string
 	Name        string
 	Description string
@@ -135,6 +143,7 @@ type CreateRoleParams struct {
 func (q *Queries) CreateRole(ctx context.Context, arg CreateRoleParams) (Role, error) {
 	row := q.db.QueryRow(ctx, createRole,
 		arg.ID,
+		arg.ProjectID,
 		arg.Key,
 		arg.Name,
 		arg.Description,
@@ -148,21 +157,23 @@ func (q *Queries) CreateRole(ctx context.Context, arg CreateRoleParams) (Role, e
 		&i.Description,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ProjectID,
 	)
 	return i, err
 }
 
 const deleteInvitation = `-- name: DeleteInvitation :execrows
-DELETE FROM org_invitations WHERE id = $1 AND org_id = $2
+DELETE FROM org_invitations WHERE id = $1 AND org_id = $2 AND project_id = $3
 `
 
 type DeleteInvitationParams struct {
-	ID    uuid.UUID
-	OrgID uuid.UUID
+	ID        uuid.UUID
+	OrgID     uuid.UUID
+	ProjectID uuid.UUID
 }
 
 func (q *Queries) DeleteInvitation(ctx context.Context, arg DeleteInvitationParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteInvitation, arg.ID, arg.OrgID)
+	result, err := q.db.Exec(ctx, deleteInvitation, arg.ID, arg.OrgID, arg.ProjectID)
 	if err != nil {
 		return 0, err
 	}
@@ -170,16 +181,17 @@ func (q *Queries) DeleteInvitation(ctx context.Context, arg DeleteInvitationPara
 }
 
 const deleteMembership = `-- name: DeleteMembership :execrows
-DELETE FROM memberships WHERE org_id = $1 AND user_id = $2
+DELETE FROM memberships WHERE project_id = $1 AND org_id = $2 AND user_id = $3
 `
 
 type DeleteMembershipParams struct {
-	OrgID  uuid.UUID
-	UserID uuid.UUID
+	ProjectID uuid.UUID
+	OrgID     uuid.UUID
+	UserID    uuid.UUID
 }
 
 func (q *Queries) DeleteMembership(ctx context.Context, arg DeleteMembershipParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteMembership, arg.OrgID, arg.UserID)
+	result, err := q.db.Exec(ctx, deleteMembership, arg.ProjectID, arg.OrgID, arg.UserID)
 	if err != nil {
 		return 0, err
 	}
@@ -187,11 +199,16 @@ func (q *Queries) DeleteMembership(ctx context.Context, arg DeleteMembershipPara
 }
 
 const deleteOrganization = `-- name: DeleteOrganization :execrows
-DELETE FROM organizations WHERE id = $1
+DELETE FROM organizations WHERE id = $1 AND project_id = $2
 `
 
-func (q *Queries) DeleteOrganization(ctx context.Context, id uuid.UUID) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteOrganization, id)
+type DeleteOrganizationParams struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+}
+
+func (q *Queries) DeleteOrganization(ctx context.Context, arg DeleteOrganizationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOrganization, arg.ID, arg.ProjectID)
 	if err != nil {
 		return 0, err
 	}
@@ -199,11 +216,16 @@ func (q *Queries) DeleteOrganization(ctx context.Context, id uuid.UUID) (int64, 
 }
 
 const deletePermission = `-- name: DeletePermission :execrows
-DELETE FROM permissions WHERE key = $1
+DELETE FROM permissions WHERE project_id = $1 AND key = $2
 `
 
-func (q *Queries) DeletePermission(ctx context.Context, key string) (int64, error) {
-	result, err := q.db.Exec(ctx, deletePermission, key)
+type DeletePermissionParams struct {
+	ProjectID uuid.UUID
+	Key       string
+}
+
+func (q *Queries) DeletePermission(ctx context.Context, arg DeletePermissionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deletePermission, arg.ProjectID, arg.Key)
 	if err != nil {
 		return 0, err
 	}
@@ -211,11 +233,16 @@ func (q *Queries) DeletePermission(ctx context.Context, key string) (int64, erro
 }
 
 const deleteRole = `-- name: DeleteRole :execrows
-DELETE FROM roles WHERE id = $1
+DELETE FROM roles WHERE id = $1 AND project_id = $2
 `
 
-func (q *Queries) DeleteRole(ctx context.Context, id uuid.UUID) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteRole, id)
+type DeleteRoleParams struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+}
+
+func (q *Queries) DeleteRole(ctx context.Context, arg DeleteRoleParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteRole, arg.ID, arg.ProjectID)
 	if err != nil {
 		return 0, err
 	}
@@ -223,7 +250,7 @@ func (q *Queries) DeleteRole(ctx context.Context, id uuid.UUID) (int64, error) {
 }
 
 const getInvitationByHashForUpdate = `-- name: GetInvitationByHashForUpdate :one
-SELECT id, org_id, email, role_id, token_hash, invited_by, expires_at, accepted_at, created_at FROM org_invitations WHERE token_hash = $1 FOR UPDATE
+SELECT id, org_id, email, role_id, token_hash, invited_by, expires_at, accepted_at, created_at, project_id FROM org_invitations WHERE token_hash = $1 FOR UPDATE
 `
 
 func (q *Queries) GetInvitationByHashForUpdate(ctx context.Context, tokenHash []byte) (OrgInvitation, error) {
@@ -239,37 +266,45 @@ func (q *Queries) GetInvitationByHashForUpdate(ctx context.Context, tokenHash []
 		&i.ExpiresAt,
 		&i.AcceptedAt,
 		&i.CreatedAt,
+		&i.ProjectID,
 	)
 	return i, err
 }
 
 const getMembership = `-- name: GetMembership :one
-SELECT org_id, user_id, role_id, created_at FROM memberships WHERE org_id = $1 AND user_id = $2
+SELECT org_id, user_id, role_id, created_at, project_id FROM memberships WHERE project_id = $1 AND org_id = $2 AND user_id = $3
 `
 
 type GetMembershipParams struct {
-	OrgID  uuid.UUID
-	UserID uuid.UUID
+	ProjectID uuid.UUID
+	OrgID     uuid.UUID
+	UserID    uuid.UUID
 }
 
 func (q *Queries) GetMembership(ctx context.Context, arg GetMembershipParams) (Membership, error) {
-	row := q.db.QueryRow(ctx, getMembership, arg.OrgID, arg.UserID)
+	row := q.db.QueryRow(ctx, getMembership, arg.ProjectID, arg.OrgID, arg.UserID)
 	var i Membership
 	err := row.Scan(
 		&i.OrgID,
 		&i.UserID,
 		&i.RoleID,
 		&i.CreatedAt,
+		&i.ProjectID,
 	)
 	return i, err
 }
 
 const getOrganization = `-- name: GetOrganization :one
-SELECT id, name, slug, metadata, created_at, updated_at FROM organizations WHERE id = $1
+SELECT id, name, slug, metadata, created_at, updated_at, project_id FROM organizations WHERE id = $1 AND project_id = $2
 `
 
-func (q *Queries) GetOrganization(ctx context.Context, id uuid.UUID) (Organization, error) {
-	row := q.db.QueryRow(ctx, getOrganization, id)
+type GetOrganizationParams struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+}
+
+func (q *Queries) GetOrganization(ctx context.Context, arg GetOrganizationParams) (Organization, error) {
+	row := q.db.QueryRow(ctx, getOrganization, arg.ID, arg.ProjectID)
 	var i Organization
 	err := row.Scan(
 		&i.ID,
@@ -278,16 +313,22 @@ func (q *Queries) GetOrganization(ctx context.Context, id uuid.UUID) (Organizati
 		&i.Metadata,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ProjectID,
 	)
 	return i, err
 }
 
 const getRole = `-- name: GetRole :one
-SELECT id, key, name, description, created_at, updated_at FROM roles WHERE id = $1
+SELECT id, key, name, description, created_at, updated_at, project_id FROM roles WHERE id = $1 AND project_id = $2
 `
 
-func (q *Queries) GetRole(ctx context.Context, id uuid.UUID) (Role, error) {
-	row := q.db.QueryRow(ctx, getRole, id)
+type GetRoleParams struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+}
+
+func (q *Queries) GetRole(ctx context.Context, arg GetRoleParams) (Role, error) {
+	row := q.db.QueryRow(ctx, getRole, arg.ID, arg.ProjectID)
 	var i Role
 	err := row.Scan(
 		&i.ID,
@@ -296,16 +337,22 @@ func (q *Queries) GetRole(ctx context.Context, id uuid.UUID) (Role, error) {
 		&i.Description,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ProjectID,
 	)
 	return i, err
 }
 
 const getRoleByKey = `-- name: GetRoleByKey :one
-SELECT id, key, name, description, created_at, updated_at FROM roles WHERE key = $1
+SELECT id, key, name, description, created_at, updated_at, project_id FROM roles WHERE project_id = $1 AND key = $2
 `
 
-func (q *Queries) GetRoleByKey(ctx context.Context, key string) (Role, error) {
-	row := q.db.QueryRow(ctx, getRoleByKey, key)
+type GetRoleByKeyParams struct {
+	ProjectID uuid.UUID
+	Key       string
+}
+
+func (q *Queries) GetRoleByKey(ctx context.Context, arg GetRoleByKeyParams) (Role, error) {
+	row := q.db.QueryRow(ctx, getRoleByKey, arg.ProjectID, arg.Key)
 	var i Role
 	err := row.Scan(
 		&i.ID,
@@ -314,35 +361,43 @@ func (q *Queries) GetRoleByKey(ctx context.Context, key string) (Role, error) {
 		&i.Description,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ProjectID,
 	)
 	return i, err
 }
 
 const grantUserRole = `-- name: GrantUserRole :exec
-INSERT INTO user_roles (user_id, role_id, created_at) VALUES ($1, $2, $3)
+INSERT INTO user_roles (project_id, user_id, role_id, created_at) VALUES ($1, $2, $3, $4)
 ON CONFLICT DO NOTHING
 `
 
 type GrantUserRoleParams struct {
-	UserID uuid.UUID
-	RoleID uuid.UUID
-	Now    time.Time
+	ProjectID uuid.UUID
+	UserID    uuid.UUID
+	RoleID    uuid.UUID
+	Now       time.Time
 }
 
 func (q *Queries) GrantUserRole(ctx context.Context, arg GrantUserRoleParams) error {
-	_, err := q.db.Exec(ctx, grantUserRole, arg.UserID, arg.RoleID, arg.Now)
+	_, err := q.db.Exec(ctx, grantUserRole,
+		arg.ProjectID,
+		arg.UserID,
+		arg.RoleID,
+		arg.Now,
+	)
 	return err
 }
 
 const listOrgInvitations = `-- name: ListOrgInvitations :many
-SELECT i.id, i.org_id, i.email, i.role_id, i.token_hash, i.invited_by, i.expires_at, i.accepted_at, i.created_at, r.key AS role_key FROM org_invitations i JOIN roles r ON r.id = i.role_id
-WHERE i.org_id = $1 AND i.accepted_at IS NULL AND i.expires_at > $2
+SELECT i.id, i.org_id, i.email, i.role_id, i.token_hash, i.invited_by, i.expires_at, i.accepted_at, i.created_at, i.project_id, r.key AS role_key FROM org_invitations i JOIN roles r ON r.id = i.role_id
+WHERE i.project_id = $1 AND i.org_id = $2 AND i.accepted_at IS NULL AND i.expires_at > $3
 ORDER BY i.created_at DESC
 `
 
 type ListOrgInvitationsParams struct {
-	OrgID uuid.UUID
-	Now   time.Time
+	ProjectID uuid.UUID
+	OrgID     uuid.UUID
+	Now       time.Time
 }
 
 type ListOrgInvitationsRow struct {
@@ -355,11 +410,12 @@ type ListOrgInvitationsRow struct {
 	ExpiresAt  time.Time
 	AcceptedAt *time.Time
 	CreatedAt  time.Time
+	ProjectID  uuid.UUID
 	RoleKey    string
 }
 
 func (q *Queries) ListOrgInvitations(ctx context.Context, arg ListOrgInvitationsParams) ([]ListOrgInvitationsRow, error) {
-	rows, err := q.db.Query(ctx, listOrgInvitations, arg.OrgID, arg.Now)
+	rows, err := q.db.Query(ctx, listOrgInvitations, arg.ProjectID, arg.OrgID, arg.Now)
 	if err != nil {
 		return nil, err
 	}
@@ -377,6 +433,7 @@ func (q *Queries) ListOrgInvitations(ctx context.Context, arg ListOrgInvitations
 			&i.ExpiresAt,
 			&i.AcceptedAt,
 			&i.CreatedAt,
+			&i.ProjectID,
 			&i.RoleKey,
 		); err != nil {
 			return nil, err
@@ -394,9 +451,14 @@ SELECT m.org_id, m.user_id, m.created_at, r.key AS role_key, u.email, u.display_
 FROM memberships m
 JOIN roles r ON r.id = m.role_id
 JOIN users u ON u.id = m.user_id
-WHERE m.org_id = $1
+WHERE m.project_id = $1 AND m.org_id = $2
 ORDER BY m.created_at
 `
+
+type ListOrgMembersParams struct {
+	ProjectID uuid.UUID
+	OrgID     uuid.UUID
+}
 
 type ListOrgMembersRow struct {
 	OrgID       uuid.UUID
@@ -408,8 +470,8 @@ type ListOrgMembersRow struct {
 	Status      string
 }
 
-func (q *Queries) ListOrgMembers(ctx context.Context, orgID uuid.UUID) ([]ListOrgMembersRow, error) {
-	rows, err := q.db.Query(ctx, listOrgMembers, orgID)
+func (q *Queries) ListOrgMembers(ctx context.Context, arg ListOrgMembersParams) ([]ListOrgMembersRow, error) {
+	rows, err := q.db.Query(ctx, listOrgMembers, arg.ProjectID, arg.OrgID)
 	if err != nil {
 		return nil, err
 	}
@@ -437,19 +499,21 @@ func (q *Queries) ListOrgMembers(ctx context.Context, orgID uuid.UUID) ([]ListOr
 }
 
 const listOrganizations = `-- name: ListOrganizations :many
-SELECT id, name, slug, metadata, created_at, updated_at FROM organizations
-WHERE ($1::text IS NULL OR slug LIKE $1 || '%' OR lower(name) LIKE '%' || lower($1) || '%')
+SELECT id, name, slug, metadata, created_at, updated_at, project_id FROM organizations
+WHERE project_id = $1
+  AND ($2::text IS NULL OR slug LIKE $2 || '%' OR lower(name) LIKE '%' || lower($2) || '%')
 ORDER BY created_at DESC
-LIMIT $2
+LIMIT $3
 `
 
 type ListOrganizationsParams struct {
-	Query *string
-	Lim   int32
+	ProjectID uuid.UUID
+	Query     *string
+	Lim       int32
 }
 
 func (q *Queries) ListOrganizations(ctx context.Context, arg ListOrganizationsParams) ([]Organization, error) {
-	rows, err := q.db.Query(ctx, listOrganizations, arg.Query, arg.Lim)
+	rows, err := q.db.Query(ctx, listOrganizations, arg.ProjectID, arg.Query, arg.Lim)
 	if err != nil {
 		return nil, err
 	}
@@ -464,6 +528,7 @@ func (q *Queries) ListOrganizations(ctx context.Context, arg ListOrganizationsPa
 			&i.Metadata,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ProjectID,
 		); err != nil {
 			return nil, err
 		}
@@ -476,11 +541,11 @@ func (q *Queries) ListOrganizations(ctx context.Context, arg ListOrganizationsPa
 }
 
 const listPermissions = `-- name: ListPermissions :many
-SELECT key, description, created_at FROM permissions ORDER BY key
+SELECT key, description, created_at, project_id FROM permissions WHERE project_id = $1 ORDER BY key
 `
 
-func (q *Queries) ListPermissions(ctx context.Context) ([]Permission, error) {
-	rows, err := q.db.Query(ctx, listPermissions)
+func (q *Queries) ListPermissions(ctx context.Context, projectID uuid.UUID) ([]Permission, error) {
+	rows, err := q.db.Query(ctx, listPermissions, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -488,7 +553,12 @@ func (q *Queries) ListPermissions(ctx context.Context) ([]Permission, error) {
 	items := []Permission{}
 	for rows.Next() {
 		var i Permission
-		if err := rows.Scan(&i.Key, &i.Description, &i.CreatedAt); err != nil {
+		if err := rows.Scan(
+			&i.Key,
+			&i.Description,
+			&i.CreatedAt,
+			&i.ProjectID,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -500,18 +570,23 @@ func (q *Queries) ListPermissions(ctx context.Context) ([]Permission, error) {
 }
 
 const listRolePermissions = `-- name: ListRolePermissions :many
-SELECT role_id, permission FROM role_permissions ORDER BY permission
+SELECT role_id, permission FROM role_permissions WHERE project_id = $1 ORDER BY permission
 `
 
-func (q *Queries) ListRolePermissions(ctx context.Context) ([]RolePermission, error) {
-	rows, err := q.db.Query(ctx, listRolePermissions)
+type ListRolePermissionsRow struct {
+	RoleID     uuid.UUID
+	Permission string
+}
+
+func (q *Queries) ListRolePermissions(ctx context.Context, projectID uuid.UUID) ([]ListRolePermissionsRow, error) {
+	rows, err := q.db.Query(ctx, listRolePermissions, projectID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []RolePermission{}
+	items := []ListRolePermissionsRow{}
 	for rows.Next() {
-		var i RolePermission
+		var i ListRolePermissionsRow
 		if err := rows.Scan(&i.RoleID, &i.Permission); err != nil {
 			return nil, err
 		}
@@ -524,11 +599,11 @@ func (q *Queries) ListRolePermissions(ctx context.Context) ([]RolePermission, er
 }
 
 const listRoles = `-- name: ListRoles :many
-SELECT id, key, name, description, created_at, updated_at FROM roles ORDER BY key
+SELECT id, key, name, description, created_at, updated_at, project_id FROM roles WHERE project_id = $1 ORDER BY key
 `
 
-func (q *Queries) ListRoles(ctx context.Context) ([]Role, error) {
-	rows, err := q.db.Query(ctx, listRoles)
+func (q *Queries) ListRoles(ctx context.Context, projectID uuid.UUID) ([]Role, error) {
+	rows, err := q.db.Query(ctx, listRoles, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -543,6 +618,7 @@ func (q *Queries) ListRoles(ctx context.Context) ([]Role, error) {
 			&i.Description,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ProjectID,
 		); err != nil {
 			return nil, err
 		}
@@ -555,7 +631,7 @@ func (q *Queries) ListRoles(ctx context.Context) ([]Role, error) {
 }
 
 const listUserGlobalRoles = `-- name: ListUserGlobalRoles :many
-SELECT r.id, r.key, r.name, r.description, r.created_at, r.updated_at FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = $1 ORDER BY r.key
+SELECT r.id, r.key, r.name, r.description, r.created_at, r.updated_at, r.project_id FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = $1 ORDER BY r.key
 `
 
 func (q *Queries) ListUserGlobalRoles(ctx context.Context, userID uuid.UUID) ([]Role, error) {
@@ -574,6 +650,7 @@ func (q *Queries) ListUserGlobalRoles(ctx context.Context, userID uuid.UUID) ([]
 			&i.Description,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ProjectID,
 		); err != nil {
 			return nil, err
 		}
@@ -586,7 +663,7 @@ func (q *Queries) ListUserGlobalRoles(ctx context.Context, userID uuid.UUID) ([]
 }
 
 const listUserOrganizations = `-- name: ListUserOrganizations :many
-SELECT o.id, o.name, o.slug, o.metadata, o.created_at, o.updated_at, r.key AS role_key
+SELECT o.id, o.name, o.slug, o.metadata, o.created_at, o.updated_at, o.project_id, r.key AS role_key
 FROM memberships m
 JOIN organizations o ON o.id = m.org_id
 JOIN roles r ON r.id = m.role_id
@@ -601,6 +678,7 @@ type ListUserOrganizationsRow struct {
 	Metadata  []byte
 	CreatedAt time.Time
 	UpdatedAt time.Time
+	ProjectID uuid.UUID
 	RoleKey   string
 }
 
@@ -620,6 +698,7 @@ func (q *Queries) ListUserOrganizations(ctx context.Context, userID uuid.UUID) (
 			&i.Metadata,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ProjectID,
 			&i.RoleKey,
 		); err != nil {
 			return nil, err
@@ -633,16 +712,17 @@ func (q *Queries) ListUserOrganizations(ctx context.Context, userID uuid.UUID) (
 }
 
 const revokeUserRole = `-- name: RevokeUserRole :execrows
-DELETE FROM user_roles WHERE user_id = $1 AND role_id = $2
+DELETE FROM user_roles WHERE project_id = $1 AND user_id = $2 AND role_id = $3
 `
 
 type RevokeUserRoleParams struct {
-	UserID uuid.UUID
-	RoleID uuid.UUID
+	ProjectID uuid.UUID
+	UserID    uuid.UUID
+	RoleID    uuid.UUID
 }
 
 func (q *Queries) RevokeUserRole(ctx context.Context, arg RevokeUserRoleParams) (int64, error) {
-	result, err := q.db.Exec(ctx, revokeUserRole, arg.UserID, arg.RoleID)
+	result, err := q.db.Exec(ctx, revokeUserRole, arg.ProjectID, arg.UserID, arg.RoleID)
 	if err != nil {
 		return 0, err
 	}
@@ -650,19 +730,20 @@ func (q *Queries) RevokeUserRole(ctx context.Context, arg RevokeUserRoleParams) 
 }
 
 const setRolePermissions = `-- name: SetRolePermissions :exec
-WITH cleared AS (DELETE FROM role_permissions WHERE role_id = $1)
-INSERT INTO role_permissions (role_id, permission)
-SELECT $1, unnest($2::text[])
+WITH cleared AS (DELETE FROM role_permissions WHERE role_id = $2)
+INSERT INTO role_permissions (project_id, role_id, permission)
+SELECT $1, $2, unnest($3::text[])
 ON CONFLICT DO NOTHING
 `
 
 type SetRolePermissionsParams struct {
+	ProjectID   uuid.UUID
 	RoleID      uuid.UUID
 	Permissions []string
 }
 
 func (q *Queries) SetRolePermissions(ctx context.Context, arg SetRolePermissionsParams) error {
-	_, err := q.db.Exec(ctx, setRolePermissions, arg.RoleID, arg.Permissions)
+	_, err := q.db.Exec(ctx, setRolePermissions, arg.ProjectID, arg.RoleID, arg.Permissions)
 	return err
 }
 
@@ -715,16 +796,17 @@ UPDATE organizations SET
     slug = COALESCE($2, slug),
     metadata = COALESCE($3::jsonb, metadata),
     updated_at = $4
-WHERE id = $5
-RETURNING id, name, slug, metadata, created_at, updated_at
+WHERE id = $5 AND project_id = $6
+RETURNING id, name, slug, metadata, created_at, updated_at, project_id
 `
 
 type UpdateOrganizationParams struct {
-	Name     *string
-	Slug     *string
-	Metadata []byte
-	Now      time.Time
-	ID       uuid.UUID
+	Name      *string
+	Slug      *string
+	Metadata  []byte
+	Now       time.Time
+	ID        uuid.UUID
+	ProjectID uuid.UUID
 }
 
 func (q *Queries) UpdateOrganization(ctx context.Context, arg UpdateOrganizationParams) (Organization, error) {
@@ -734,6 +816,7 @@ func (q *Queries) UpdateOrganization(ctx context.Context, arg UpdateOrganization
 		arg.Metadata,
 		arg.Now,
 		arg.ID,
+		arg.ProjectID,
 	)
 	var i Organization
 	err := row.Scan(
@@ -743,6 +826,7 @@ func (q *Queries) UpdateOrganization(ctx context.Context, arg UpdateOrganization
 		&i.Metadata,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ProjectID,
 	)
 	return i, err
 }
@@ -752,8 +836,8 @@ UPDATE roles SET
     name = COALESCE($1, name),
     description = COALESCE($2, description),
     updated_at = $3
-WHERE id = $4
-RETURNING id, key, name, description, created_at, updated_at
+WHERE id = $4 AND project_id = $5
+RETURNING id, key, name, description, created_at, updated_at, project_id
 `
 
 type UpdateRoleParams struct {
@@ -761,6 +845,7 @@ type UpdateRoleParams struct {
 	Description *string
 	Now         time.Time
 	ID          uuid.UUID
+	ProjectID   uuid.UUID
 }
 
 func (q *Queries) UpdateRole(ctx context.Context, arg UpdateRoleParams) (Role, error) {
@@ -769,6 +854,7 @@ func (q *Queries) UpdateRole(ctx context.Context, arg UpdateRoleParams) (Role, e
 		arg.Description,
 		arg.Now,
 		arg.ID,
+		arg.ProjectID,
 	)
 	var i Role
 	err := row.Scan(
@@ -778,26 +864,29 @@ func (q *Queries) UpdateRole(ctx context.Context, arg UpdateRoleParams) (Role, e
 		&i.Description,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ProjectID,
 	)
 	return i, err
 }
 
 const upsertMembership = `-- name: UpsertMembership :one
-INSERT INTO memberships (org_id, user_id, role_id, created_at)
-VALUES ($1, $2, $3, $4)
+INSERT INTO memberships (project_id, org_id, user_id, role_id, created_at)
+VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT (org_id, user_id) DO UPDATE SET role_id = EXCLUDED.role_id
-RETURNING org_id, user_id, role_id, created_at
+RETURNING org_id, user_id, role_id, created_at, project_id
 `
 
 type UpsertMembershipParams struct {
-	OrgID  uuid.UUID
-	UserID uuid.UUID
-	RoleID uuid.UUID
-	Now    time.Time
+	ProjectID uuid.UUID
+	OrgID     uuid.UUID
+	UserID    uuid.UUID
+	RoleID    uuid.UUID
+	Now       time.Time
 }
 
 func (q *Queries) UpsertMembership(ctx context.Context, arg UpsertMembershipParams) (Membership, error) {
 	row := q.db.QueryRow(ctx, upsertMembership,
+		arg.ProjectID,
 		arg.OrgID,
 		arg.UserID,
 		arg.RoleID,
@@ -809,6 +898,7 @@ func (q *Queries) UpsertMembership(ctx context.Context, arg UpsertMembershipPara
 		&i.UserID,
 		&i.RoleID,
 		&i.CreatedAt,
+		&i.ProjectID,
 	)
 	return i, err
 }

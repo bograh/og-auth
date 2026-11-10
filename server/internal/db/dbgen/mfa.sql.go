@@ -234,11 +234,18 @@ func (q *Queries) GetMfaFactorForUpdate(ctx context.Context, arg GetMfaFactorFor
 }
 
 const getPasskeyByCredentialID = `-- name: GetPasskeyByCredentialID :one
-SELECT id, user_id, type, secret_encrypted, public_key, sign_count, name, verified_at, last_used_at, created_at, credential_id FROM mfa_factors WHERE credential_id = $1 AND type = 'webauthn'
+SELECT f.id, f.user_id, f.type, f.secret_encrypted, f.public_key, f.sign_count, f.name, f.verified_at, f.last_used_at, f.created_at, f.credential_id FROM mfa_factors f JOIN users u ON u.id = f.user_id
+WHERE f.credential_id = $1 AND f.type = 'webauthn' AND u.project_id = $2
 `
 
-func (q *Queries) GetPasskeyByCredentialID(ctx context.Context, credentialID []byte) (MfaFactor, error) {
-	row := q.db.QueryRow(ctx, getPasskeyByCredentialID, credentialID)
+type GetPasskeyByCredentialIDParams struct {
+	CredentialID []byte
+	ProjectID    uuid.UUID
+}
+
+// A passkey only signs in to apps of its user's project.
+func (q *Queries) GetPasskeyByCredentialID(ctx context.Context, arg GetPasskeyByCredentialIDParams) (MfaFactor, error) {
+	row := q.db.QueryRow(ctx, getPasskeyByCredentialID, arg.CredentialID, arg.ProjectID)
 	var i MfaFactor
 	err := row.Scan(
 		&i.ID,

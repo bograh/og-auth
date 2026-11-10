@@ -1,21 +1,27 @@
 -- name: CreateApp :one
-INSERT INTO apps (id, name, type, redirect_uris, allowed_origins, token_settings, app_url, created_at, updated_at)
-VALUES (@id, @name, @type, @redirect_uris, @allowed_origins, @token_settings, @app_url, @now, @now)
+INSERT INTO apps (id, project_id, name, type, redirect_uris, allowed_origins, token_settings, app_url, created_at, updated_at)
+VALUES (@id, @project_id, @name, @type, @redirect_uris, @allowed_origins, @token_settings, @app_url, @now, @now)
 RETURNING *;
 
 -- name: UpsertApp :one
-INSERT INTO apps (id, name, type, redirect_uris, allowed_origins, token_settings, app_url, created_at, updated_at)
-VALUES (@id, @name, @type, @redirect_uris, @allowed_origins, @token_settings, @app_url, @now, @now)
+-- Built-in apps (the dashboard). The project never changes on conflict.
+INSERT INTO apps (id, project_id, name, type, redirect_uris, allowed_origins, token_settings, app_url, created_at, updated_at)
+VALUES (@id, @project_id, @name, @type, @redirect_uris, @allowed_origins, @token_settings, @app_url, @now, @now)
 ON CONFLICT (id) DO UPDATE
 SET redirect_uris = EXCLUDED.redirect_uris, allowed_origins = EXCLUDED.allowed_origins,
     app_url = EXCLUDED.app_url, updated_at = EXCLUDED.updated_at
 RETURNING *;
 
 -- name: GetApp :one
+-- Public flows start from an app ID, and the app decides the project. Admin
+-- paths use GetProjectApp.
 SELECT * FROM apps WHERE id = @id;
 
+-- name: GetProjectApp :one
+SELECT * FROM apps WHERE id = @id AND project_id = @project_id;
+
 -- name: ListApps :many
-SELECT * FROM apps ORDER BY created_at;
+SELECT * FROM apps WHERE project_id = @project_id ORDER BY created_at;
 
 -- name: UpdateApp :one
 UPDATE apps SET
@@ -25,28 +31,28 @@ UPDATE apps SET
     token_settings  = COALESCE(sqlc.narg('token_settings')::jsonb, token_settings),
     app_url         = CASE WHEN @set_app_url::bool THEN sqlc.narg('app_url') ELSE app_url END,
     updated_at      = @now
-WHERE id = @id
+WHERE id = @id AND project_id = @project_id
 RETURNING *;
 
 -- name: DeleteApp :execrows
-DELETE FROM apps WHERE id = @id;
+DELETE FROM apps WHERE id = @id AND project_id = @project_id;
 
 -- name: ListAllowedOrigins :many
 SELECT DISTINCT unnest(allowed_origins)::text AS origin FROM apps;
 
 -- name: CreateOAuthProvider :one
-INSERT INTO oauth_providers (id, type, client_id, client_secret_encrypted, scopes, enabled, created_at, updated_at)
-VALUES (@id, @type, @client_id, @client_secret_encrypted, @scopes, @enabled, @now, @now)
+INSERT INTO oauth_providers (id, project_id, type, client_id, client_secret_encrypted, scopes, enabled, created_at, updated_at)
+VALUES (@id, @project_id, @type, @client_id, @client_secret_encrypted, @scopes, @enabled, @now, @now)
 RETURNING *;
 
 -- name: GetOAuthProvider :one
-SELECT * FROM oauth_providers WHERE id = @id;
+SELECT * FROM oauth_providers WHERE id = @id AND project_id = @project_id;
 
 -- name: GetOAuthProviderByType :one
-SELECT * FROM oauth_providers WHERE type = @type;
+SELECT * FROM oauth_providers WHERE project_id = @project_id AND type = @type;
 
 -- name: ListOAuthProviders :many
-SELECT * FROM oauth_providers ORDER BY created_at;
+SELECT * FROM oauth_providers WHERE project_id = @project_id ORDER BY created_at;
 
 -- name: UpdateOAuthProvider :one
 UPDATE oauth_providers SET
@@ -55,41 +61,43 @@ UPDATE oauth_providers SET
     scopes                  = COALESCE(sqlc.narg('scopes')::text[], scopes),
     enabled                 = COALESCE(sqlc.narg('enabled'), enabled),
     updated_at              = @now
-WHERE id = @id
+WHERE id = @id AND project_id = @project_id
 RETURNING *;
 
 -- name: DeleteOAuthProvider :execrows
-DELETE FROM oauth_providers WHERE id = @id;
+DELETE FROM oauth_providers WHERE id = @id AND project_id = @project_id;
 
 -- name: CreateApiKey :one
-INSERT INTO api_keys (id, name, prefix, key_hash, scopes, expires_at, created_at)
-VALUES (@id, @name, @prefix, @key_hash, @scopes, @expires_at, @now)
+INSERT INTO api_keys (id, project_id, name, prefix, key_hash, scopes, expires_at, created_at)
+VALUES (@id, @project_id, @name, @prefix, @key_hash, @scopes, @expires_at, @now)
 RETURNING *;
 
 -- name: GetApiKey :one
-SELECT * FROM api_keys WHERE id = @id;
+SELECT * FROM api_keys WHERE id = @id AND project_id = @project_id;
 
 -- name: GetApiKeyByPrefix :one
 SELECT * FROM api_keys WHERE prefix = @prefix;
 
 -- name: ListApiKeys :many
-SELECT * FROM api_keys ORDER BY created_at DESC;
+SELECT * FROM api_keys WHERE project_id = @project_id ORDER BY created_at DESC;
 
 -- name: RevokeApiKey :execrows
-UPDATE api_keys SET revoked_at = @now WHERE id = @id AND revoked_at IS NULL;
+UPDATE api_keys SET revoked_at = @now WHERE id = @id AND project_id = @project_id AND revoked_at IS NULL;
 
 -- name: TouchApiKey :exec
 UPDATE api_keys SET last_used_at = @now WHERE id = @id;
 
 -- name: InsertAuditEvent :exec
-INSERT INTO audit_events (id, occurred_at, actor_type, actor_id, action, target_type, target_id,
+INSERT INTO audit_events (id, project_id, occurred_at, actor_type, actor_id, action, target_type, target_id,
                           ip, user_agent, request_id, result, details)
-VALUES (@id, @occurred_at, @actor_type, @actor_id, @action, @target_type, @target_id,
+VALUES (@id, sqlc.narg('project_id'), @occurred_at, @actor_type, @actor_id, @action, @target_type, @target_id,
         @ip, @user_agent, @request_id, @result, @details);
 
 -- name: ListAuditEvents :many
+-- Instance-level events (project_id NULL) are listed only when asked for.
 SELECT * FROM audit_events
-WHERE (sqlc.narg('actor_id')::text IS NULL OR actor_id = sqlc.narg('actor_id'))
+WHERE (CASE WHEN @instance::bool THEN project_id IS NULL ELSE project_id = @project_id::uuid END)
+  AND (sqlc.narg('actor_id')::text IS NULL OR actor_id = sqlc.narg('actor_id'))
   AND (sqlc.narg('target_id')::text IS NULL OR target_id = sqlc.narg('target_id'))
   AND (sqlc.narg('action')::text IS NULL OR action = sqlc.narg('action'))
   AND (sqlc.narg('result')::text IS NULL OR result = sqlc.narg('result'))
@@ -102,3 +110,24 @@ LIMIT @lim;
 
 -- name: EnsureAuditPartition :exec
 SELECT audit_events_ensure_partition(@month::date);
+
+-- name: CreateProject :one
+INSERT INTO projects (id, slug, name, created_at, updated_at) VALUES (@id, @slug, @name, @now, @now)
+RETURNING *;
+
+-- name: GetProject :one
+SELECT * FROM projects WHERE id = @id;
+
+-- name: GetProjectBySlug :one
+SELECT * FROM projects WHERE slug = @slug;
+
+-- name: ListProjects :many
+SELECT * FROM projects ORDER BY created_at;
+
+-- name: UpdateProject :one
+UPDATE projects SET name = COALESCE(sqlc.narg('name'), name), updated_at = @now WHERE id = @id
+RETURNING *;
+
+-- name: DeleteProject :execrows
+-- Cascades to everything the project owns.
+DELETE FROM projects WHERE id = @id;

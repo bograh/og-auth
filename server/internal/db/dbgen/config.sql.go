@@ -15,13 +15,14 @@ import (
 )
 
 const createApiKey = `-- name: CreateApiKey :one
-INSERT INTO api_keys (id, name, prefix, key_hash, scopes, expires_at, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, name, prefix, key_hash, scopes, expires_at, last_used_at, revoked_at, created_at
+INSERT INTO api_keys (id, project_id, name, prefix, key_hash, scopes, expires_at, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+RETURNING id, name, prefix, key_hash, scopes, expires_at, last_used_at, revoked_at, created_at, project_id
 `
 
 type CreateApiKeyParams struct {
 	ID        uuid.UUID
+	ProjectID uuid.UUID
 	Name      string
 	Prefix    string
 	KeyHash   []byte
@@ -33,6 +34,7 @@ type CreateApiKeyParams struct {
 func (q *Queries) CreateApiKey(ctx context.Context, arg CreateApiKeyParams) (ApiKey, error) {
 	row := q.db.QueryRow(ctx, createApiKey,
 		arg.ID,
+		arg.ProjectID,
 		arg.Name,
 		arg.Prefix,
 		arg.KeyHash,
@@ -51,18 +53,20 @@ func (q *Queries) CreateApiKey(ctx context.Context, arg CreateApiKeyParams) (Api
 		&i.LastUsedAt,
 		&i.RevokedAt,
 		&i.CreatedAt,
+		&i.ProjectID,
 	)
 	return i, err
 }
 
 const createApp = `-- name: CreateApp :one
-INSERT INTO apps (id, name, type, redirect_uris, allowed_origins, token_settings, app_url, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)
-RETURNING id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url
+INSERT INTO apps (id, project_id, name, type, redirect_uris, allowed_origins, token_settings, app_url, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)
+RETURNING id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id
 `
 
 type CreateAppParams struct {
 	ID             uuid.UUID
+	ProjectID      uuid.UUID
 	Name           string
 	Type           string
 	RedirectUris   []string
@@ -75,6 +79,7 @@ type CreateAppParams struct {
 func (q *Queries) CreateApp(ctx context.Context, arg CreateAppParams) (App, error) {
 	row := q.db.QueryRow(ctx, createApp,
 		arg.ID,
+		arg.ProjectID,
 		arg.Name,
 		arg.Type,
 		arg.RedirectUris,
@@ -95,18 +100,20 @@ func (q *Queries) CreateApp(ctx context.Context, arg CreateAppParams) (App, erro
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.AppUrl,
+		&i.ProjectID,
 	)
 	return i, err
 }
 
 const createOAuthProvider = `-- name: CreateOAuthProvider :one
-INSERT INTO oauth_providers (id, type, client_id, client_secret_encrypted, scopes, enabled, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
-RETURNING id, type, client_id, client_secret_encrypted, scopes, enabled, created_at, updated_at
+INSERT INTO oauth_providers (id, project_id, type, client_id, client_secret_encrypted, scopes, enabled, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)
+RETURNING id, type, client_id, client_secret_encrypted, scopes, enabled, created_at, updated_at, project_id
 `
 
 type CreateOAuthProviderParams struct {
 	ID                    uuid.UUID
+	ProjectID             uuid.UUID
 	Type                  string
 	ClientID              string
 	ClientSecretEncrypted []byte
@@ -118,6 +125,7 @@ type CreateOAuthProviderParams struct {
 func (q *Queries) CreateOAuthProvider(ctx context.Context, arg CreateOAuthProviderParams) (OauthProvider, error) {
 	row := q.db.QueryRow(ctx, createOAuthProvider,
 		arg.ID,
+		arg.ProjectID,
 		arg.Type,
 		arg.ClientID,
 		arg.ClientSecretEncrypted,
@@ -135,16 +143,52 @@ func (q *Queries) CreateOAuthProvider(ctx context.Context, arg CreateOAuthProvid
 		&i.Enabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ProjectID,
+	)
+	return i, err
+}
+
+const createProject = `-- name: CreateProject :one
+INSERT INTO projects (id, slug, name, created_at, updated_at) VALUES ($1, $2, $3, $4, $4)
+RETURNING id, slug, name, created_at, updated_at
+`
+
+type CreateProjectParams struct {
+	ID   uuid.UUID
+	Slug string
+	Name string
+	Now  time.Time
+}
+
+func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (Project, error) {
+	row := q.db.QueryRow(ctx, createProject,
+		arg.ID,
+		arg.Slug,
+		arg.Name,
+		arg.Now,
+	)
+	var i Project
+	err := row.Scan(
+		&i.ID,
+		&i.Slug,
+		&i.Name,
+		&i.CreatedAt,
+		&i.UpdatedAt,
 	)
 	return i, err
 }
 
 const deleteApp = `-- name: DeleteApp :execrows
-DELETE FROM apps WHERE id = $1
+DELETE FROM apps WHERE id = $1 AND project_id = $2
 `
 
-func (q *Queries) DeleteApp(ctx context.Context, id uuid.UUID) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteApp, id)
+type DeleteAppParams struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+}
+
+func (q *Queries) DeleteApp(ctx context.Context, arg DeleteAppParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteApp, arg.ID, arg.ProjectID)
 	if err != nil {
 		return 0, err
 	}
@@ -152,11 +196,29 @@ func (q *Queries) DeleteApp(ctx context.Context, id uuid.UUID) (int64, error) {
 }
 
 const deleteOAuthProvider = `-- name: DeleteOAuthProvider :execrows
-DELETE FROM oauth_providers WHERE id = $1
+DELETE FROM oauth_providers WHERE id = $1 AND project_id = $2
 `
 
-func (q *Queries) DeleteOAuthProvider(ctx context.Context, id uuid.UUID) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteOAuthProvider, id)
+type DeleteOAuthProviderParams struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+}
+
+func (q *Queries) DeleteOAuthProvider(ctx context.Context, arg DeleteOAuthProviderParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOAuthProvider, arg.ID, arg.ProjectID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteProject = `-- name: DeleteProject :execrows
+DELETE FROM projects WHERE id = $1
+`
+
+// Cascades to everything the project owns.
+func (q *Queries) DeleteProject(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteProject, id)
 	if err != nil {
 		return 0, err
 	}
@@ -173,11 +235,16 @@ func (q *Queries) EnsureAuditPartition(ctx context.Context, month pgtype.Date) e
 }
 
 const getApiKey = `-- name: GetApiKey :one
-SELECT id, name, prefix, key_hash, scopes, expires_at, last_used_at, revoked_at, created_at FROM api_keys WHERE id = $1
+SELECT id, name, prefix, key_hash, scopes, expires_at, last_used_at, revoked_at, created_at, project_id FROM api_keys WHERE id = $1 AND project_id = $2
 `
 
-func (q *Queries) GetApiKey(ctx context.Context, id uuid.UUID) (ApiKey, error) {
-	row := q.db.QueryRow(ctx, getApiKey, id)
+type GetApiKeyParams struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+}
+
+func (q *Queries) GetApiKey(ctx context.Context, arg GetApiKeyParams) (ApiKey, error) {
+	row := q.db.QueryRow(ctx, getApiKey, arg.ID, arg.ProjectID)
 	var i ApiKey
 	err := row.Scan(
 		&i.ID,
@@ -189,12 +256,13 @@ func (q *Queries) GetApiKey(ctx context.Context, id uuid.UUID) (ApiKey, error) {
 		&i.LastUsedAt,
 		&i.RevokedAt,
 		&i.CreatedAt,
+		&i.ProjectID,
 	)
 	return i, err
 }
 
 const getApiKeyByPrefix = `-- name: GetApiKeyByPrefix :one
-SELECT id, name, prefix, key_hash, scopes, expires_at, last_used_at, revoked_at, created_at FROM api_keys WHERE prefix = $1
+SELECT id, name, prefix, key_hash, scopes, expires_at, last_used_at, revoked_at, created_at, project_id FROM api_keys WHERE prefix = $1
 `
 
 func (q *Queries) GetApiKeyByPrefix(ctx context.Context, prefix string) (ApiKey, error) {
@@ -210,14 +278,17 @@ func (q *Queries) GetApiKeyByPrefix(ctx context.Context, prefix string) (ApiKey,
 		&i.LastUsedAt,
 		&i.RevokedAt,
 		&i.CreatedAt,
+		&i.ProjectID,
 	)
 	return i, err
 }
 
 const getApp = `-- name: GetApp :one
-SELECT id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url FROM apps WHERE id = $1
+SELECT id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id FROM apps WHERE id = $1
 `
 
+// Public flows start from an app ID, and the app decides the project. Admin
+// paths use GetProjectApp.
 func (q *Queries) GetApp(ctx context.Context, id uuid.UUID) (App, error) {
 	row := q.db.QueryRow(ctx, getApp, id)
 	var i App
@@ -232,16 +303,22 @@ func (q *Queries) GetApp(ctx context.Context, id uuid.UUID) (App, error) {
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.AppUrl,
+		&i.ProjectID,
 	)
 	return i, err
 }
 
 const getOAuthProvider = `-- name: GetOAuthProvider :one
-SELECT id, type, client_id, client_secret_encrypted, scopes, enabled, created_at, updated_at FROM oauth_providers WHERE id = $1
+SELECT id, type, client_id, client_secret_encrypted, scopes, enabled, created_at, updated_at, project_id FROM oauth_providers WHERE id = $1 AND project_id = $2
 `
 
-func (q *Queries) GetOAuthProvider(ctx context.Context, id uuid.UUID) (OauthProvider, error) {
-	row := q.db.QueryRow(ctx, getOAuthProvider, id)
+type GetOAuthProviderParams struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+}
+
+func (q *Queries) GetOAuthProvider(ctx context.Context, arg GetOAuthProviderParams) (OauthProvider, error) {
+	row := q.db.QueryRow(ctx, getOAuthProvider, arg.ID, arg.ProjectID)
 	var i OauthProvider
 	err := row.Scan(
 		&i.ID,
@@ -252,16 +329,22 @@ func (q *Queries) GetOAuthProvider(ctx context.Context, id uuid.UUID) (OauthProv
 		&i.Enabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ProjectID,
 	)
 	return i, err
 }
 
 const getOAuthProviderByType = `-- name: GetOAuthProviderByType :one
-SELECT id, type, client_id, client_secret_encrypted, scopes, enabled, created_at, updated_at FROM oauth_providers WHERE type = $1
+SELECT id, type, client_id, client_secret_encrypted, scopes, enabled, created_at, updated_at, project_id FROM oauth_providers WHERE project_id = $1 AND type = $2
 `
 
-func (q *Queries) GetOAuthProviderByType(ctx context.Context, type_ string) (OauthProvider, error) {
-	row := q.db.QueryRow(ctx, getOAuthProviderByType, type_)
+type GetOAuthProviderByTypeParams struct {
+	ProjectID uuid.UUID
+	Type      string
+}
+
+func (q *Queries) GetOAuthProviderByType(ctx context.Context, arg GetOAuthProviderByTypeParams) (OauthProvider, error) {
+	row := q.db.QueryRow(ctx, getOAuthProviderByType, arg.ProjectID, arg.Type)
 	var i OauthProvider
 	err := row.Scan(
 		&i.ID,
@@ -270,6 +353,69 @@ func (q *Queries) GetOAuthProviderByType(ctx context.Context, type_ string) (Oau
 		&i.ClientSecretEncrypted,
 		&i.Scopes,
 		&i.Enabled,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ProjectID,
+	)
+	return i, err
+}
+
+const getProject = `-- name: GetProject :one
+SELECT id, slug, name, created_at, updated_at FROM projects WHERE id = $1
+`
+
+func (q *Queries) GetProject(ctx context.Context, id uuid.UUID) (Project, error) {
+	row := q.db.QueryRow(ctx, getProject, id)
+	var i Project
+	err := row.Scan(
+		&i.ID,
+		&i.Slug,
+		&i.Name,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getProjectApp = `-- name: GetProjectApp :one
+SELECT id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id FROM apps WHERE id = $1 AND project_id = $2
+`
+
+type GetProjectAppParams struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+}
+
+func (q *Queries) GetProjectApp(ctx context.Context, arg GetProjectAppParams) (App, error) {
+	row := q.db.QueryRow(ctx, getProjectApp, arg.ID, arg.ProjectID)
+	var i App
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Type,
+		&i.RedirectUris,
+		&i.AllowedOrigins,
+		&i.TokenSettings,
+		&i.ClientSecretHash,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AppUrl,
+		&i.ProjectID,
+	)
+	return i, err
+}
+
+const getProjectBySlug = `-- name: GetProjectBySlug :one
+SELECT id, slug, name, created_at, updated_at FROM projects WHERE slug = $1
+`
+
+func (q *Queries) GetProjectBySlug(ctx context.Context, slug string) (Project, error) {
+	row := q.db.QueryRow(ctx, getProjectBySlug, slug)
+	var i Project
+	err := row.Scan(
+		&i.ID,
+		&i.Slug,
+		&i.Name,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -277,14 +423,15 @@ func (q *Queries) GetOAuthProviderByType(ctx context.Context, type_ string) (Oau
 }
 
 const insertAuditEvent = `-- name: InsertAuditEvent :exec
-INSERT INTO audit_events (id, occurred_at, actor_type, actor_id, action, target_type, target_id,
+INSERT INTO audit_events (id, project_id, occurred_at, actor_type, actor_id, action, target_type, target_id,
                           ip, user_agent, request_id, result, details)
-VALUES ($1, $2, $3, $4, $5, $6, $7,
-        $8, $9, $10, $11, $12)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
+        $9, $10, $11, $12, $13)
 `
 
 type InsertAuditEventParams struct {
 	ID         uuid.UUID
+	ProjectID  *uuid.UUID
 	OccurredAt time.Time
 	ActorType  string
 	ActorID    *string
@@ -301,6 +448,7 @@ type InsertAuditEventParams struct {
 func (q *Queries) InsertAuditEvent(ctx context.Context, arg InsertAuditEventParams) error {
 	_, err := q.db.Exec(ctx, insertAuditEvent,
 		arg.ID,
+		arg.ProjectID,
 		arg.OccurredAt,
 		arg.ActorType,
 		arg.ActorID,
@@ -341,11 +489,11 @@ func (q *Queries) ListAllowedOrigins(ctx context.Context) ([]string, error) {
 }
 
 const listApiKeys = `-- name: ListApiKeys :many
-SELECT id, name, prefix, key_hash, scopes, expires_at, last_used_at, revoked_at, created_at FROM api_keys ORDER BY created_at DESC
+SELECT id, name, prefix, key_hash, scopes, expires_at, last_used_at, revoked_at, created_at, project_id FROM api_keys WHERE project_id = $1 ORDER BY created_at DESC
 `
 
-func (q *Queries) ListApiKeys(ctx context.Context) ([]ApiKey, error) {
-	rows, err := q.db.Query(ctx, listApiKeys)
+func (q *Queries) ListApiKeys(ctx context.Context, projectID uuid.UUID) ([]ApiKey, error) {
+	rows, err := q.db.Query(ctx, listApiKeys, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -363,6 +511,7 @@ func (q *Queries) ListApiKeys(ctx context.Context) ([]ApiKey, error) {
 			&i.LastUsedAt,
 			&i.RevokedAt,
 			&i.CreatedAt,
+			&i.ProjectID,
 		); err != nil {
 			return nil, err
 		}
@@ -375,11 +524,11 @@ func (q *Queries) ListApiKeys(ctx context.Context) ([]ApiKey, error) {
 }
 
 const listApps = `-- name: ListApps :many
-SELECT id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url FROM apps ORDER BY created_at
+SELECT id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id FROM apps WHERE project_id = $1 ORDER BY created_at
 `
 
-func (q *Queries) ListApps(ctx context.Context) ([]App, error) {
-	rows, err := q.db.Query(ctx, listApps)
+func (q *Queries) ListApps(ctx context.Context, projectID uuid.UUID) ([]App, error) {
+	rows, err := q.db.Query(ctx, listApps, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -398,6 +547,7 @@ func (q *Queries) ListApps(ctx context.Context) ([]App, error) {
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.AppUrl,
+			&i.ProjectID,
 		); err != nil {
 			return nil, err
 		}
@@ -410,20 +560,23 @@ func (q *Queries) ListApps(ctx context.Context) ([]App, error) {
 }
 
 const listAuditEvents = `-- name: ListAuditEvents :many
-SELECT id, occurred_at, actor_type, actor_id, action, target_type, target_id, ip, user_agent, request_id, result, details FROM audit_events
-WHERE ($1::text IS NULL OR actor_id = $1)
-  AND ($2::text IS NULL OR target_id = $2)
-  AND ($3::text IS NULL OR action = $3)
-  AND ($4::text IS NULL OR result = $4)
-  AND ($5::timestamptz IS NULL OR occurred_at >= $5)
-  AND ($6::timestamptz IS NULL OR occurred_at < $6)
-  AND ($7::timestamptz IS NULL
-       OR (occurred_at, id) < ($7, $8::uuid))
+SELECT id, occurred_at, actor_type, actor_id, action, target_type, target_id, ip, user_agent, request_id, result, details, project_id FROM audit_events
+WHERE (CASE WHEN $1::bool THEN project_id IS NULL ELSE project_id = $2::uuid END)
+  AND ($3::text IS NULL OR actor_id = $3)
+  AND ($4::text IS NULL OR target_id = $4)
+  AND ($5::text IS NULL OR action = $5)
+  AND ($6::text IS NULL OR result = $6)
+  AND ($7::timestamptz IS NULL OR occurred_at >= $7)
+  AND ($8::timestamptz IS NULL OR occurred_at < $8)
+  AND ($9::timestamptz IS NULL
+       OR (occurred_at, id) < ($9, $10::uuid))
 ORDER BY occurred_at DESC, id DESC
-LIMIT $9
+LIMIT $11
 `
 
 type ListAuditEventsParams struct {
+	Instance         bool
+	ProjectID        uuid.UUID
 	ActorID          *string
 	TargetID         *string
 	Action           *string
@@ -435,8 +588,11 @@ type ListAuditEventsParams struct {
 	Lim              int32
 }
 
+// Instance-level events (project_id NULL) are listed only when asked for.
 func (q *Queries) ListAuditEvents(ctx context.Context, arg ListAuditEventsParams) ([]AuditEvent, error) {
 	rows, err := q.db.Query(ctx, listAuditEvents,
+		arg.Instance,
+		arg.ProjectID,
 		arg.ActorID,
 		arg.TargetID,
 		arg.Action,
@@ -467,6 +623,7 @@ func (q *Queries) ListAuditEvents(ctx context.Context, arg ListAuditEventsParams
 			&i.RequestID,
 			&i.Result,
 			&i.Details,
+			&i.ProjectID,
 		); err != nil {
 			return nil, err
 		}
@@ -479,11 +636,11 @@ func (q *Queries) ListAuditEvents(ctx context.Context, arg ListAuditEventsParams
 }
 
 const listOAuthProviders = `-- name: ListOAuthProviders :many
-SELECT id, type, client_id, client_secret_encrypted, scopes, enabled, created_at, updated_at FROM oauth_providers ORDER BY created_at
+SELECT id, type, client_id, client_secret_encrypted, scopes, enabled, created_at, updated_at, project_id FROM oauth_providers WHERE project_id = $1 ORDER BY created_at
 `
 
-func (q *Queries) ListOAuthProviders(ctx context.Context) ([]OauthProvider, error) {
-	rows, err := q.db.Query(ctx, listOAuthProviders)
+func (q *Queries) ListOAuthProviders(ctx context.Context, projectID uuid.UUID) ([]OauthProvider, error) {
+	rows, err := q.db.Query(ctx, listOAuthProviders, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -500,6 +657,37 @@ func (q *Queries) ListOAuthProviders(ctx context.Context) ([]OauthProvider, erro
 			&i.Enabled,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ProjectID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProjects = `-- name: ListProjects :many
+SELECT id, slug, name, created_at, updated_at FROM projects ORDER BY created_at
+`
+
+func (q *Queries) ListProjects(ctx context.Context) ([]Project, error) {
+	rows, err := q.db.Query(ctx, listProjects)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Project{}
+	for rows.Next() {
+		var i Project
+		if err := rows.Scan(
+			&i.ID,
+			&i.Slug,
+			&i.Name,
+			&i.CreatedAt,
+			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -512,16 +700,17 @@ func (q *Queries) ListOAuthProviders(ctx context.Context) ([]OauthProvider, erro
 }
 
 const revokeApiKey = `-- name: RevokeApiKey :execrows
-UPDATE api_keys SET revoked_at = $1 WHERE id = $2 AND revoked_at IS NULL
+UPDATE api_keys SET revoked_at = $1 WHERE id = $2 AND project_id = $3 AND revoked_at IS NULL
 `
 
 type RevokeApiKeyParams struct {
-	Now *time.Time
-	ID  uuid.UUID
+	Now       *time.Time
+	ID        uuid.UUID
+	ProjectID uuid.UUID
 }
 
 func (q *Queries) RevokeApiKey(ctx context.Context, arg RevokeApiKeyParams) (int64, error) {
-	result, err := q.db.Exec(ctx, revokeApiKey, arg.Now, arg.ID)
+	result, err := q.db.Exec(ctx, revokeApiKey, arg.Now, arg.ID, arg.ProjectID)
 	if err != nil {
 		return 0, err
 	}
@@ -550,8 +739,8 @@ UPDATE apps SET
     token_settings  = COALESCE($4::jsonb, token_settings),
     app_url         = CASE WHEN $5::bool THEN $6 ELSE app_url END,
     updated_at      = $7
-WHERE id = $8
-RETURNING id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url
+WHERE id = $8 AND project_id = $9
+RETURNING id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id
 `
 
 type UpdateAppParams struct {
@@ -563,6 +752,7 @@ type UpdateAppParams struct {
 	AppUrl         *string
 	Now            time.Time
 	ID             uuid.UUID
+	ProjectID      uuid.UUID
 }
 
 func (q *Queries) UpdateApp(ctx context.Context, arg UpdateAppParams) (App, error) {
@@ -575,6 +765,7 @@ func (q *Queries) UpdateApp(ctx context.Context, arg UpdateAppParams) (App, erro
 		arg.AppUrl,
 		arg.Now,
 		arg.ID,
+		arg.ProjectID,
 	)
 	var i App
 	err := row.Scan(
@@ -588,6 +779,7 @@ func (q *Queries) UpdateApp(ctx context.Context, arg UpdateAppParams) (App, erro
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.AppUrl,
+		&i.ProjectID,
 	)
 	return i, err
 }
@@ -599,8 +791,8 @@ UPDATE oauth_providers SET
     scopes                  = COALESCE($3::text[], scopes),
     enabled                 = COALESCE($4, enabled),
     updated_at              = $5
-WHERE id = $6
-RETURNING id, type, client_id, client_secret_encrypted, scopes, enabled, created_at, updated_at
+WHERE id = $6 AND project_id = $7
+RETURNING id, type, client_id, client_secret_encrypted, scopes, enabled, created_at, updated_at, project_id
 `
 
 type UpdateOAuthProviderParams struct {
@@ -610,6 +802,7 @@ type UpdateOAuthProviderParams struct {
 	Enabled               *bool
 	Now                   time.Time
 	ID                    uuid.UUID
+	ProjectID             uuid.UUID
 }
 
 func (q *Queries) UpdateOAuthProvider(ctx context.Context, arg UpdateOAuthProviderParams) (OauthProvider, error) {
@@ -620,6 +813,7 @@ func (q *Queries) UpdateOAuthProvider(ctx context.Context, arg UpdateOAuthProvid
 		arg.Enabled,
 		arg.Now,
 		arg.ID,
+		arg.ProjectID,
 	)
 	var i OauthProvider
 	err := row.Scan(
@@ -631,21 +825,47 @@ func (q *Queries) UpdateOAuthProvider(ctx context.Context, arg UpdateOAuthProvid
 		&i.Enabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ProjectID,
+	)
+	return i, err
+}
+
+const updateProject = `-- name: UpdateProject :one
+UPDATE projects SET name = COALESCE($1, name), updated_at = $2 WHERE id = $3
+RETURNING id, slug, name, created_at, updated_at
+`
+
+type UpdateProjectParams struct {
+	Name *string
+	Now  time.Time
+	ID   uuid.UUID
+}
+
+func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (Project, error) {
+	row := q.db.QueryRow(ctx, updateProject, arg.Name, arg.Now, arg.ID)
+	var i Project
+	err := row.Scan(
+		&i.ID,
+		&i.Slug,
+		&i.Name,
+		&i.CreatedAt,
+		&i.UpdatedAt,
 	)
 	return i, err
 }
 
 const upsertApp = `-- name: UpsertApp :one
-INSERT INTO apps (id, name, type, redirect_uris, allowed_origins, token_settings, app_url, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)
+INSERT INTO apps (id, project_id, name, type, redirect_uris, allowed_origins, token_settings, app_url, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)
 ON CONFLICT (id) DO UPDATE
 SET redirect_uris = EXCLUDED.redirect_uris, allowed_origins = EXCLUDED.allowed_origins,
     app_url = EXCLUDED.app_url, updated_at = EXCLUDED.updated_at
-RETURNING id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url
+RETURNING id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id
 `
 
 type UpsertAppParams struct {
 	ID             uuid.UUID
+	ProjectID      uuid.UUID
 	Name           string
 	Type           string
 	RedirectUris   []string
@@ -655,9 +875,11 @@ type UpsertAppParams struct {
 	Now            time.Time
 }
 
+// Built-in apps (the dashboard). The project never changes on conflict.
 func (q *Queries) UpsertApp(ctx context.Context, arg UpsertAppParams) (App, error) {
 	row := q.db.QueryRow(ctx, upsertApp,
 		arg.ID,
+		arg.ProjectID,
 		arg.Name,
 		arg.Type,
 		arg.RedirectUris,
@@ -678,6 +900,7 @@ func (q *Queries) UpsertApp(ctx context.Context, arg UpsertAppParams) (App, erro
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.AppUrl,
+		&i.ProjectID,
 	)
 	return i, err
 }

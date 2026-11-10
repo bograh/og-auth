@@ -49,13 +49,14 @@ func (q *Queries) CreateWebhookDelivery(ctx context.Context, arg CreateWebhookDe
 }
 
 const createWebhookEndpoint = `-- name: CreateWebhookEndpoint :one
-INSERT INTO webhook_endpoints (id, url, description, secret_encrypted, event_types, enabled, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
-RETURNING id, url, description, secret_encrypted, event_types, enabled, created_at, updated_at
+INSERT INTO webhook_endpoints (id, project_id, url, description, secret_encrypted, event_types, enabled, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)
+RETURNING id, url, description, secret_encrypted, event_types, enabled, created_at, updated_at, project_id
 `
 
 type CreateWebhookEndpointParams struct {
 	ID              uuid.UUID
+	ProjectID       uuid.UUID
 	Url             string
 	Description     string
 	SecretEncrypted []byte
@@ -67,6 +68,7 @@ type CreateWebhookEndpointParams struct {
 func (q *Queries) CreateWebhookEndpoint(ctx context.Context, arg CreateWebhookEndpointParams) (WebhookEndpoint, error) {
 	row := q.db.QueryRow(ctx, createWebhookEndpoint,
 		arg.ID,
+		arg.ProjectID,
 		arg.Url,
 		arg.Description,
 		arg.SecretEncrypted,
@@ -84,6 +86,7 @@ func (q *Queries) CreateWebhookEndpoint(ctx context.Context, arg CreateWebhookEn
 		&i.Enabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ProjectID,
 	)
 	return i, err
 }
@@ -101,11 +104,16 @@ func (q *Queries) DeleteOldOutboxEvents(ctx context.Context, before time.Time) (
 }
 
 const deleteWebhookEndpoint = `-- name: DeleteWebhookEndpoint :execrows
-DELETE FROM webhook_endpoints WHERE id = $1
+DELETE FROM webhook_endpoints WHERE id = $1 AND project_id = $2
 `
 
-func (q *Queries) DeleteWebhookEndpoint(ctx context.Context, id uuid.UUID) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteWebhookEndpoint, id)
+type DeleteWebhookEndpointParams struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+}
+
+func (q *Queries) DeleteWebhookEndpoint(ctx context.Context, arg DeleteWebhookEndpointParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteWebhookEndpoint, arg.ID, arg.ProjectID)
 	if err != nil {
 		return 0, err
 	}
@@ -113,7 +121,7 @@ func (q *Queries) DeleteWebhookEndpoint(ctx context.Context, id uuid.UUID) (int6
 }
 
 const getOutboxEvent = `-- name: GetOutboxEvent :one
-SELECT id, type, payload, occurred_at, dispatched_at FROM outbox_events WHERE id = $1
+SELECT id, type, payload, occurred_at, dispatched_at, project_id FROM outbox_events WHERE id = $1
 `
 
 func (q *Queries) GetOutboxEvent(ctx context.Context, id uuid.UUID) (OutboxEvent, error) {
@@ -125,6 +133,35 @@ func (q *Queries) GetOutboxEvent(ctx context.Context, id uuid.UUID) (OutboxEvent
 		&i.Payload,
 		&i.OccurredAt,
 		&i.DispatchedAt,
+		&i.ProjectID,
+	)
+	return i, err
+}
+
+const getProjectWebhookDelivery = `-- name: GetProjectWebhookDelivery :one
+SELECT d.id, d.endpoint_id, d.event_id, d.status, d.attempts, d.last_status_code, d.last_error, d.created_at, d.updated_at, d.delivered_at FROM webhook_deliveries d JOIN webhook_endpoints w ON w.id = d.endpoint_id
+WHERE d.id = $1 AND w.project_id = $2
+`
+
+type GetProjectWebhookDeliveryParams struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+}
+
+func (q *Queries) GetProjectWebhookDelivery(ctx context.Context, arg GetProjectWebhookDeliveryParams) (WebhookDelivery, error) {
+	row := q.db.QueryRow(ctx, getProjectWebhookDelivery, arg.ID, arg.ProjectID)
+	var i WebhookDelivery
+	err := row.Scan(
+		&i.ID,
+		&i.EndpointID,
+		&i.EventID,
+		&i.Status,
+		&i.Attempts,
+		&i.LastStatusCode,
+		&i.LastError,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeliveredAt,
 	)
 	return i, err
 }
@@ -133,6 +170,7 @@ const getWebhookDelivery = `-- name: GetWebhookDelivery :one
 SELECT id, endpoint_id, event_id, status, attempts, last_status_code, last_error, created_at, updated_at, delivered_at FROM webhook_deliveries WHERE id = $1
 `
 
+// Internal (delivery jobs). Admin paths use GetProjectWebhookDelivery.
 func (q *Queries) GetWebhookDelivery(ctx context.Context, id uuid.UUID) (WebhookDelivery, error) {
 	row := q.db.QueryRow(ctx, getWebhookDelivery, id)
 	var i WebhookDelivery
@@ -152,11 +190,16 @@ func (q *Queries) GetWebhookDelivery(ctx context.Context, id uuid.UUID) (Webhook
 }
 
 const getWebhookEndpoint = `-- name: GetWebhookEndpoint :one
-SELECT id, url, description, secret_encrypted, event_types, enabled, created_at, updated_at FROM webhook_endpoints WHERE id = $1
+SELECT id, url, description, secret_encrypted, event_types, enabled, created_at, updated_at, project_id FROM webhook_endpoints WHERE id = $1 AND project_id = $2
 `
 
-func (q *Queries) GetWebhookEndpoint(ctx context.Context, id uuid.UUID) (WebhookEndpoint, error) {
-	row := q.db.QueryRow(ctx, getWebhookEndpoint, id)
+type GetWebhookEndpointParams struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+}
+
+func (q *Queries) GetWebhookEndpoint(ctx context.Context, arg GetWebhookEndpointParams) (WebhookEndpoint, error) {
+	row := q.db.QueryRow(ctx, getWebhookEndpoint, arg.ID, arg.ProjectID)
 	var i WebhookEndpoint
 	err := row.Scan(
 		&i.ID,
@@ -167,16 +210,18 @@ func (q *Queries) GetWebhookEndpoint(ctx context.Context, id uuid.UUID) (Webhook
 		&i.Enabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ProjectID,
 	)
 	return i, err
 }
 
 const insertOutboxEvent = `-- name: InsertOutboxEvent :exec
-INSERT INTO outbox_events (id, type, payload, occurred_at) VALUES ($1, $2, $3, $4)
+INSERT INTO outbox_events (id, project_id, type, payload, occurred_at) VALUES ($1, $2, $3, $4, $5)
 `
 
 type InsertOutboxEventParams struct {
 	ID         uuid.UUID
+	ProjectID  uuid.UUID
 	Type       string
 	Payload    []byte
 	OccurredAt time.Time
@@ -185,6 +230,7 @@ type InsertOutboxEventParams struct {
 func (q *Queries) InsertOutboxEvent(ctx context.Context, arg InsertOutboxEventParams) error {
 	_, err := q.db.Exec(ctx, insertOutboxEvent,
 		arg.ID,
+		arg.ProjectID,
 		arg.Type,
 		arg.Payload,
 		arg.OccurredAt,
@@ -193,12 +239,17 @@ func (q *Queries) InsertOutboxEvent(ctx context.Context, arg InsertOutboxEventPa
 }
 
 const listEndpointsForEvent = `-- name: ListEndpointsForEvent :many
-SELECT id, url, description, secret_encrypted, event_types, enabled, created_at, updated_at FROM webhook_endpoints
-WHERE enabled AND (cardinality(event_types) = 0 OR $1::text = ANY (event_types))
+SELECT id, url, description, secret_encrypted, event_types, enabled, created_at, updated_at, project_id FROM webhook_endpoints
+WHERE project_id = $1 AND enabled AND (cardinality(event_types) = 0 OR $2::text = ANY (event_types))
 `
 
-func (q *Queries) ListEndpointsForEvent(ctx context.Context, type_ string) ([]WebhookEndpoint, error) {
-	rows, err := q.db.Query(ctx, listEndpointsForEvent, type_)
+type ListEndpointsForEventParams struct {
+	ProjectID uuid.UUID
+	Type      string
+}
+
+func (q *Queries) ListEndpointsForEvent(ctx context.Context, arg ListEndpointsForEventParams) ([]WebhookEndpoint, error) {
+	rows, err := q.db.Query(ctx, listEndpointsForEvent, arg.ProjectID, arg.Type)
 	if err != nil {
 		return nil, err
 	}
@@ -215,6 +266,7 @@ func (q *Queries) ListEndpointsForEvent(ctx context.Context, type_ string) ([]We
 			&i.Enabled,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ProjectID,
 		); err != nil {
 			return nil, err
 		}
@@ -310,11 +362,11 @@ func (q *Queries) ListWebhookDeliveries(ctx context.Context, arg ListWebhookDeli
 }
 
 const listWebhookEndpoints = `-- name: ListWebhookEndpoints :many
-SELECT id, url, description, secret_encrypted, event_types, enabled, created_at, updated_at FROM webhook_endpoints ORDER BY created_at
+SELECT id, url, description, secret_encrypted, event_types, enabled, created_at, updated_at, project_id FROM webhook_endpoints WHERE project_id = $1 ORDER BY created_at
 `
 
-func (q *Queries) ListWebhookEndpoints(ctx context.Context) ([]WebhookEndpoint, error) {
-	rows, err := q.db.Query(ctx, listWebhookEndpoints)
+func (q *Queries) ListWebhookEndpoints(ctx context.Context, projectID uuid.UUID) ([]WebhookEndpoint, error) {
+	rows, err := q.db.Query(ctx, listWebhookEndpoints, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -331,6 +383,7 @@ func (q *Queries) ListWebhookEndpoints(ctx context.Context) ([]WebhookEndpoint, 
 			&i.Enabled,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ProjectID,
 		); err != nil {
 			return nil, err
 		}
@@ -405,8 +458,8 @@ UPDATE webhook_endpoints SET
     enabled = COALESCE($4, enabled),
     secret_encrypted = COALESCE($5, secret_encrypted),
     updated_at = $6
-WHERE id = $7
-RETURNING id, url, description, secret_encrypted, event_types, enabled, created_at, updated_at
+WHERE id = $7 AND project_id = $8
+RETURNING id, url, description, secret_encrypted, event_types, enabled, created_at, updated_at, project_id
 `
 
 type UpdateWebhookEndpointParams struct {
@@ -417,6 +470,7 @@ type UpdateWebhookEndpointParams struct {
 	SecretEncrypted []byte
 	Now             time.Time
 	ID              uuid.UUID
+	ProjectID       uuid.UUID
 }
 
 func (q *Queries) UpdateWebhookEndpoint(ctx context.Context, arg UpdateWebhookEndpointParams) (WebhookEndpoint, error) {
@@ -428,6 +482,7 @@ func (q *Queries) UpdateWebhookEndpoint(ctx context.Context, arg UpdateWebhookEn
 		arg.SecretEncrypted,
 		arg.Now,
 		arg.ID,
+		arg.ProjectID,
 	)
 	var i WebhookEndpoint
 	err := row.Scan(
@@ -439,6 +494,7 @@ func (q *Queries) UpdateWebhookEndpoint(ctx context.Context, arg UpdateWebhookEn
 		&i.Enabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ProjectID,
 	)
 	return i, err
 }

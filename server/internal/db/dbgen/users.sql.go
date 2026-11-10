@@ -13,13 +13,14 @@ import (
 )
 
 const createIdentity = `-- name: CreateIdentity :one
-INSERT INTO identities (id, user_id, provider, provider_subject, provider_email, raw_profile, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
-RETURNING id, user_id, provider, provider_subject, provider_email, raw_profile, created_at, updated_at
+INSERT INTO identities (id, project_id, user_id, provider, provider_subject, provider_email, raw_profile, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)
+RETURNING id, user_id, provider, provider_subject, provider_email, raw_profile, created_at, updated_at, project_id
 `
 
 type CreateIdentityParams struct {
 	ID              uuid.UUID
+	ProjectID       uuid.UUID
 	UserID          uuid.UUID
 	Provider        string
 	ProviderSubject string
@@ -31,6 +32,7 @@ type CreateIdentityParams struct {
 func (q *Queries) CreateIdentity(ctx context.Context, arg CreateIdentityParams) (Identity, error) {
 	row := q.db.QueryRow(ctx, createIdentity,
 		arg.ID,
+		arg.ProjectID,
 		arg.UserID,
 		arg.Provider,
 		arg.ProviderSubject,
@@ -48,20 +50,22 @@ func (q *Queries) CreateIdentity(ctx context.Context, arg CreateIdentityParams) 
 		&i.RawProfile,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ProjectID,
 	)
 	return i, err
 }
 
 const createUser = `-- name: CreateUser :one
-INSERT INTO users (id, email, email_verified_at, phone, display_name, avatar_url, locale, status,
+INSERT INTO users (id, project_id, email, email_verified_at, phone, display_name, avatar_url, locale, status,
                    public_metadata, private_metadata, server_metadata, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
-        $9, $10, $11, $12, $12)
-RETURNING id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
+        $10, $11, $12, $13, $13)
+RETURNING id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id
 `
 
 type CreateUserParams struct {
 	ID              uuid.UUID
+	ProjectID       uuid.UUID
 	Email           string
 	EmailVerifiedAt *time.Time
 	Phone           *string
@@ -78,6 +82,7 @@ type CreateUserParams struct {
 func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, error) {
 	row := q.db.QueryRow(ctx, createUser,
 		arg.ID,
+		arg.ProjectID,
 		arg.Email,
 		arg.EmailVerifiedAt,
 		arg.Phone,
@@ -108,6 +113,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.AdminRole,
+		&i.ProjectID,
 	)
 	return i, err
 }
@@ -203,16 +209,17 @@ func (q *Queries) EraseUser(ctx context.Context, arg EraseUserParams) (int64, er
 }
 
 const getIdentityByProviderSubject = `-- name: GetIdentityByProviderSubject :one
-SELECT id, user_id, provider, provider_subject, provider_email, raw_profile, created_at, updated_at FROM identities WHERE provider = $1 AND provider_subject = $2
+SELECT id, user_id, provider, provider_subject, provider_email, raw_profile, created_at, updated_at, project_id FROM identities WHERE project_id = $1 AND provider = $2 AND provider_subject = $3
 `
 
 type GetIdentityByProviderSubjectParams struct {
+	ProjectID       uuid.UUID
 	Provider        string
 	ProviderSubject string
 }
 
 func (q *Queries) GetIdentityByProviderSubject(ctx context.Context, arg GetIdentityByProviderSubjectParams) (Identity, error) {
-	row := q.db.QueryRow(ctx, getIdentityByProviderSubject, arg.Provider, arg.ProviderSubject)
+	row := q.db.QueryRow(ctx, getIdentityByProviderSubject, arg.ProjectID, arg.Provider, arg.ProviderSubject)
 	var i Identity
 	err := row.Scan(
 		&i.ID,
@@ -223,16 +230,22 @@ func (q *Queries) GetIdentityByProviderSubject(ctx context.Context, arg GetIdent
 		&i.RawProfile,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ProjectID,
 	)
 	return i, err
 }
 
 const getLiveUserByEmail = `-- name: GetLiveUserByEmail :one
-SELECT id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role FROM users WHERE email = $1 AND deleted_at IS NULL
+SELECT id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id FROM users WHERE project_id = $1 AND email = $2 AND deleted_at IS NULL
 `
 
-func (q *Queries) GetLiveUserByEmail(ctx context.Context, email string) (User, error) {
-	row := q.db.QueryRow(ctx, getLiveUserByEmail, email)
+type GetLiveUserByEmailParams struct {
+	ProjectID uuid.UUID
+	Email     string
+}
+
+func (q *Queries) GetLiveUserByEmail(ctx context.Context, arg GetLiveUserByEmailParams) (User, error) {
+	row := q.db.QueryRow(ctx, getLiveUserByEmail, arg.ProjectID, arg.Email)
 	var i User
 	err := row.Scan(
 		&i.ID,
@@ -251,6 +264,7 @@ func (q *Queries) GetLiveUserByEmail(ctx context.Context, email string) (User, e
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.AdminRole,
+		&i.ProjectID,
 	)
 	return i, err
 }
@@ -274,11 +288,16 @@ func (q *Queries) GetPasswordCredential(ctx context.Context, userID uuid.UUID) (
 }
 
 const getUser = `-- name: GetUser :one
-SELECT id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role FROM users WHERE id = $1
+SELECT id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id FROM users WHERE id = $1 AND project_id = $2
 `
 
-func (q *Queries) GetUser(ctx context.Context, id uuid.UUID) (User, error) {
-	row := q.db.QueryRow(ctx, getUser, id)
+type GetUserParams struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+}
+
+func (q *Queries) GetUser(ctx context.Context, arg GetUserParams) (User, error) {
+	row := q.db.QueryRow(ctx, getUser, arg.ID, arg.ProjectID)
 	var i User
 	err := row.Scan(
 		&i.ID,
@@ -297,16 +316,22 @@ func (q *Queries) GetUser(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.AdminRole,
+		&i.ProjectID,
 	)
 	return i, err
 }
 
 const getUserForUpdate = `-- name: GetUserForUpdate :one
-SELECT id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role FROM users WHERE id = $1 FOR UPDATE
+SELECT id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id FROM users WHERE id = $1 AND project_id = $2 FOR UPDATE
 `
 
-func (q *Queries) GetUserForUpdate(ctx context.Context, id uuid.UUID) (User, error) {
-	row := q.db.QueryRow(ctx, getUserForUpdate, id)
+type GetUserForUpdateParams struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+}
+
+func (q *Queries) GetUserForUpdate(ctx context.Context, arg GetUserForUpdateParams) (User, error) {
+	row := q.db.QueryRow(ctx, getUserForUpdate, arg.ID, arg.ProjectID)
 	var i User
 	err := row.Scan(
 		&i.ID,
@@ -325,16 +350,22 @@ func (q *Queries) GetUserForUpdate(ctx context.Context, id uuid.UUID) (User, err
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.AdminRole,
+		&i.ProjectID,
 	)
 	return i, err
 }
 
 const hardDeleteUser = `-- name: HardDeleteUser :execrows
-DELETE FROM users WHERE id = $1
+DELETE FROM users WHERE id = $1 AND project_id = $2
 `
 
-func (q *Queries) HardDeleteUser(ctx context.Context, id uuid.UUID) (int64, error) {
-	result, err := q.db.Exec(ctx, hardDeleteUser, id)
+type HardDeleteUserParams struct {
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+}
+
+func (q *Queries) HardDeleteUser(ctx context.Context, arg HardDeleteUserParams) (int64, error) {
+	result, err := q.db.Exec(ctx, hardDeleteUser, arg.ID, arg.ProjectID)
 	if err != nil {
 		return 0, err
 	}
@@ -364,14 +395,16 @@ func (q *Queries) ImportPasswordCredential(ctx context.Context, arg ImportPasswo
 }
 
 const listAllUsersPage = `-- name: ListAllUsersPage :many
-SELECT id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role FROM users
-WHERE ($1::timestamptz IS NULL
-       OR (created_at, id) > ($1, $2::uuid))
+SELECT id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id FROM users
+WHERE project_id = $1
+  AND ($2::timestamptz IS NULL
+       OR (created_at, id) > ($2, $3::uuid))
 ORDER BY created_at, id
-LIMIT $3
+LIMIT $4
 `
 
 type ListAllUsersPageParams struct {
+	ProjectID      uuid.UUID
 	AfterCreatedAt *time.Time
 	AfterID        *uuid.UUID
 	Lim            int32
@@ -379,7 +412,12 @@ type ListAllUsersPageParams struct {
 
 // Export: every user including deleted ones, in creation order.
 func (q *Queries) ListAllUsersPage(ctx context.Context, arg ListAllUsersPageParams) ([]User, error) {
-	rows, err := q.db.Query(ctx, listAllUsersPage, arg.AfterCreatedAt, arg.AfterID, arg.Lim)
+	rows, err := q.db.Query(ctx, listAllUsersPage,
+		arg.ProjectID,
+		arg.AfterCreatedAt,
+		arg.AfterID,
+		arg.Lim,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -404,6 +442,7 @@ func (q *Queries) ListAllUsersPage(ctx context.Context, arg ListAllUsersPagePara
 			&i.UpdatedAt,
 			&i.DeletedAt,
 			&i.AdminRole,
+			&i.ProjectID,
 		); err != nil {
 			return nil, err
 		}
@@ -416,14 +455,19 @@ func (q *Queries) ListAllUsersPage(ctx context.Context, arg ListAllUsersPagePara
 }
 
 const listAuditEventsForUser = `-- name: ListAuditEventsForUser :many
-SELECT id, occurred_at, actor_type, actor_id, action, target_type, target_id, ip, user_agent, request_id, result, details FROM audit_events
-WHERE actor_id = $1::text OR target_id = $1::text
+SELECT id, occurred_at, actor_type, actor_id, action, target_type, target_id, ip, user_agent, request_id, result, details, project_id FROM audit_events
+WHERE project_id = $1::uuid AND (actor_id = $2::text OR target_id = $2::text)
 ORDER BY occurred_at DESC
 LIMIT 1000
 `
 
-func (q *Queries) ListAuditEventsForUser(ctx context.Context, userID string) ([]AuditEvent, error) {
-	rows, err := q.db.Query(ctx, listAuditEventsForUser, userID)
+type ListAuditEventsForUserParams struct {
+	ProjectID uuid.UUID
+	UserID    string
+}
+
+func (q *Queries) ListAuditEventsForUser(ctx context.Context, arg ListAuditEventsForUserParams) ([]AuditEvent, error) {
+	rows, err := q.db.Query(ctx, listAuditEventsForUser, arg.ProjectID, arg.UserID)
 	if err != nil {
 		return nil, err
 	}
@@ -444,6 +488,7 @@ func (q *Queries) ListAuditEventsForUser(ctx context.Context, userID string) ([]
 			&i.RequestID,
 			&i.Result,
 			&i.Details,
+			&i.ProjectID,
 		); err != nil {
 			return nil, err
 		}
@@ -456,7 +501,7 @@ func (q *Queries) ListAuditEventsForUser(ctx context.Context, userID string) ([]
 }
 
 const listIdentitiesByUser = `-- name: ListIdentitiesByUser :many
-SELECT id, user_id, provider, provider_subject, provider_email, raw_profile, created_at, updated_at FROM identities WHERE user_id = $1 ORDER BY created_at
+SELECT id, user_id, provider, provider_subject, provider_email, raw_profile, created_at, updated_at, project_id FROM identities WHERE user_id = $1 ORDER BY created_at
 `
 
 func (q *Queries) ListIdentitiesByUser(ctx context.Context, userID uuid.UUID) ([]Identity, error) {
@@ -477,6 +522,7 @@ func (q *Queries) ListIdentitiesByUser(ctx context.Context, userID uuid.UUID) ([
 			&i.RawProfile,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ProjectID,
 		); err != nil {
 			return nil, err
 		}
@@ -489,18 +535,25 @@ func (q *Queries) ListIdentitiesByUser(ctx context.Context, userID uuid.UUID) ([
 }
 
 const listUserRevocationsSince = `-- name: ListUserRevocationsSince :many
-SELECT id, tokens_valid_after FROM users
-WHERE tokens_valid_after IS NOT NULL AND tokens_valid_after >= $1
+SELECT id, project_id, tokens_valid_after FROM users
+WHERE ($1::uuid IS NULL OR project_id = $1)
+  AND tokens_valid_after IS NOT NULL AND tokens_valid_after >= $2
 ORDER BY tokens_valid_after
 `
 
+type ListUserRevocationsSinceParams struct {
+	ProjectID *uuid.UUID
+	Since     *time.Time
+}
+
 type ListUserRevocationsSinceRow struct {
 	ID               uuid.UUID
+	ProjectID        uuid.UUID
 	TokensValidAfter *time.Time
 }
 
-func (q *Queries) ListUserRevocationsSince(ctx context.Context, since *time.Time) ([]ListUserRevocationsSinceRow, error) {
-	rows, err := q.db.Query(ctx, listUserRevocationsSince, since)
+func (q *Queries) ListUserRevocationsSince(ctx context.Context, arg ListUserRevocationsSinceParams) ([]ListUserRevocationsSinceRow, error) {
+	rows, err := q.db.Query(ctx, listUserRevocationsSince, arg.ProjectID, arg.Since)
 	if err != nil {
 		return nil, err
 	}
@@ -508,7 +561,7 @@ func (q *Queries) ListUserRevocationsSince(ctx context.Context, since *time.Time
 	items := []ListUserRevocationsSinceRow{}
 	for rows.Next() {
 		var i ListUserRevocationsSinceRow
-		if err := rows.Scan(&i.ID, &i.TokensValidAfter); err != nil {
+		if err := rows.Scan(&i.ID, &i.ProjectID, &i.TokensValidAfter); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -520,21 +573,23 @@ func (q *Queries) ListUserRevocationsSince(ctx context.Context, since *time.Time
 }
 
 const listUsers = `-- name: ListUsers :many
-SELECT u.id, u.email, u.email_verified_at, u.phone, u.display_name, u.avatar_url, u.locale, u.status, u.public_metadata, u.private_metadata, u.server_metadata, u.tokens_valid_after, u.created_at, u.updated_at, u.deleted_at, u.admin_role FROM users u
-WHERE (CASE WHEN $1::text IS NULL THEN u.deleted_at IS NULL ELSE u.status = $1 END)
-  AND ($2::uuid IS NULL OR u.id = $2)
-  AND ($3::text IS NULL OR lower(u.email::text) LIKE $3 || '%')
-  AND ($4::text IS NULL OR EXISTS (
-        SELECT 1 FROM identities i WHERE i.user_id = u.id AND i.provider = $4))
-  AND ($5::timestamptz IS NULL OR u.created_at >= $5)
-  AND ($6::timestamptz IS NULL OR u.created_at < $6)
-  AND ($7::timestamptz IS NULL
-       OR (u.created_at, u.id) < ($7, $8::uuid))
+SELECT u.id, u.email, u.email_verified_at, u.phone, u.display_name, u.avatar_url, u.locale, u.status, u.public_metadata, u.private_metadata, u.server_metadata, u.tokens_valid_after, u.created_at, u.updated_at, u.deleted_at, u.admin_role, u.project_id FROM users u
+WHERE u.project_id = $1
+  AND (CASE WHEN $2::text IS NULL THEN u.deleted_at IS NULL ELSE u.status = $2 END)
+  AND ($3::uuid IS NULL OR u.id = $3)
+  AND ($4::text IS NULL OR lower(u.email::text) LIKE $4 || '%')
+  AND ($5::text IS NULL OR EXISTS (
+        SELECT 1 FROM identities i WHERE i.user_id = u.id AND i.provider = $5))
+  AND ($6::timestamptz IS NULL OR u.created_at >= $6)
+  AND ($7::timestamptz IS NULL OR u.created_at < $7)
+  AND ($8::timestamptz IS NULL
+       OR (u.created_at, u.id) < ($8, $9::uuid))
 ORDER BY u.created_at DESC, u.id DESC
-LIMIT $9
+LIMIT $10
 `
 
 type ListUsersParams struct {
+	ProjectID       uuid.UUID
 	Status          *string
 	ExactID         *uuid.UUID
 	EmailPrefix     *string
@@ -549,6 +604,7 @@ type ListUsersParams struct {
 // Keyset pagination, newest first. Deleted users appear only when asked for.
 func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]User, error) {
 	rows, err := q.db.Query(ctx, listUsers,
+		arg.ProjectID,
 		arg.Status,
 		arg.ExactID,
 		arg.EmailPrefix,
@@ -583,6 +639,7 @@ func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]User, e
 			&i.UpdatedAt,
 			&i.DeletedAt,
 			&i.AdminRole,
+			&i.ProjectID,
 		); err != nil {
 			return nil, err
 		}
@@ -600,7 +657,7 @@ UPDATE users SET
     status = CASE WHEN status = 'unverified' THEN 'active' ELSE status END,
     updated_at = $1
 WHERE id = $2 AND deleted_at IS NULL
-RETURNING id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role
+RETURNING id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id
 `
 
 type MarkUserEmailVerifiedParams struct {
@@ -628,6 +685,7 @@ func (q *Queries) MarkUserEmailVerified(ctx context.Context, arg MarkUserEmailVe
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.AdminRole,
+		&i.ProjectID,
 	)
 	return i, err
 }
@@ -663,16 +721,17 @@ func (q *Queries) SetUserTokensValidAfter(ctx context.Context, arg SetUserTokens
 
 const softDeleteUser = `-- name: SoftDeleteUser :execrows
 UPDATE users SET status = 'deleted', deleted_at = $1, updated_at = $1
-WHERE id = $2 AND deleted_at IS NULL
+WHERE id = $2 AND project_id = $3 AND deleted_at IS NULL
 `
 
 type SoftDeleteUserParams struct {
-	Now *time.Time
-	ID  uuid.UUID
+	Now       *time.Time
+	ID        uuid.UUID
+	ProjectID uuid.UUID
 }
 
 func (q *Queries) SoftDeleteUser(ctx context.Context, arg SoftDeleteUserParams) (int64, error) {
-	result, err := q.db.Exec(ctx, softDeleteUser, arg.Now, arg.ID)
+	result, err := q.db.Exec(ctx, softDeleteUser, arg.Now, arg.ID, arg.ProjectID)
 	if err != nil {
 		return 0, err
 	}
@@ -692,8 +751,8 @@ UPDATE users SET
     private_metadata  = CASE WHEN $17::bool THEN $18 ELSE private_metadata END,
     server_metadata   = CASE WHEN $19::bool THEN $20 ELSE server_metadata END,
     updated_at        = $21
-WHERE id = $22 AND deleted_at IS NULL
-RETURNING id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role
+WHERE id = $22 AND project_id = $23 AND deleted_at IS NULL
+RETURNING id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id
 `
 
 type UpdateUserParams struct {
@@ -719,6 +778,7 @@ type UpdateUserParams struct {
 	ServerMetadata     []byte
 	Now                time.Time
 	ID                 uuid.UUID
+	ProjectID          uuid.UUID
 }
 
 func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) (User, error) {
@@ -745,6 +805,7 @@ func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) (User, e
 		arg.ServerMetadata,
 		arg.Now,
 		arg.ID,
+		arg.ProjectID,
 	)
 	var i User
 	err := row.Scan(
@@ -764,6 +825,7 @@ func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) (User, e
 		&i.UpdatedAt,
 		&i.DeletedAt,
 		&i.AdminRole,
+		&i.ProjectID,
 	)
 	return i, err
 }

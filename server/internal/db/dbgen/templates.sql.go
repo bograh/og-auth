@@ -8,14 +8,21 @@ package dbgen
 import (
 	"context"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 const deleteEmailTemplate = `-- name: DeleteEmailTemplate :execrows
-DELETE FROM email_templates WHERE kind = $1
+DELETE FROM email_templates WHERE project_id = $1 AND kind = $2
 `
 
-func (q *Queries) DeleteEmailTemplate(ctx context.Context, kind string) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteEmailTemplate, kind)
+type DeleteEmailTemplateParams struct {
+	ProjectID uuid.UUID
+	Kind      string
+}
+
+func (q *Queries) DeleteEmailTemplate(ctx context.Context, arg DeleteEmailTemplateParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteEmailTemplate, arg.ProjectID, arg.Kind)
 	if err != nil {
 		return 0, err
 	}
@@ -23,11 +30,16 @@ func (q *Queries) DeleteEmailTemplate(ctx context.Context, kind string) (int64, 
 }
 
 const getEmailTemplate = `-- name: GetEmailTemplate :one
-SELECT kind, subject, text_body, html_body, updated_by, updated_at FROM email_templates WHERE kind = $1
+SELECT kind, subject, text_body, html_body, updated_by, updated_at, project_id FROM email_templates WHERE project_id = $1 AND kind = $2
 `
 
-func (q *Queries) GetEmailTemplate(ctx context.Context, kind string) (EmailTemplate, error) {
-	row := q.db.QueryRow(ctx, getEmailTemplate, kind)
+type GetEmailTemplateParams struct {
+	ProjectID uuid.UUID
+	Kind      string
+}
+
+func (q *Queries) GetEmailTemplate(ctx context.Context, arg GetEmailTemplateParams) (EmailTemplate, error) {
+	row := q.db.QueryRow(ctx, getEmailTemplate, arg.ProjectID, arg.Kind)
 	var i EmailTemplate
 	err := row.Scan(
 		&i.Kind,
@@ -36,16 +48,17 @@ func (q *Queries) GetEmailTemplate(ctx context.Context, kind string) (EmailTempl
 		&i.HtmlBody,
 		&i.UpdatedBy,
 		&i.UpdatedAt,
+		&i.ProjectID,
 	)
 	return i, err
 }
 
 const listEmailTemplates = `-- name: ListEmailTemplates :many
-SELECT kind, subject, text_body, html_body, updated_by, updated_at FROM email_templates ORDER BY kind
+SELECT kind, subject, text_body, html_body, updated_by, updated_at, project_id FROM email_templates WHERE project_id = $1 ORDER BY kind
 `
 
-func (q *Queries) ListEmailTemplates(ctx context.Context) ([]EmailTemplate, error) {
-	rows, err := q.db.Query(ctx, listEmailTemplates)
+func (q *Queries) ListEmailTemplates(ctx context.Context, projectID uuid.UUID) ([]EmailTemplate, error) {
+	rows, err := q.db.Query(ctx, listEmailTemplates, projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -60,6 +73,7 @@ func (q *Queries) ListEmailTemplates(ctx context.Context) ([]EmailTemplate, erro
 			&i.HtmlBody,
 			&i.UpdatedBy,
 			&i.UpdatedAt,
+			&i.ProjectID,
 		); err != nil {
 			return nil, err
 		}
@@ -72,14 +86,15 @@ func (q *Queries) ListEmailTemplates(ctx context.Context) ([]EmailTemplate, erro
 }
 
 const upsertEmailTemplate = `-- name: UpsertEmailTemplate :one
-INSERT INTO email_templates (kind, subject, text_body, html_body, updated_by, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6)
-ON CONFLICT (kind) DO UPDATE SET subject = EXCLUDED.subject, text_body = EXCLUDED.text_body,
+INSERT INTO email_templates (project_id, kind, subject, text_body, html_body, updated_by, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+ON CONFLICT (project_id, kind) DO UPDATE SET subject = EXCLUDED.subject, text_body = EXCLUDED.text_body,
     html_body = EXCLUDED.html_body, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at
-RETURNING kind, subject, text_body, html_body, updated_by, updated_at
+RETURNING kind, subject, text_body, html_body, updated_by, updated_at, project_id
 `
 
 type UpsertEmailTemplateParams struct {
+	ProjectID uuid.UUID
 	Kind      string
 	Subject   *string
 	TextBody  *string
@@ -90,6 +105,7 @@ type UpsertEmailTemplateParams struct {
 
 func (q *Queries) UpsertEmailTemplate(ctx context.Context, arg UpsertEmailTemplateParams) (EmailTemplate, error) {
 	row := q.db.QueryRow(ctx, upsertEmailTemplate,
+		arg.ProjectID,
 		arg.Kind,
 		arg.Subject,
 		arg.TextBody,
@@ -105,6 +121,7 @@ func (q *Queries) UpsertEmailTemplate(ctx context.Context, arg UpsertEmailTempla
 		&i.HtmlBody,
 		&i.UpdatedBy,
 		&i.UpdatedAt,
+		&i.ProjectID,
 	)
 	return i, err
 }

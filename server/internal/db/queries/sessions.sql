@@ -1,12 +1,17 @@
 -- name: CreateSession :one
-INSERT INTO sessions (id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo,
+INSERT INTO sessions (id, project_id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo,
                       created_at, last_active_at, auth_time, expires_at, idle_expires_at, impersonator_id)
-VALUES (@id, @user_id, @app_id, sqlc.narg('org_id'), @amr, @ip, @user_agent, @device_label, @geo,
+VALUES (@id, @project_id, @user_id, @app_id, sqlc.narg('org_id'), @amr, @ip, @user_agent, @device_label, @geo,
         @now, @now, @now, @expires_at, @idle_expires_at, sqlc.narg('impersonator_id'))
 RETURNING *;
 
 -- name: GetSession :one
+-- Internal: the ID comes from a verified token or refresh token. Admin
+-- paths use GetProjectSession.
 SELECT * FROM sessions WHERE id = @id;
+
+-- name: GetProjectSession :one
+SELECT * FROM sessions WHERE id = @id AND project_id = @project_id;
 
 -- name: GetSessionForUpdate :one
 SELECT * FROM sessions WHERE id = @id FOR UPDATE;
@@ -21,7 +26,7 @@ SELECT * FROM sessions WHERE user_id = @user_id ORDER BY created_at DESC LIMIT 5
 
 -- name: RevokeSession :one
 UPDATE sessions SET revoked_at = @now, revoked_reason = @reason
-WHERE id = @id AND revoked_at IS NULL
+WHERE id = @id AND project_id = @project_id AND revoked_at IS NULL
 RETURNING *;
 
 -- name: RevokeUserSessions :many
@@ -32,7 +37,7 @@ RETURNING id;
 
 -- name: RevokeAppSessions :many
 UPDATE sessions SET revoked_at = @now, revoked_reason = @reason
-WHERE app_id = @app_id AND revoked_at IS NULL
+WHERE project_id = @project_id AND app_id = @app_id AND revoked_at IS NULL
 RETURNING id;
 
 -- name: TouchSession :exec
@@ -53,15 +58,17 @@ RETURNING *;
 
 -- name: RevokeOrgSessions :many
 UPDATE sessions SET revoked_at = @now, revoked_reason = @reason
-WHERE org_id = @org_id AND revoked_at IS NULL
+WHERE project_id = @project_id AND org_id = @org_id AND revoked_at IS NULL
   AND (sqlc.narg('user_id')::uuid IS NULL OR user_id = sqlc.narg('user_id'))
 RETURNING id;
 
 -- name: RevokeAllSessions :many
--- Emergency kill switch (REV-4).
+-- Emergency kill switch (REV-4), for one project or (project_id NULL) for
+-- the whole instance.
 UPDATE sessions SET revoked_at = @now, revoked_reason = @reason
 WHERE revoked_at IS NULL
-RETURNING id;
+  AND (sqlc.narg('project_id')::uuid IS NULL OR project_id = sqlc.narg('project_id'))
+RETURNING id, project_id;
 
 -- name: CountRecentDeviceSessions :one
 -- Has this user signed in from this device and network before? (NTF-3)
@@ -71,23 +78,33 @@ WHERE user_id = @user_id AND id <> @exclude_id
   AND ip IS NOT NULL AND ip << @network::cidr;
 
 -- name: InsertRevocationEpoch :exec
-INSERT INTO revocation_epochs (valid_after, reason, created_at) VALUES (@valid_after, @reason, @now);
+INSERT INTO revocation_epochs (project_id, valid_after, reason, created_at)
+VALUES (sqlc.narg('project_id'), @valid_after, @reason, @now);
 
 -- name: LatestRevocationEpoch :one
-SELECT valid_after FROM revocation_epochs ORDER BY id DESC LIMIT 1;
+-- The instant before which no token of this project is valid: its own kill
+-- switch or the instance-wide one, whichever is later.
+SELECT COALESCE(max(valid_after), 'epoch'::timestamptz)::timestamptz AS valid_after
+FROM revocation_epochs WHERE project_id = @project_id::uuid OR project_id IS NULL;
 
 -- name: CountUserSessions :one
 SELECT count(*) FROM sessions WHERE user_id = @user_id;
 
 -- name: ListOperators :many
-SELECT * FROM users WHERE admin_role IS NOT NULL AND deleted_at IS NULL ORDER BY created_at;
+-- Operators are users of the default project (see projects migration).
+SELECT * FROM users
+WHERE project_id = '00000000-0000-0000-0000-000000000001' AND admin_role IS NOT NULL AND deleted_at IS NULL
+ORDER BY created_at;
 
 -- name: CountOwners :one
-SELECT count(*) FROM users WHERE admin_role = 'owner' AND deleted_at IS NULL;
+SELECT count(*) FROM users
+WHERE project_id = '00000000-0000-0000-0000-000000000001' AND admin_role = 'owner' AND deleted_at IS NULL;
 
 -- name: ListSessionRevocationsSince :many
-SELECT id, revoked_at, revoked_reason FROM sessions
-WHERE revoked_at IS NOT NULL AND revoked_at >= @since
+-- One project, or every project when project_id is NULL (the hub's poll).
+SELECT id, project_id, revoked_at, revoked_reason FROM sessions
+WHERE (sqlc.narg('project_id')::uuid IS NULL OR project_id = sqlc.narg('project_id'))
+  AND revoked_at IS NOT NULL AND revoked_at >= @since
 ORDER BY revoked_at;
 
 -- name: DeleteExpiredSessions :execrows
@@ -104,8 +121,8 @@ SELECT * FROM refresh_tokens WHERE id = @id FOR UPDATE;
 UPDATE refresh_tokens SET rotated_at = @now WHERE id = @id;
 
 -- name: CreateVerificationToken :exec
-INSERT INTO verification_tokens (id, user_id, purpose, token_hash, email, expires_at, created_at)
-VALUES (@id, @user_id, @purpose, @token_hash, @email, @expires_at, @now);
+INSERT INTO verification_tokens (id, project_id, user_id, purpose, token_hash, email, expires_at, created_at)
+VALUES (@id, @project_id, @user_id, @purpose, @token_hash, @email, @expires_at, @now);
 
 -- name: GetVerificationTokenForUpdate :one
 SELECT * FROM verification_tokens WHERE token_hash = @token_hash FOR UPDATE;
@@ -123,3 +140,6 @@ DELETE FROM verification_tokens WHERE expires_at < @before;
 
 -- name: GetRefreshToken :one
 SELECT * FROM refresh_tokens WHERE id = @id;
+
+-- name: ListRevocationEpochsSince :many
+SELECT project_id, valid_after FROM revocation_epochs WHERE valid_after >= @since ORDER BY id;

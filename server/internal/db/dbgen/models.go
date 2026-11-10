@@ -21,6 +21,7 @@ type ApiKey struct {
 	LastUsedAt *time.Time
 	RevokedAt  *time.Time
 	CreatedAt  time.Time
+	ProjectID  uuid.UUID
 }
 
 type App struct {
@@ -34,6 +35,7 @@ type App struct {
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
 	AppUrl           *string
+	ProjectID        uuid.UUID
 }
 
 type AuditEvent struct {
@@ -49,6 +51,7 @@ type AuditEvent struct {
 	RequestID  *string
 	Result     string
 	Details    []byte
+	ProjectID  *uuid.UUID
 }
 
 type AuditEventsDefault struct {
@@ -73,6 +76,7 @@ type EmailTemplate struct {
 	HtmlBody  *string
 	UpdatedBy *string
 	UpdatedAt time.Time
+	ProjectID uuid.UUID
 }
 
 type Identity struct {
@@ -84,6 +88,7 @@ type Identity struct {
 	RawProfile      []byte
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
+	ProjectID       uuid.UUID
 }
 
 type Membership struct {
@@ -91,6 +96,7 @@ type Membership struct {
 	UserID    uuid.UUID
 	RoleID    uuid.UUID
 	CreatedAt time.Time
+	ProjectID uuid.UUID
 }
 
 type MfaFactor struct {
@@ -116,6 +122,7 @@ type OauthProvider struct {
 	Enabled               bool
 	CreatedAt             time.Time
 	UpdatedAt             time.Time
+	ProjectID             uuid.UUID
 }
 
 type OrgInvitation struct {
@@ -128,6 +135,7 @@ type OrgInvitation struct {
 	ExpiresAt  time.Time
 	AcceptedAt *time.Time
 	CreatedAt  time.Time
+	ProjectID  uuid.UUID
 }
 
 type Organization struct {
@@ -137,6 +145,7 @@ type Organization struct {
 	Metadata  []byte
 	CreatedAt time.Time
 	UpdatedAt time.Time
+	ProjectID uuid.UUID
 }
 
 type OutboxEvent struct {
@@ -145,6 +154,7 @@ type OutboxEvent struct {
 	Payload      []byte
 	OccurredAt   time.Time
 	DispatchedAt *time.Time
+	ProjectID    uuid.UUID
 }
 
 type PasswordCredential struct {
@@ -160,6 +170,15 @@ type Permission struct {
 	Key         string
 	Description string
 	CreatedAt   time.Time
+	ProjectID   uuid.UUID
+}
+
+type Project struct {
+	ID        uuid.UUID
+	Slug      string
+	Name      string
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 type RefreshToken struct {
@@ -178,6 +197,7 @@ type RevocationEpoch struct {
 	ValidAfter time.Time
 	Reason     string
 	CreatedAt  time.Time
+	ProjectID  *uuid.UUID
 }
 
 type Role struct {
@@ -187,11 +207,13 @@ type Role struct {
 	Description string
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
+	ProjectID   uuid.UUID
 }
 
 type RolePermission struct {
 	RoleID     uuid.UUID
 	Permission string
+	ProjectID  uuid.UUID
 }
 
 type Session struct {
@@ -212,6 +234,7 @@ type Session struct {
 	RevokedReason  *string
 	AuthTime       time.Time
 	ImpersonatorID *uuid.UUID
+	ProjectID      uuid.UUID
 }
 
 type SigningKey struct {
@@ -243,12 +266,14 @@ type User struct {
 	UpdatedAt        time.Time
 	DeletedAt        *time.Time
 	AdminRole        *string
+	ProjectID        uuid.UUID
 }
 
 type UserRole struct {
 	UserID    uuid.UUID
 	RoleID    uuid.UUID
 	CreatedAt time.Time
+	ProjectID uuid.UUID
 }
 
 type VerificationToken struct {
@@ -260,6 +285,7 @@ type VerificationToken struct {
 	ExpiresAt  time.Time
 	ConsumedAt *time.Time
 	CreatedAt  time.Time
+	ProjectID  uuid.UUID
 }
 
 type WebhookDelivery struct {
@@ -284,4 +310,5 @@ type WebhookEndpoint struct {
 	Enabled         bool
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
+	ProjectID       uuid.UUID
 }
