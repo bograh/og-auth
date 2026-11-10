@@ -115,18 +115,6 @@ Severity:
   `grant_type=client_credentials`. Issue short-lived JWTs with no `sid`,
   verified by the same SDK verifier.
 
-### GAP-010: No custom claims hook
-
-- **Severity:** Low
-- **PRD:** SES-9.
-- **Status:** Tokens carry the fixed claims only. Public metadata, roles
-  and organization cover most cases.
-- **Next steps:** Add a per-app signed HTTPS hook, called at sign-in and
-  refresh with a strict timeout and an SSRF-safe client (reuse
-  `internal/webhook`). Merge its result into a namespaced claim, with a
-  size cap. Decide whether a failing hook blocks sign-in or skips the
-  claims.
-
 ### GAP-011: Email goes through SMTP only
 
 - **Severity:** Low
@@ -356,4 +344,9 @@ Severity:
 
 ## Closed
 
-_None yet._
+### GAP-010: No custom claims hook
+
+Closed by the `pre_token` hook (EVT-5, SES-9) in Phase 3, milestone 3.
+Claims are namespaced only in that reserved names are refused. See
+[hooks.md](hooks.md).
+

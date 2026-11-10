@@ -15,6 +15,7 @@ later; the site generator is still to be chosen.
 | [Single sign-on](sso.md) | SAML 2.0 connections to enterprise identity providers |
 | [Organizations and roles](organizations.md) | Multi-tenancy, RBAC, token claims, invitations |
 | [Webhooks](webhooks.md) | Events, signatures, delivery guarantees |
+| [Hooks](hooks.md) | pre_sign_up and pre_token callouts; session limits |
 | [Kubernetes](kubernetes.md) | The Helm chart |
 | [Operations](operations.md) | Operator roles, account actions, emergencies, metrics, import/export |
 | [Known gaps](gaps.md) | Where the build falls short of the PRD, and what to do about it |
