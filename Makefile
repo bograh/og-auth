@@ -40,7 +40,7 @@ test-short: ## Run unit tests only (no Docker)
 .PHONY: vuln
 vuln: ## Scan dependencies for known vulnerabilities
 	cd server && $(GOVULNCHECK) ./...
-	cd sdks/go && $(GOVULNCHECK) ./...
+	cd sdks/go && for m in . gin echo fiber; do (cd $$m && $(GOVULNCHECK) ./...) || exit 1; done
 	pnpm audit --audit-level=moderate
 
 .PHONY: dashboard
