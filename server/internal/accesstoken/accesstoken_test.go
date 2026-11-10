@@ -124,8 +124,8 @@ func TestVerifyRejects(t *testing.T) {
 	cases := map[string]string{
 		"empty":               "",
 		"garbage":             "not.a.jwt",
-		"tampered payload":    parts[0] + "." + parts[1][:len(parts[1])-2] + "AA." + parts[2],
-		"tampered signature":  parts[0] + "." + parts[1] + "." + parts[2][:len(parts[2])-2] + "AA",
+		"tampered payload":    parts[0] + "." + flipByte(parts[1]) + "." + parts[2],
+		"tampered signature":  parts[0] + "." + parts[1] + "." + flipByte(parts[2]),
 		"forged with own key": forged,
 		"alg none":            none,
 		"wrong typ":           wrongType,
@@ -177,4 +177,16 @@ func FuzzVerify(f *testing.F) {
 			}
 		}
 	})
+}
+
+// flipByte changes one decoded byte of a base64url segment. Editing the
+// encoded text directly is not enough: the final character's low bits are
+// padding, so some edits decode to the same bytes.
+func flipByte(segment string) string {
+	raw, err := base64.RawURLEncoding.DecodeString(segment)
+	if err != nil || len(raw) == 0 {
+		panic("flipByte: bad segment")
+	}
+	raw[len(raw)/2] ^= 0x01
+	return base64.RawURLEncoding.EncodeToString(raw)
 }

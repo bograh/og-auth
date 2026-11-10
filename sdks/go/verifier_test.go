@@ -284,7 +284,7 @@ func TestVerifyRejects(t *testing.T) {
 		"two parts":             parts[0] + "." + parts[1],
 		"four parts":            good + ".extra",
 		"tampered payload":      parts[0] + "." + b64.EncodeToString([]byte(`{"sub":"admin"}`)) + "." + parts[2],
-		"tampered signature":    parts[0] + "." + parts[1] + "." + parts[2][:len(parts[2])-3] + "AAA",
+		"tampered signature":    parts[0] + "." + parts[1] + "." + flipByte(parts[2]),
 		"signed by another key": forger.sign(f.spec()),
 		"alg none":              noneHeader + "." + parts[1] + ".",
 		"hmac with public key":  hsHeader + "." + parts[1] + "." + b64.EncodeToString(mac.Sum(nil)),
@@ -605,4 +605,15 @@ func BenchmarkVerifyUncached(b *testing.B) {
 			b.Fatal(err)
 		}
 	}
+}
+
+// flipByte changes one decoded byte of a base64url segment. Editing the
+// encoded text directly can decode to the same bytes (padding bits).
+func flipByte(segment string) string {
+	raw, err := b64.DecodeString(segment)
+	if err != nil || len(raw) == 0 {
+		panic("flipByte: bad segment")
+	}
+	raw[len(raw)/2] ^= 0x01
+	return b64.EncodeToString(raw)
 }
