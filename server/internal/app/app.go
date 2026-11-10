@@ -1,5 +1,5 @@
 // Package app assembles the server from its configuration: database, Redis,
-// encryption, signing keys and the HTTP handler.
+// encryption, signing keys, background jobs and the HTTP handler.
 package app
 
 import (
@@ -9,28 +9,45 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 
+	"github.com/og-auth/og-auth/server/internal/accesstoken"
 	"github.com/og-auth/og-auth/server/internal/config"
 	"github.com/og-auth/og-auth/server/internal/db"
 	"github.com/og-auth/og-auth/server/internal/envelope"
 	"github.com/og-auth/og-auth/server/internal/httpapi"
+	"github.com/og-auth/og-auth/server/internal/jobs"
 	"github.com/og-auth/og-auth/server/internal/keys"
+	"github.com/og-auth/og-auth/server/internal/mail"
+	"github.com/og-auth/og-auth/server/internal/password"
+	"github.com/og-auth/og-auth/server/internal/ratelimit"
+	"github.com/og-auth/og-auth/server/internal/revocation"
+	"github.com/og-auth/og-auth/server/internal/service"
 )
 
 // startupTimeout bounds connecting to dependencies and running migrations.
 const startupTimeout = 2 * time.Minute
 
+// dataRetention is how long expired sessions and tokens are kept.
+const dataRetention = 30 * 24 * time.Hour
+
 // App holds the live dependencies of a running server.
 type App struct {
-	cfg    *config.Config
-	logger *slog.Logger
-	pool   *pgxpool.Pool
-	redis  *redis.Client
-	keys   *keys.Manager
+	cfg     *config.Config
+	logger  *slog.Logger
+	pool    *pgxpool.Pool
+	redis   *redis.Client
+	keys    *keys.Manager
+	hub     *revocation.Hub
+	jobs    *jobs.Runner
+	service *service.Service
+
+	shutdown     chan struct{}
+	shutdownOnce sync.Once
 }
 
 // Options adjusts how New prepares the application.
@@ -38,6 +55,14 @@ type Options struct {
 	// SkipBootstrap leaves migrations and signing keys untouched; used by
 	// CLI commands that manage those explicitly.
 	SkipBootstrap bool
+	// Sender overrides the email sender (tests).
+	Sender mail.Sender
+	// Breach overrides the breached-password checker (tests).
+	Breach password.BreachChecker
+	// Now overrides the clock (tests).
+	Now func() time.Time
+	// Work forces the job worker on or off; nil follows worker.enabled.
+	Work *bool
 }
 
 // New connects to PostgreSQL and Redis and, unless skipped, applies pending
@@ -56,46 +81,118 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger, opts Opti
 	if err != nil {
 		return nil, err
 	}
+	sealer := envelope.New(kp)
 
 	pool, err := db.Open(ctx, cfg.Database.URL.Reveal(), cfg.Database.MaxConns)
 	if err != nil {
 		return nil, err
 	}
-	a := &App{cfg: cfg, logger: logger, pool: pool}
-
-	redisOpts, err := redis.ParseURL(cfg.Redis.URL.Reveal())
-	if err != nil {
-		a.Close()
-		// The parse error can echo the URL, which may contain a password.
-		return nil, errors.New("app: invalid redis URL")
-	}
-	a.redis = redis.NewClient(redisOpts)
-
-	a.keys, err = keys.NewManager(pool, envelope.New(kp), keys.Options{
-		Alg:            cfg.Tokens.SigningAlg,
-		AccessTokenTTL: cfg.Tokens.AccessTTL,
-	})
-	if err != nil {
+	a := &App{cfg: cfg, logger: logger, pool: pool, shutdown: make(chan struct{})}
+	fail := func(err error) (*App, error) {
 		a.Close()
 		return nil, err
 	}
 
-	if opts.SkipBootstrap {
-		return a, nil
+	redisOpts, err := redis.ParseURL(cfg.Redis.URL.Reveal())
+	if err != nil {
+		// The parse error can echo the URL, which may contain a password.
+		return fail(errors.New("app: invalid redis URL"))
 	}
-	if cfg.Database.MigrateOnBoot {
-		applied, err := db.Migrate(ctx, pool)
-		if err != nil {
-			a.Close()
-			return nil, err
+	a.redis = redis.NewClient(redisOpts)
+
+	a.keys, err = keys.NewManager(pool, sealer, keys.Options{
+		Alg: cfg.Tokens.SigningAlg, AccessTokenTTL: time.Hour, // the longest access-token lifetime an app may configure
+		Now: opts.Now,
+	})
+	if err != nil {
+		return fail(err)
+	}
+
+	if !opts.SkipBootstrap {
+		if cfg.Database.MigrateOnBoot {
+			applied, err := Migrate(ctx, pool)
+			if err != nil {
+				return fail(err)
+			}
+			logger.Info("database migrations applied", slog.Int("count", applied))
 		}
-		logger.Info("database migrations applied", slog.Int("count", applied))
+		if err := a.keys.Bootstrap(ctx); err != nil {
+			return fail(fmt.Errorf("app: bootstrap signing keys: %w", err))
+		}
 	}
-	if err := a.keys.Bootstrap(ctx); err != nil {
-		a.Close()
-		return nil, fmt.Errorf("app: bootstrap signing keys: %w", err)
+
+	hasher, err := password.NewHasher(password.Params{
+		MemoryKiB:   uint32(cfg.Security.Argon2.MemoryKiB),  //nolint:gosec // range-checked by config validation
+		Iterations:  uint32(cfg.Security.Argon2.Iterations), //nolint:gosec // range-checked by config validation
+		Parallelism: uint8(cfg.Security.Argon2.Parallelism), //nolint:gosec // range-checked by config validation
+	})
+	if err != nil {
+		return fail(err)
+	}
+	breach := opts.Breach
+	if breach == nil {
+		breach = password.NoBreachCheck{}
+		if cfg.Security.BreachCheck == "hibp" {
+			breach = password.HIBP{}
+		}
+	}
+	sender := opts.Sender
+	if sender == nil {
+		sender = mail.Discard{}
+		if cfg.Email.SMTP.Host != "" {
+			sender = mail.NewSMTP(cfg.Email)
+		}
+	}
+
+	work := cfg.Worker.Enabled
+	if opts.Work != nil {
+		work = *opts.Work
+	}
+	if opts.SkipBootstrap {
+		work = false
+	}
+	a.jobs, err = jobs.New(jobs.Deps{
+		Pool: pool, Logger: logger, Sealer: sealer, Sender: sender, Templates: mail.NewTemplates(cfg.Email.TemplatesDir),
+		Keys: a.keys, KeyInterval: cfg.Tokens.KeyRotationInterval, Retention: dataRetention,
+	}, work)
+	if err != nil {
+		return fail(err)
+	}
+
+	deps := service.Deps{
+		Config: cfg, Logger: logger, Pool: pool, Redis: a.redis, Hasher: hasher, Breach: breach,
+		Tokens: accesstoken.New(a.keys, cfg.Issuer(), opts.Now), Keys: a.keys, Sealer: sealer,
+		Limiter: ratelimit.New(a.redis, logger), Email: a.jobs, Now: opts.Now,
+	}
+	// The hub reads revocations from the service, and the service publishes
+	// to the hub.
+	source := &lazySource{}
+	a.hub = revocation.NewHub(a.redis, source, logger)
+	deps.Hub = a.hub
+	a.service = service.New(deps)
+	source.svc = a.service
+
+	if !opts.SkipBootstrap {
+		if err := a.service.EnsureDashboardApp(ctx); err != nil {
+			return fail(err)
+		}
 	}
 	return a, nil
+}
+
+type lazySource struct{ svc *service.Service }
+
+func (l *lazySource) RevocationsSince(ctx context.Context, since time.Time) ([]revocation.Event, error) {
+	return l.svc.RevocationsSince(ctx, since)
+}
+
+// Migrate applies Og-Auth's schema migrations and the job queue's own.
+func Migrate(ctx context.Context, pool *pgxpool.Pool) (int, error) {
+	applied, err := db.Migrate(ctx, pool)
+	if err != nil {
+		return applied, err
+	}
+	return applied, jobs.Migrate(ctx, pool)
 }
 
 // Pool exposes the database pool to CLI commands.
@@ -104,15 +201,40 @@ func (a *App) Pool() *pgxpool.Pool { return a.pool }
 // Keys exposes the signing key manager to CLI commands.
 func (a *App) Keys() *keys.Manager { return a.keys }
 
+// Service exposes the application core to CLI commands and tests.
+func (a *App) Service() *service.Service { return a.service }
+
 // Handler returns the HTTP handler.
 func (a *App) Handler() http.Handler {
+	proxies, _ := a.cfg.TrustedProxyPrefixes() // validated at startup
 	return httpapi.NewHandler(httpapi.Deps{
 		Logger:   a.logger,
 		Postgres: httpapi.PingerFunc(a.pool.Ping),
 		Redis:    httpapi.PingerFunc(func(ctx context.Context) error { return a.redis.Ping(ctx).Err() }),
-		Keys:     a.keys,
-		HSTS:     a.cfg.IsProduction(),
+		Keys:     a.keys, Service: a.service, Hub: a.hub,
+		HSTS: a.cfg.IsProduction(), PublicURL: a.cfg.Issuer(), CookieSameSite: a.cfg.Security.CookieSameSite,
+		TrustedProxies: proxies, Shutdown: a.shutdown,
 	})
+}
+
+// StartBackground starts the revocation bridge and the job worker. They
+// stop when ctx is cancelled or StopBackground is called.
+func (a *App) StartBackground(ctx context.Context) error {
+	go a.hub.Run(ctx)
+	if err := a.jobs.Start(ctx); err != nil {
+		return fmt.Errorf("app: start job worker: %w", err)
+	}
+	return nil
+}
+
+// StopBackground ends long-lived streams, waits for request-spawned
+// background work and stops the job worker.
+func (a *App) StopBackground(ctx context.Context) {
+	a.shutdownOnce.Do(func() { close(a.shutdown) })
+	a.service.Wait()
+	if err := a.jobs.Stop(ctx); err != nil {
+		a.logger.Warn("job worker did not stop cleanly", slog.Any("err", err))
+	}
 }
 
 // Serve listens on the configured address until ctx is cancelled, then
@@ -136,6 +258,12 @@ func (a *App) ServeListener(ctx context.Context, ln net.Listener) error {
 		MaxHeaderBytes:    64 << 10,
 		ErrorLog:          slog.NewLogLogger(a.logger.Handler(), slog.LevelWarn),
 	}
+	bgCtx, stopBg := context.WithCancel(context.WithoutCancel(ctx))
+	defer stopBg()
+	if err := a.StartBackground(bgCtx); err != nil {
+		_ = ln.Close()
+		return err
+	}
 
 	errCh := make(chan error, 1)
 	go func() { errCh <- srv.Serve(ln) }()
@@ -150,10 +278,28 @@ func (a *App) ServeListener(ctx context.Context, ln net.Listener) error {
 	a.logger.Info("shutting down")
 	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), a.cfg.Server.ShutdownTimeout)
 	defer cancel()
-	if err := srv.Shutdown(shutdownCtx); err != nil {
+	a.shutdownOnce.Do(func() { close(a.shutdown) }) // end SSE streams so Shutdown can finish
+	err := srv.Shutdown(shutdownCtx)
+	a.StopBackground(shutdownCtx)
+	if err != nil {
 		return fmt.Errorf("app: graceful shutdown: %w", err)
 	}
 	return nil
+}
+
+// RunWorker runs only the background job worker until ctx is cancelled
+// (`og-auth worker`).
+func (a *App) RunWorker(ctx context.Context) error {
+	bgCtx, stopBg := context.WithCancel(context.WithoutCancel(ctx))
+	defer stopBg()
+	if err := a.jobs.Start(bgCtx); err != nil {
+		return fmt.Errorf("app: start job worker: %w", err)
+	}
+	a.logger.Info("worker running")
+	<-ctx.Done()
+	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), a.cfg.Server.ShutdownTimeout)
+	defer cancel()
+	return a.jobs.Stop(stopCtx)
 }
 
 // Close releases database and Redis connections.

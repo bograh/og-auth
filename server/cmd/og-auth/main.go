@@ -176,7 +176,7 @@ func migrate(ctx context.Context, configPath, action string, stdout, stderr io.W
 
 	switch action {
 	case "up":
-		applied, err := db.Migrate(ctx, a.Pool())
+		applied, err := app.Migrate(ctx, a.Pool())
 		if err != nil {
 			return err
 		}

@@ -5,6 +5,8 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"net/netip"
+	"net/url"
 	"sync"
 	"time"
 
@@ -12,6 +14,8 @@ import (
 	"github.com/go-jose/go-jose/v4"
 
 	"github.com/og-auth/og-auth/server/internal/api"
+	"github.com/og-auth/og-auth/server/internal/revocation"
+	"github.com/og-auth/og-auth/server/internal/service"
 )
 
 // readinessTimeout bounds each dependency check behind /readyz.
@@ -43,24 +47,48 @@ type Deps struct {
 	Postgres Pinger
 	Redis    Pinger
 	Keys     KeySet
+	Service  *service.Service
+	Hub      *revocation.Hub
 	// HSTS enables Strict-Transport-Security; set in production.
 	HSTS bool
+	// PublicURL is the server's external base URL (the issuer).
+	PublicURL string
+	// CookieSameSite is "lax" or "strict".
+	CookieSameSite string
+	TrustedProxies []netip.Prefix
+	// Shutdown is closed when the server starts shutting down, so
+	// long-lived streams end promptly. May be nil.
+	Shutdown <-chan struct{}
 }
 
 // Server implements api.ServerInterface. Endpoints that are specified but
 // not built yet answer 501 through the embedded api.Unimplemented.
 type Server struct {
 	api.Unimplemented
-	deps Deps
+	deps           Deps
+	trustedProxies []netip.Prefix
+	secureCookies  bool
+	sameSite       http.SameSite
+	ownOrigin      string
+	origins        originCache
+	shutdown       <-chan struct{}
 }
 
 var _ api.ServerInterface = (*Server)(nil)
 
 // NewHandler returns the fully wired HTTP handler.
 func NewHandler(deps Deps) http.Handler {
-	s := &Server{deps: deps}
+	s := &Server{deps: deps, trustedProxies: deps.TrustedProxies, sameSite: http.SameSiteLaxMode, shutdown: deps.Shutdown}
+	if deps.CookieSameSite == "strict" {
+		s.sameSite = http.SameSiteStrictMode
+	}
+	if u, err := url.Parse(deps.PublicURL); err == nil && u.Host != "" {
+		s.ownOrigin = u.Scheme + "://" + u.Host
+		// Secure cookies (and the __Host- prefix) need https.
+		s.secureCookies = u.Scheme == "https"
+	}
 	r := chi.NewRouter()
-	r.Use(requestID, accessLog(deps.Logger), recoverer(deps.Logger), securityHeaders(deps.HSTS), limitBody)
+	r.Use(requestID, accessLog(deps.Logger), recoverer(deps.Logger), securityHeaders(deps.HSTS), s.cors, limitBody)
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, r, http.StatusNotFound, "not_found", "")
 	})

@@ -19,6 +19,9 @@ import (
 // signed by the same keys from being accepted as access tokens.
 const tokenType = "at+jwt"
 
+// iatLead is how far in the future a token's iat may be; see Verify.
+const iatLead = time.Second
+
 // ErrInvalid is returned for every verification failure, so callers cannot
 // distinguish a bad signature from an expired or malformed token.
 var ErrInvalid = errors.New("accesstoken: invalid token")
@@ -125,8 +128,11 @@ func (s *Service) Verify(ctx context.Context, token string) (*Claims, error) {
 	if err := parsed.Claims(matches[0].Key, &wc); err != nil {
 		return nil, ErrInvalid
 	}
-	// No leeway: this server issued the token and shares its clock source.
-	if err := wc.ValidateWithLeeway(jwt.Expected{Issuer: s.issuer, Time: s.now()}, 0); err != nil {
+	// Evaluate one second ahead with no leeway. After "revoke all sessions",
+	// new tokens carry iat = tokens_valid_after, which is rounded up to the
+	// next whole second (see service.issueTokens), so iat may lead the clock
+	// by under a second. The cost is that tokens expire one second early.
+	if err := wc.ValidateWithLeeway(jwt.Expected{Issuer: s.issuer, Time: s.now().Add(iatLead)}, 0); err != nil {
 		return nil, ErrInvalid
 	}
 	if wc.Expiry == nil || wc.IssuedAt == nil || len(wc.Audience) != 1 {

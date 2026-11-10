@@ -137,8 +137,16 @@ func TestVerifyRejects(t *testing.T) {
 		}
 	}
 
-	if _, err := New(ks, "https://auth.example.com", at(t0.Add(10*time.Minute+time.Second))).Verify(ctx, good); !errors.Is(err, ErrInvalid) {
+	if _, err := New(ks, "https://auth.example.com", at(t0.Add(10*time.Minute))).Verify(ctx, good); !errors.Is(err, ErrInvalid) {
 		t.Errorf("expired token: got %v", err)
+	}
+	// iat may lead the clock by under a second (tokens minted right after a
+	// "revoke all"), but not by more.
+	if _, err := New(ks, "https://auth.example.com", at(t0.Add(-900*time.Millisecond))).Verify(ctx, good); err != nil {
+		t.Errorf("token with iat 0.9s ahead rejected: %v", err)
+	}
+	if _, err := New(ks, "https://auth.example.com", at(t0.Add(-5*time.Second))).Verify(ctx, good); !errors.Is(err, ErrInvalid) {
+		t.Errorf("token issued 5s in the future accepted: %v", err)
 	}
 	if _, err := New(ks, "https://other.example.com", at(t0.Add(time.Minute))).Verify(ctx, good); !errors.Is(err, ErrInvalid) {
 		t.Errorf("wrong issuer: got %v", err)
