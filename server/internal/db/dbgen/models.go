@@ -314,6 +314,7 @@ type User struct {
 	DeletedAt        *time.Time
 	AdminRole        *string
 	ProjectID        uuid.UUID
+	PhoneVerifiedAt  *time.Time
 }
 
 type UserRole struct {

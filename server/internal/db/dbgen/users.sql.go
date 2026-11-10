@@ -60,7 +60,7 @@ INSERT INTO users (id, project_id, email, email_verified_at, phone, display_name
                    public_metadata, private_metadata, server_metadata, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
         $10, $11, $12, $13, $13)
-RETURNING id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id
+RETURNING id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id, phone_verified_at
 `
 
 type CreateUserParams struct {
@@ -114,6 +114,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.DeletedAt,
 		&i.AdminRole,
 		&i.ProjectID,
+		&i.PhoneVerifiedAt,
 	)
 	return i, err
 }
@@ -236,7 +237,7 @@ func (q *Queries) GetIdentityByProviderSubject(ctx context.Context, arg GetIdent
 }
 
 const getLiveUserByEmail = `-- name: GetLiveUserByEmail :one
-SELECT id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id FROM users WHERE project_id = $1 AND email = $2 AND deleted_at IS NULL
+SELECT id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id, phone_verified_at FROM users WHERE project_id = $1 AND email = $2 AND deleted_at IS NULL
 `
 
 type GetLiveUserByEmailParams struct {
@@ -265,6 +266,7 @@ func (q *Queries) GetLiveUserByEmail(ctx context.Context, arg GetLiveUserByEmail
 		&i.DeletedAt,
 		&i.AdminRole,
 		&i.ProjectID,
+		&i.PhoneVerifiedAt,
 	)
 	return i, err
 }
@@ -288,7 +290,7 @@ func (q *Queries) GetPasswordCredential(ctx context.Context, userID uuid.UUID) (
 }
 
 const getUser = `-- name: GetUser :one
-SELECT id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id FROM users WHERE id = $1 AND project_id = $2
+SELECT id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id, phone_verified_at FROM users WHERE id = $1 AND project_id = $2
 `
 
 type GetUserParams struct {
@@ -317,12 +319,49 @@ func (q *Queries) GetUser(ctx context.Context, arg GetUserParams) (User, error) 
 		&i.DeletedAt,
 		&i.AdminRole,
 		&i.ProjectID,
+		&i.PhoneVerifiedAt,
+	)
+	return i, err
+}
+
+const getUserByVerifiedPhone = `-- name: GetUserByVerifiedPhone :one
+SELECT id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id, phone_verified_at FROM users
+WHERE project_id = $1 AND phone = $2 AND phone_verified_at IS NOT NULL AND deleted_at IS NULL
+`
+
+type GetUserByVerifiedPhoneParams struct {
+	ProjectID uuid.UUID
+	Phone     *string
+}
+
+func (q *Queries) GetUserByVerifiedPhone(ctx context.Context, arg GetUserByVerifiedPhoneParams) (User, error) {
+	row := q.db.QueryRow(ctx, getUserByVerifiedPhone, arg.ProjectID, arg.Phone)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.EmailVerifiedAt,
+		&i.Phone,
+		&i.DisplayName,
+		&i.AvatarUrl,
+		&i.Locale,
+		&i.Status,
+		&i.PublicMetadata,
+		&i.PrivateMetadata,
+		&i.ServerMetadata,
+		&i.TokensValidAfter,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+		&i.AdminRole,
+		&i.ProjectID,
+		&i.PhoneVerifiedAt,
 	)
 	return i, err
 }
 
 const getUserForUpdate = `-- name: GetUserForUpdate :one
-SELECT id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id FROM users WHERE id = $1 AND project_id = $2 FOR UPDATE
+SELECT id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id, phone_verified_at FROM users WHERE id = $1 AND project_id = $2 FOR UPDATE
 `
 
 type GetUserForUpdateParams struct {
@@ -351,6 +390,7 @@ func (q *Queries) GetUserForUpdate(ctx context.Context, arg GetUserForUpdatePara
 		&i.DeletedAt,
 		&i.AdminRole,
 		&i.ProjectID,
+		&i.PhoneVerifiedAt,
 	)
 	return i, err
 }
@@ -395,7 +435,7 @@ func (q *Queries) ImportPasswordCredential(ctx context.Context, arg ImportPasswo
 }
 
 const listAllUsersPage = `-- name: ListAllUsersPage :many
-SELECT id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id FROM users
+SELECT id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id, phone_verified_at FROM users
 WHERE project_id = $1
   AND ($2::timestamptz IS NULL
        OR (created_at, id) > ($2, $3::uuid))
@@ -443,6 +483,7 @@ func (q *Queries) ListAllUsersPage(ctx context.Context, arg ListAllUsersPagePara
 			&i.DeletedAt,
 			&i.AdminRole,
 			&i.ProjectID,
+			&i.PhoneVerifiedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -573,7 +614,7 @@ func (q *Queries) ListUserRevocationsSince(ctx context.Context, arg ListUserRevo
 }
 
 const listUsers = `-- name: ListUsers :many
-SELECT u.id, u.email, u.email_verified_at, u.phone, u.display_name, u.avatar_url, u.locale, u.status, u.public_metadata, u.private_metadata, u.server_metadata, u.tokens_valid_after, u.created_at, u.updated_at, u.deleted_at, u.admin_role, u.project_id FROM users u
+SELECT u.id, u.email, u.email_verified_at, u.phone, u.display_name, u.avatar_url, u.locale, u.status, u.public_metadata, u.private_metadata, u.server_metadata, u.tokens_valid_after, u.created_at, u.updated_at, u.deleted_at, u.admin_role, u.project_id, u.phone_verified_at FROM users u
 WHERE u.project_id = $1
   AND (CASE WHEN $2::text IS NULL THEN u.deleted_at IS NULL ELSE u.status = $2 END)
   AND ($3::uuid IS NULL OR u.id = $3)
@@ -640,6 +681,7 @@ func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]User, e
 			&i.DeletedAt,
 			&i.AdminRole,
 			&i.ProjectID,
+			&i.PhoneVerifiedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -657,7 +699,7 @@ UPDATE users SET
     status = CASE WHEN status = 'unverified' THEN 'active' ELSE status END,
     updated_at = $1
 WHERE id = $2 AND deleted_at IS NULL
-RETURNING id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id
+RETURNING id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id, phone_verified_at
 `
 
 type MarkUserEmailVerifiedParams struct {
@@ -686,6 +728,7 @@ func (q *Queries) MarkUserEmailVerified(ctx context.Context, arg MarkUserEmailVe
 		&i.DeletedAt,
 		&i.AdminRole,
 		&i.ProjectID,
+		&i.PhoneVerifiedAt,
 	)
 	return i, err
 }
@@ -719,6 +762,50 @@ func (q *Queries) SetUserTokensValidAfter(ctx context.Context, arg SetUserTokens
 	return err
 }
 
+const setUserVerifiedPhone = `-- name: SetUserVerifiedPhone :one
+UPDATE users SET phone = $1, phone_verified_at = $2, updated_at = $2
+WHERE id = $3 AND project_id = $4 AND deleted_at IS NULL
+RETURNING id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id, phone_verified_at
+`
+
+type SetUserVerifiedPhoneParams struct {
+	Phone     *string
+	Now       *time.Time
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+}
+
+func (q *Queries) SetUserVerifiedPhone(ctx context.Context, arg SetUserVerifiedPhoneParams) (User, error) {
+	row := q.db.QueryRow(ctx, setUserVerifiedPhone,
+		arg.Phone,
+		arg.Now,
+		arg.ID,
+		arg.ProjectID,
+	)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.EmailVerifiedAt,
+		&i.Phone,
+		&i.DisplayName,
+		&i.AvatarUrl,
+		&i.Locale,
+		&i.Status,
+		&i.PublicMetadata,
+		&i.PrivateMetadata,
+		&i.ServerMetadata,
+		&i.TokensValidAfter,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.DeletedAt,
+		&i.AdminRole,
+		&i.ProjectID,
+		&i.PhoneVerifiedAt,
+	)
+	return i, err
+}
+
 const softDeleteUser = `-- name: SoftDeleteUser :execrows
 UPDATE users SET status = 'deleted', deleted_at = $1, updated_at = $1
 WHERE id = $2 AND project_id = $3 AND deleted_at IS NULL
@@ -743,6 +830,8 @@ UPDATE users SET
     email             = CASE WHEN $1::bool THEN $2 ELSE email END,
     email_verified_at = CASE WHEN $3::bool THEN $4 ELSE email_verified_at END,
     phone             = CASE WHEN $5::bool THEN $6 ELSE phone END,
+    -- A new number is not verified, whoever sets it.
+    phone_verified_at = CASE WHEN $5::bool AND $6 IS DISTINCT FROM phone THEN NULL ELSE phone_verified_at END,
     display_name      = CASE WHEN $7::bool THEN $8 ELSE display_name END,
     avatar_url        = CASE WHEN $9::bool THEN $10 ELSE avatar_url END,
     locale            = CASE WHEN $11::bool THEN $12 ELSE locale END,
@@ -752,7 +841,7 @@ UPDATE users SET
     server_metadata   = CASE WHEN $19::bool THEN $20 ELSE server_metadata END,
     updated_at        = $21
 WHERE id = $22 AND project_id = $23 AND deleted_at IS NULL
-RETURNING id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id
+RETURNING id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id, phone_verified_at
 `
 
 type UpdateUserParams struct {
@@ -826,6 +915,7 @@ func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) (User, e
 		&i.DeletedAt,
 		&i.AdminRole,
 		&i.ProjectID,
+		&i.PhoneVerifiedAt,
 	)
 	return i, err
 }

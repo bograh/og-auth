@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 
@@ -46,7 +47,27 @@ type Config struct {
 	Audit     Audit    `yaml:"audit"`
 	WebAuthn  WebAuthn `yaml:"webauthn"`
 	Email     Email    `yaml:"email"`
+	SMS       SMS      `yaml:"sms"`
 	Log       Log      `yaml:"log"`
+}
+
+var e164 = regexp.MustCompile(`^\+[1-9][0-9]{6,14}$`)
+
+// SMS configures text messages for one-time sign-in codes (AUTH-5).
+type SMS struct {
+	// Provider is "" (no SMS) or "twilio".
+	Provider string `yaml:"provider"`
+	// From is the sending number, in E.164 form.
+	From   string `yaml:"from"`
+	Twilio Twilio `yaml:"twilio"`
+}
+
+// Twilio configures the Twilio SMS provider.
+type Twilio struct {
+	AccountSID string `yaml:"account_sid"`
+	AuthToken  Secret `yaml:"auth_token"`
+	// BaseURL overrides https://api.twilio.com (tests).
+	BaseURL string `yaml:"base_url"`
 }
 
 // Security configures password hashing, breach checks, cookies and proxies.
@@ -342,6 +363,18 @@ func (c *Config) Validate() error {
 
 	if c.Security.WebhookAllowPrivate && c.Env == EnvProduction {
 		fail("security.webhook_allow_private", "must not be enabled in production")
+	}
+	switch c.SMS.Provider {
+	case "":
+	case "twilio":
+		if c.SMS.Twilio.AccountSID == "" || c.SMS.Twilio.AuthToken.IsZero() {
+			fail("sms.twilio", "account_sid and auth_token (OGAUTH_SMS_TWILIO_AUTH_TOKEN) are required")
+		}
+		if !e164.MatchString(c.SMS.From) {
+			fail("sms.from", "must be the sending number in E.164 form, e.g. +15550100000")
+		}
+	default:
+		fail("sms.provider", "must be empty or twilio")
 	}
 	if c.Audit.Retention != 0 && c.Audit.Retention < 24*time.Hour {
 		fail("audit.retention", "must be 0 (keep forever) or at least 24h")

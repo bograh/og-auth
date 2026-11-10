@@ -30,6 +30,7 @@ const (
 	KindIdentityLinked  = "identity_linked"
 	KindNewDevice       = "new_device"
 	KindOrgInvitation   = "org_invitation"
+	KindSignInCode      = "sign_in_code"
 )
 
 // Message is a rendered email.
@@ -94,6 +95,11 @@ var defaults = map[string]tmpl{
 		"Your sign-in link for {{.AppName}}",
 		"Use this link to sign in to {{.AppName}}. It expires in {{.ExpiresIn}} and works once.\n\nIf you didn't ask for it, ignore this email; nobody can sign in without the link.",
 		"Sign in",
+	},
+	KindSignInCode: {
+		"Your {{.AppName}} sign-in code",
+		"Your sign-in code for {{.AppName}} is {{.Detail}}. It expires in {{.ExpiresIn}}.\n\nIf you didn't ask for it, ignore this email; nobody can sign in without the code.",
+		"",
 	},
 	KindIdentityLinked: {
 		"A new sign-in method was added to your {{.AppName}} account",

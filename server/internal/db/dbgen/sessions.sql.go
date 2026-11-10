@@ -533,7 +533,7 @@ func (q *Queries) ListLiveSessionsForLimit(ctx context.Context, arg ListLiveSess
 }
 
 const listOperators = `-- name: ListOperators :many
-SELECT id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id FROM users
+SELECT id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id, phone_verified_at FROM users
 WHERE project_id = '00000000-0000-0000-0000-000000000001' AND admin_role IS NOT NULL AND deleted_at IS NULL
 ORDER BY created_at
 `
@@ -566,6 +566,7 @@ func (q *Queries) ListOperators(ctx context.Context) ([]User, error) {
 			&i.DeletedAt,
 			&i.AdminRole,
 			&i.ProjectID,
+			&i.PhoneVerifiedAt,
 		); err != nil {
 			return nil, err
 		}

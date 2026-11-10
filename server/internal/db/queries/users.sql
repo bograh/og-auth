@@ -19,6 +19,8 @@ UPDATE users SET
     email             = CASE WHEN @set_email::bool THEN @email ELSE email END,
     email_verified_at = CASE WHEN @set_email_verified_at::bool THEN sqlc.narg('email_verified_at') ELSE email_verified_at END,
     phone             = CASE WHEN @set_phone::bool THEN sqlc.narg('phone') ELSE phone END,
+    -- A new number is not verified, whoever sets it.
+    phone_verified_at = CASE WHEN @set_phone::bool AND sqlc.narg('phone') IS DISTINCT FROM phone THEN NULL ELSE phone_verified_at END,
     display_name      = CASE WHEN @set_display_name::bool THEN sqlc.narg('display_name') ELSE display_name END,
     avatar_url        = CASE WHEN @set_avatar_url::bool THEN sqlc.narg('avatar_url') ELSE avatar_url END,
     locale            = CASE WHEN @set_locale::bool THEN sqlc.narg('locale') ELSE locale END,
@@ -142,3 +144,12 @@ WHERE project_id = @project_id
 ORDER BY created_at, id
 LIMIT @lim;
 
+
+-- name: GetUserByVerifiedPhone :one
+SELECT * FROM users
+WHERE project_id = @project_id AND phone = @phone AND phone_verified_at IS NOT NULL AND deleted_at IS NULL;
+
+-- name: SetUserVerifiedPhone :one
+UPDATE users SET phone = @phone, phone_verified_at = @now, updated_at = @now
+WHERE id = @id AND project_id = @project_id AND deleted_at IS NULL
+RETURNING *;

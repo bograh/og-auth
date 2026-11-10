@@ -1073,7 +1073,7 @@ func (q *Queries) ListSAMLConnections(ctx context.Context, projectID uuid.UUID) 
 }
 
 const listUsersInDomains = `-- name: ListUsersInDomains :many
-SELECT id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id FROM users
+SELECT id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id, phone_verified_at FROM users
 WHERE project_id = $1 AND deleted_at IS NULL
   AND split_part(email::text, '@', 2) = ANY ($2::text[])
   AND ($3::text IS NULL OR email = $3)
@@ -1123,6 +1123,7 @@ func (q *Queries) ListUsersInDomains(ctx context.Context, arg ListUsersInDomains
 			&i.DeletedAt,
 			&i.AdminRole,
 			&i.ProjectID,
+			&i.PhoneVerifiedAt,
 		); err != nil {
 			return nil, err
 		}
