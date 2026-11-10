@@ -6,14 +6,14 @@
 package echoogauth
 
 import (
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 
 	ogauth "github.com/og-auth/og-auth-go"
 )
 
 const claimsKey = "ogauth.claims"
 
-func reject(c echo.Context, e *ogauth.AuthError) error {
+func reject(c *echo.Context, e *ogauth.AuthError) error {
 	h := c.Response().Header()
 	if e.Challenge != "" {
 		h.Set("WWW-Authenticate", e.Challenge)
@@ -29,7 +29,7 @@ func reject(c echo.Context, e *ogauth.AuthError) error {
 // Middleware requires a valid access token.
 func Middleware(v *ogauth.Verifier) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
-		return func(c echo.Context) error {
+		return func(c *echo.Context) error {
 			claims, aerr := v.Authenticate(c.Request().Context(), c.Request().Header.Get("Authorization"))
 			if aerr != nil {
 				return reject(c, aerr)
@@ -42,14 +42,14 @@ func Middleware(v *ogauth.Verifier) echo.MiddlewareFunc {
 }
 
 // Claims returns the verified claims, or nil outside Middleware.
-func Claims(c echo.Context) *ogauth.Claims {
+func Claims(c *echo.Context) *ogauth.Claims {
 	claims, _ := c.Get(claimsKey).(*ogauth.Claims)
 	return claims
 }
 
 func require(check ogauth.Check) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
-		return func(c echo.Context) error {
+		return func(c *echo.Context) error {
 			claims := Claims(c)
 			if claims == nil {
 				return reject(c, &ogauth.AuthError{Status: 401, Code: "unauthenticated", Detail: "Send an access token in the Authorization header.", Challenge: "Bearer"})

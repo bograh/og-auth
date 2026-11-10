@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/labstack/echo/v4"
+	"github.com/labstack/echo/v5"
 
 	echoogauth "github.com/og-auth/og-auth-go/echo"
 	"github.com/og-auth/og-auth-go/ogauthtest"
@@ -64,7 +64,7 @@ func TestEcho(t *testing.T) {
 	srv := ogauthtest.NewServer(t)
 	e := echo.New()
 	e.Use(echoogauth.Middleware(srv.Verifier(t)))
-	me := func(c echo.Context) error { return c.String(200, echoogauth.Claims(c).Subject) }
+	me := func(c *echo.Context) error { return c.String(200, echoogauth.Claims(c).Subject) }
 	e.GET("/me", me)
 	e.GET("/admin", me, echoogauth.RequireRole("admin"))
 	run(t, echoHarness{e}, srv)

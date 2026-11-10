@@ -63,7 +63,7 @@ dependencies:
 
 ```go
 import ginogauth "github.com/og-auth/og-auth-go/gin"     // r.Use(ginogauth.Middleware(v)); ginogauth.Claims(c)
-import echoogauth "github.com/og-auth/og-auth-go/echo"   // e.Use(echoogauth.Middleware(v))
+import echoogauth "github.com/og-auth/og-auth-go/echo"   // e.Use(echoogauth.Middleware(v)) (Echo v5)
 import fiberogauth "github.com/og-auth/og-auth-go/fiber" // app.Use(fiberogauth.Middleware(v)) (Fiber v3)
 ```
 
