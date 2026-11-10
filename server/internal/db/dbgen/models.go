@@ -239,6 +239,7 @@ type SamlConnection struct {
 	Enabled         bool
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
+	ScimTokenHash   []byte
 }
 
 type SamlConnectionDomain struct {

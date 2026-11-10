@@ -205,3 +205,25 @@ SELECT domain, connection_id FROM saml_connection_domains WHERE project_id = @pr
 -- name: GetSAMLConnectionByDomain :one
 SELECT c.* FROM saml_connection_domains d JOIN saml_connections c ON c.id = d.connection_id
 WHERE d.project_id = @project_id AND d.domain = @domain;
+
+-- name: SetSCIMToken :exec
+UPDATE saml_connections SET scim_token_hash = sqlc.narg('scim_token_hash'), updated_at = @now
+WHERE id = @id AND project_id = @project_id;
+
+-- name: GetSAMLConnectionBySCIMToken :one
+SELECT * FROM saml_connections WHERE scim_token_hash = @scim_token_hash AND enabled;
+
+-- name: ListUsersInDomains :many
+-- SCIM: a connection's users, oldest first, optionally one address.
+SELECT * FROM users
+WHERE project_id = @project_id AND deleted_at IS NULL
+  AND split_part(email::text, '@', 2) = ANY (@domains::text[])
+  AND (sqlc.narg('email')::text IS NULL OR email = sqlc.narg('email'))
+ORDER BY created_at, id
+LIMIT @lim OFFSET @off;
+
+-- name: CountUsersInDomains :one
+SELECT count(*) FROM users
+WHERE project_id = @project_id AND deleted_at IS NULL
+  AND split_part(email::text, '@', 2) = ANY (@domains::text[])
+  AND (sqlc.narg('email')::text IS NULL OR email = sqlc.narg('email'));
