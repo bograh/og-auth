@@ -53,6 +53,11 @@ tags:
     description: |
       SAML 2.0 single sign-on (service provider). SP-initiated only: the app
       starts sign-in, and the IdP's response must answer that request.
+  - name: scim
+    description: |
+      SCIM 2.0 provisioning (RFC 7644) for the IdP behind a SAML connection.
+      Base URL `/scim/v2`; authenticate with the connection's SCIM token.
+      The token sees only users whose email is in the connection's domains.
   - name: oidc
     description: |
       Og-Auth as an OpenID Connect provider: third-party relying parties
@@ -2452,6 +2457,195 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /scim/v2/ServiceProviderConfig:
+    get:
+      tags: [scim]
+      operationId: scimServiceProviderConfig
+      summary: SCIM capabilities
+      security: [{ scimToken: [] }]
+      responses:
+        "200":
+          description: RFC 7643 §5.
+          content:
+            application/scim+json:
+              schema: { type: object, additionalProperties: true }
+        "401": { $ref: "#/components/responses/ScimError" }
+
+  /scim/v2/ResourceTypes:
+    get:
+      tags: [scim]
+      operationId: scimResourceTypes
+      summary: SCIM resource types
+      security: [{ scimToken: [] }]
+      responses:
+        "200":
+          description: RFC 7643 §6.
+          content:
+            application/scim+json:
+              schema: { type: object, additionalProperties: true }
+        "401": { $ref: "#/components/responses/ScimError" }
+
+  /scim/v2/Schemas:
+    get:
+      tags: [scim]
+      operationId: scimSchemas
+      summary: SCIM schemas
+      security: [{ scimToken: [] }]
+      responses:
+        "200":
+          description: RFC 7643 §7.
+          content:
+            application/scim+json:
+              schema: { type: object, additionalProperties: true }
+        "401": { $ref: "#/components/responses/ScimError" }
+
+  /scim/v2/Users:
+    get:
+      tags: [scim]
+      operationId: scimListUsers
+      summary: List or find users
+      description: Supports `filter=userName eq "..."`, `startIndex` and `count`.
+      security: [{ scimToken: [] }]
+      parameters:
+        - { name: filter, in: query, schema: { type: string } }
+        - { name: startIndex, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: count, in: query, schema: { type: integer, minimum: 0, maximum: 200 } }
+      responses:
+        "200":
+          description: A ListResponse.
+          content:
+            application/scim+json:
+              schema: { type: object, additionalProperties: true }
+        "400": { $ref: "#/components/responses/ScimError" }
+        "401": { $ref: "#/components/responses/ScimError" }
+    post:
+      tags: [scim]
+      operationId: scimCreateUser
+      summary: Provision a user
+      security: [{ scimToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/scim+json:
+            schema: { $ref: "#/components/schemas/ScimUser" }
+          application/json:
+            schema: { $ref: "#/components/schemas/ScimUser" }
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/scim+json:
+              schema: { $ref: "#/components/schemas/ScimUser" }
+        "400": { $ref: "#/components/responses/ScimError" }
+        "401": { $ref: "#/components/responses/ScimError" }
+        "409": { $ref: "#/components/responses/ScimError" }
+
+  /scim/v2/Users/{user_id}:
+    parameters:
+      - $ref: "#/components/parameters/UserId"
+    get:
+      tags: [scim]
+      operationId: scimGetUser
+      summary: Get a user
+      security: [{ scimToken: [] }]
+      responses:
+        "200":
+          description: The user.
+          content:
+            application/scim+json:
+              schema: { $ref: "#/components/schemas/ScimUser" }
+        "401": { $ref: "#/components/responses/ScimError" }
+        "404": { $ref: "#/components/responses/ScimError" }
+    put:
+      tags: [scim]
+      operationId: scimReplaceUser
+      summary: Replace a user
+      security: [{ scimToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/scim+json:
+            schema: { $ref: "#/components/schemas/ScimUser" }
+          application/json:
+            schema: { $ref: "#/components/schemas/ScimUser" }
+      responses:
+        "200":
+          description: The user.
+          content:
+            application/scim+json:
+              schema: { $ref: "#/components/schemas/ScimUser" }
+        "400": { $ref: "#/components/responses/ScimError" }
+        "401": { $ref: "#/components/responses/ScimError" }
+        "404": { $ref: "#/components/responses/ScimError" }
+        "409": { $ref: "#/components/responses/ScimError" }
+    patch:
+      tags: [scim]
+      operationId: scimPatchUser
+      summary: Update a user
+      description: "`active: false` disables the account and signs it out everywhere."
+      security: [{ scimToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/scim+json:
+            schema: { $ref: "#/components/schemas/ScimPatch" }
+          application/json:
+            schema: { $ref: "#/components/schemas/ScimPatch" }
+      responses:
+        "200":
+          description: The user.
+          content:
+            application/scim+json:
+              schema: { $ref: "#/components/schemas/ScimUser" }
+        "400": { $ref: "#/components/responses/ScimError" }
+        "401": { $ref: "#/components/responses/ScimError" }
+        "404": { $ref: "#/components/responses/ScimError" }
+    delete:
+      tags: [scim]
+      operationId: scimDeleteUser
+      summary: Delete a user
+      security: [{ scimToken: [] }]
+      responses:
+        "204": { description: Deleted. }
+        "401": { $ref: "#/components/responses/ScimError" }
+        "404": { $ref: "#/components/responses/ScimError" }
+
+  /v1/admin/sso/connections/{connection_id}/scim-token:
+    parameters:
+      - $ref: "#/components/parameters/ConnectionId"
+    post:
+      tags: [admin-config]
+      operationId: adminIssueSCIMToken
+      summary: Issue a SCIM token
+      description: Shown once; replaces any previous token. Scope `providers:write`.
+      security: *adminSecurity
+      responses:
+        "200":
+          description: The token and base URL for the IdP.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [token, base_url]
+                properties:
+                  token: { type: string }
+                  base_url: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [admin-config]
+      operationId: adminDisableSCIM
+      summary: Turn SCIM provisioning off
+      security: *adminSecurity
+      responses:
+        "204": { description: Disabled. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /v1/admin/projects:
     get:
       tags: [admin-projects]
@@ -2768,6 +2962,10 @@ components:
         `projects:manage`. `signing_keys:rotate`, `operators:write` and
         `projects:manage` act on the whole deployment and are only
         available to keys in the default project.
+    scimToken:
+      type: http
+      scheme: bearer
+      description: A SAML connection's SCIM token (`scim_...`), shown once when issued.
     refreshCookie:
       type: apiKey
       in: cookie
@@ -2967,6 +3165,18 @@ components:
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
+    ScimError:
+      description: RFC 7644 §3.12 error.
+      content:
+        application/scim+json:
+          schema:
+            type: object
+            required: [schemas, status]
+            properties:
+              schemas: { type: array, items: { type: string } }
+              status: { type: string }
+              scimType: { type: string }
+              detail: { type: string }
     TooManyRequests:
       description: Rate limited.
       headers:
@@ -4057,11 +4267,45 @@ components:
         email_attribute: { type: [string, "null"] }
         org_id: { type: [string, "null"], format: uuid }
         enabled: { type: boolean }
+        scim_enabled: { type: boolean }
+        scim_base_url: { type: string }
         sp_entity_id: { type: string, description: Give these three to the IdP admin. }
         acs_url: { type: string }
         metadata_url: { type: string }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    ScimUser:
+      type: object
+      additionalProperties: true
+      description: RFC 7643 §4.1 User. Og-Auth manages userName (the email), name, displayName, externalId and active.
+      properties:
+        schemas: { type: array, items: { type: string } }
+        id: { type: string }
+        externalId: { type: string }
+        userName: { type: string }
+        displayName: { type: string }
+        active: { type: boolean }
+        name:
+          type: object
+          properties:
+            givenName: { type: string }
+            familyName: { type: string }
+            formatted: { type: string }
+    ScimPatch:
+      type: object
+      required: [Operations]
+      additionalProperties: true
+      properties:
+        schemas: { type: array, items: { type: string } }
+        Operations:
+          type: array
+          items:
+            type: object
+            required: [op]
+            properties:
+              op: { type: string }
+              path: { type: string }
+              value: {}
     SAMLConnectionList:
       type: object
       required: [data]

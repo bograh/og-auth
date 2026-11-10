@@ -61,6 +61,7 @@ func (s *Server) toSAMLConnection(c service.SAMLConnection) api.SAMLConnection {
 	return api.SAMLConnection{
 		Id: c.ID, Name: c.Name, Domains: c.Domains, IdpEntityId: c.IdpEntityID, IdpSsoUrl: c.IdpSsoUrl,
 		EmailAttribute: c.EmailAttribute, OrgId: c.OrgID, Enabled: c.Enabled,
+		ScimEnabled: boolPtr(c.ScimTokenHash != nil), ScimBaseUrl: strPtrOf(s.deps.Service.SCIMBaseURL()),
 		SpEntityId: entity, AcsUrl: acs, MetadataUrl: md, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
 	}
 }
@@ -155,3 +156,5 @@ func (s *Server) AdminDeleteSAMLConnection(w http.ResponseWriter, r *http.Reques
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+func strPtrOf(v string) *string { return &v }
