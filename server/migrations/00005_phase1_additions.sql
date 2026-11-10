@@ -12,12 +12,7 @@ CREATE INDEX users_tokens_valid_after_idx ON users (tokens_valid_after) WHERE to
 -- picks the action up from the query string on that page.
 ALTER TABLE apps ADD COLUMN app_url text;
 
--- Guesses made against an MFA factor since its last success; used to slow
--- down brute force independently of Redis.
-ALTER TABLE mfa_factors ADD COLUMN failed_attempts integer NOT NULL DEFAULT 0;
-
 -- +goose Down
-ALTER TABLE mfa_factors DROP COLUMN failed_attempts;
 ALTER TABLE apps DROP COLUMN app_url;
 DROP INDEX users_tokens_valid_after_idx;
 DROP INDEX users_email_prefix_idx;

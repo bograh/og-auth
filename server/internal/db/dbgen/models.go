@@ -88,7 +88,6 @@ type MfaFactor struct {
 	VerifiedAt      *time.Time
 	LastUsedAt      *time.Time
 	CreatedAt       time.Time
-	FailedAttempts  int32
 }
 
 type OauthProvider struct {

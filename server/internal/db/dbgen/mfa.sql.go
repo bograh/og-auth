@@ -26,7 +26,7 @@ func (q *Queries) CountVerifiedTotpFactors(ctx context.Context, userID uuid.UUID
 const createMfaFactor = `-- name: CreateMfaFactor :one
 INSERT INTO mfa_factors (id, user_id, type, secret_encrypted, name, verified_at, created_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, user_id, type, secret_encrypted, public_key, sign_count, name, verified_at, last_used_at, created_at, failed_attempts
+RETURNING id, user_id, type, secret_encrypted, public_key, sign_count, name, verified_at, last_used_at, created_at
 `
 
 type CreateMfaFactorParams struct {
@@ -61,7 +61,6 @@ func (q *Queries) CreateMfaFactor(ctx context.Context, arg CreateMfaFactorParams
 		&i.VerifiedAt,
 		&i.LastUsedAt,
 		&i.CreatedAt,
-		&i.FailedAttempts,
 	)
 	return i, err
 }
@@ -107,7 +106,7 @@ func (q *Queries) DeleteUnverifiedTotpFactors(ctx context.Context, userID uuid.U
 }
 
 const getMfaFactor = `-- name: GetMfaFactor :one
-SELECT id, user_id, type, secret_encrypted, public_key, sign_count, name, verified_at, last_used_at, created_at, failed_attempts FROM mfa_factors WHERE id = $1 AND user_id = $2
+SELECT id, user_id, type, secret_encrypted, public_key, sign_count, name, verified_at, last_used_at, created_at FROM mfa_factors WHERE id = $1 AND user_id = $2
 `
 
 type GetMfaFactorParams struct {
@@ -129,13 +128,12 @@ func (q *Queries) GetMfaFactor(ctx context.Context, arg GetMfaFactorParams) (Mfa
 		&i.VerifiedAt,
 		&i.LastUsedAt,
 		&i.CreatedAt,
-		&i.FailedAttempts,
 	)
 	return i, err
 }
 
 const getMfaFactorForUpdate = `-- name: GetMfaFactorForUpdate :one
-SELECT id, user_id, type, secret_encrypted, public_key, sign_count, name, verified_at, last_used_at, created_at, failed_attempts FROM mfa_factors WHERE id = $1 AND user_id = $2 FOR UPDATE
+SELECT id, user_id, type, secret_encrypted, public_key, sign_count, name, verified_at, last_used_at, created_at FROM mfa_factors WHERE id = $1 AND user_id = $2 FOR UPDATE
 `
 
 type GetMfaFactorForUpdateParams struct {
@@ -157,22 +155,12 @@ func (q *Queries) GetMfaFactorForUpdate(ctx context.Context, arg GetMfaFactorFor
 		&i.VerifiedAt,
 		&i.LastUsedAt,
 		&i.CreatedAt,
-		&i.FailedAttempts,
 	)
 	return i, err
 }
 
-const incrementMfaFactorFailures = `-- name: IncrementMfaFactorFailures :exec
-UPDATE mfa_factors SET failed_attempts = failed_attempts + 1 WHERE id = $1
-`
-
-func (q *Queries) IncrementMfaFactorFailures(ctx context.Context, id uuid.UUID) error {
-	_, err := q.db.Exec(ctx, incrementMfaFactorFailures, id)
-	return err
-}
-
 const listMfaFactors = `-- name: ListMfaFactors :many
-SELECT id, user_id, type, secret_encrypted, public_key, sign_count, name, verified_at, last_used_at, created_at, failed_attempts FROM mfa_factors WHERE user_id = $1 ORDER BY created_at
+SELECT id, user_id, type, secret_encrypted, public_key, sign_count, name, verified_at, last_used_at, created_at FROM mfa_factors WHERE user_id = $1 ORDER BY created_at
 `
 
 func (q *Queries) ListMfaFactors(ctx context.Context, userID uuid.UUID) ([]MfaFactor, error) {
@@ -195,7 +183,6 @@ func (q *Queries) ListMfaFactors(ctx context.Context, userID uuid.UUID) ([]MfaFa
 			&i.VerifiedAt,
 			&i.LastUsedAt,
 			&i.CreatedAt,
-			&i.FailedAttempts,
 		); err != nil {
 			return nil, err
 		}
@@ -208,7 +195,7 @@ func (q *Queries) ListMfaFactors(ctx context.Context, userID uuid.UUID) ([]MfaFa
 }
 
 const listVerifiedMfaFactorsForUpdate = `-- name: ListVerifiedMfaFactorsForUpdate :many
-SELECT id, user_id, type, secret_encrypted, public_key, sign_count, name, verified_at, last_used_at, created_at, failed_attempts FROM mfa_factors
+SELECT id, user_id, type, secret_encrypted, public_key, sign_count, name, verified_at, last_used_at, created_at FROM mfa_factors
 WHERE user_id = $1 AND type = $2 AND verified_at IS NOT NULL
 ORDER BY created_at
 FOR UPDATE
@@ -239,7 +226,6 @@ func (q *Queries) ListVerifiedMfaFactorsForUpdate(ctx context.Context, arg ListV
 			&i.VerifiedAt,
 			&i.LastUsedAt,
 			&i.CreatedAt,
-			&i.FailedAttempts,
 		); err != nil {
 			return nil, err
 		}
@@ -252,23 +238,23 @@ func (q *Queries) ListVerifiedMfaFactorsForUpdate(ctx context.Context, arg ListV
 }
 
 const markMfaFactorUsed = `-- name: MarkMfaFactorUsed :exec
-UPDATE mfa_factors SET last_used_at = $1, failed_attempts = 0 WHERE id = $2
+UPDATE mfa_factors SET last_used_at = $1 WHERE id = $2
 `
 
 type MarkMfaFactorUsedParams struct {
-	Now *time.Time
-	ID  uuid.UUID
+	LastUsedAt *time.Time
+	ID         uuid.UUID
 }
 
 func (q *Queries) MarkMfaFactorUsed(ctx context.Context, arg MarkMfaFactorUsedParams) error {
-	_, err := q.db.Exec(ctx, markMfaFactorUsed, arg.Now, arg.ID)
+	_, err := q.db.Exec(ctx, markMfaFactorUsed, arg.LastUsedAt, arg.ID)
 	return err
 }
 
 const markMfaFactorVerified = `-- name: MarkMfaFactorVerified :one
-UPDATE mfa_factors SET verified_at = $1, last_used_at = $1, failed_attempts = 0
+UPDATE mfa_factors SET verified_at = $1, last_used_at = $1
 WHERE id = $2 AND verified_at IS NULL
-RETURNING id, user_id, type, secret_encrypted, public_key, sign_count, name, verified_at, last_used_at, created_at, failed_attempts
+RETURNING id, user_id, type, secret_encrypted, public_key, sign_count, name, verified_at, last_used_at, created_at
 `
 
 type MarkMfaFactorVerifiedParams struct {
@@ -290,7 +276,6 @@ func (q *Queries) MarkMfaFactorVerified(ctx context.Context, arg MarkMfaFactorVe
 		&i.VerifiedAt,
 		&i.LastUsedAt,
 		&i.CreatedAt,
-		&i.FailedAttempts,
 	)
 	return i, err
 }

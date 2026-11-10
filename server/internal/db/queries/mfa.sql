@@ -22,15 +22,12 @@ FOR UPDATE;
 SELECT count(*) FROM mfa_factors WHERE user_id = @user_id AND type = 'totp' AND verified_at IS NOT NULL;
 
 -- name: MarkMfaFactorVerified :one
-UPDATE mfa_factors SET verified_at = @now, last_used_at = @now, failed_attempts = 0
+UPDATE mfa_factors SET verified_at = @now, last_used_at = @now
 WHERE id = @id AND verified_at IS NULL
 RETURNING *;
 
 -- name: MarkMfaFactorUsed :exec
-UPDATE mfa_factors SET last_used_at = @now, failed_attempts = 0 WHERE id = @id;
-
--- name: IncrementMfaFactorFailures :exec
-UPDATE mfa_factors SET failed_attempts = failed_attempts + 1 WHERE id = @id;
+UPDATE mfa_factors SET last_used_at = @last_used_at WHERE id = @id;
 
 -- name: UpdateMfaFactorSecret :exec
 UPDATE mfa_factors SET secret_encrypted = @secret_encrypted, last_used_at = sqlc.narg('last_used_at') WHERE id = @id;
