@@ -106,3 +106,15 @@ shows the sign-in form.
 
 [`examples/go-react`](../examples/go-react) is this quickstart as runnable
 code, and CI drives it in a real browser to check the whole flow.
+
+## Next steps
+
+- **Account page.** Add `<UserProfile />`. It covers passkeys, two-step
+  verification, linked accounts, devices and data download.
+- **Organizations.** Turn on multi-tenancy with organizations and roles
+  ([organizations.md](organizations.md)).
+- **Webhooks.** Get notified of user and session changes
+  ([webhooks.md](webhooks.md)).
+- **Node.js and Next.js.** Protect a Node API ([sdk-node.md](sdk-node.md))
+  or a Next.js app ([nextjs.md](nextjs.md)).
+- **Kubernetes.** Deploy with the Helm chart ([kubernetes.md](kubernetes.md)).
