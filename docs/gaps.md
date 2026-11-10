@@ -316,6 +316,30 @@ Severity:
      through the webhook delivery client.
   3. Offer pairwise `sub` as a per-client setting.
 
+### GAP-026: SAML service provider gaps
+
+- **Severity:** Medium
+- **PRD:** AUTH-14.
+- **Status:** SP-initiated sign-in with signed assertions is done. Not
+  supported:
+  - **IdP-initiated sign-in.** It's refused on purpose (no
+    `InResponseTo`), but some customers use IdP dashboards to launch
+    apps.
+  - **Single logout (SLO).**
+  - **Signed AuthnRequests and encrypted assertions.**
+  - **SSO enforcement.** A domain with a connection can still use
+    passwords and magic links.
+  - **Profile updates.** Attributes only set the name when the account is
+    created.
+  - **Group mapping.** There's no mapping from IdP groups to roles.
+- **Next steps:**
+  1. Add `enforce` on connections: refuse password, magic-link and social
+     sign-in for their domains.
+  2. Map a groups attribute to roles.
+  3. Offer optional IdP-initiated sign-in behind a per-connection switch,
+     with a short assertion-ID replay cache.
+  4. Add SP signing keys for signed requests and encrypted assertions.
+
 ## Closed
 
 _None yet._

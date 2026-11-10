@@ -12,6 +12,7 @@ later; the site generator is still to be chosen.
 | [Next.js](nextjs.md) | Server components, route handlers and middleware |
 | [Projects](projects.md) | Several isolated user pools in one deployment |
 | [OIDC provider](oidc-provider.md) | "Sign in with your product" for other apps |
+| [Single sign-on](sso.md) | SAML 2.0 connections to enterprise identity providers |
 | [Organizations and roles](organizations.md) | Multi-tenancy, RBAC, token claims, invitations |
 | [Webhooks](webhooks.md) | Events, signatures, delivery guarantees |
 | [Kubernetes](kubernetes.md) | The Helm chart |
