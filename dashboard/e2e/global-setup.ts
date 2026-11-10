@@ -1,14 +1,35 @@
-import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { existsSync, mkdirSync, openSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+
+import { totp } from "./totp";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const binary = resolve(here, "../../bin/og-auth");
 export const stateFile = resolve(here, ".state.json");
 
 export const operator = { email: "root@example.com", password: "operator-passphrase-1" };
+const bootstrap = { email: "bootstrap@example.com", password: "bootstrap-passphrase-1" };
+const exampleRoot = resolve(here, "../../examples/go-react");
+
+/** Signs a second operator in over the API and turns on MFA, so setup can use the Admin API. */
+async function adminToken(base: string, appId: string): Promise<string> {
+  const post = async (path: string, body: unknown, token?: string) => {
+    const res = await fetch(base + path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) throw new Error(`${path}: ${res.status} ${await res.text()}`);
+    return (await res.json()) as Record<string, string>;
+  };
+  const signIn = await post("/v1/signin/password", { app_id: appId, email: bootstrap.email, password: bootstrap.password });
+  const enroll = await post("/v1/me/mfa/totp", {}, signIn["access_token"]);
+  await post(`/v1/me/mfa/totp/${enroll["factor_id"]}/confirm`, { code: totp(enroll["secret"] as string) }, signIn["access_token"]);
+  return signIn["access_token"] as string;
+}
 
 function docker(...args: string[]): string {
   return execFileSync("docker", args, { encoding: "utf8" }).trim();
@@ -84,13 +105,57 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
       OGAUTH_SECURITY_ARGON2_PARALLELISM: "1",
       OGAUTH_ADMIN_PASSWORD: operator.password,
     };
-    const server = spawn(binary, ["serve"], { env, stdio: ["ignore", "ignore", "inherit"] });
+    // Server logs go to a file next to the test results, for debugging failures.
+    mkdirSync(resolve(here, "../test-results"), { recursive: true });
+    const serverLog = openSync(resolve(here, "../test-results/og-auth.log"), "w");
+    const server = spawn(binary, ["serve"], { env, stdio: ["ignore", serverLog, serverLog] });
     await waitFor("og-auth", async () => (await fetch(`${base}/readyz`)).ok);
     execFileSync(binary, ["admin", "create", "-email", operator.email], { env, stdio: "ignore" });
+    execFileSync(binary, ["admin", "create", "-email", bootstrap.email], { env: { ...env, OGAUTH_ADMIN_PASSWORD: bootstrap.password }, stdio: "ignore" });
+
+    // --- the example app: Og-Auth app + API key, the Go API, the React app ---
+    const admin = await adminToken(base, "00000000-0000-7000-8000-00000000da5b");
+    const adminPost = async (path: string, body: unknown) => {
+      const res = await fetch(`${base}/v1/admin${path}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${admin}` },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) throw new Error(`${path}: ${res.status} ${await res.text()}`);
+      return (await res.json()) as Record<string, unknown>;
+    };
+    const [apiPort, webPort] = [await freePort(), await freePort()];
+    const web = `http://127.0.0.1:${webPort}`;
+    const app = await adminPost("/apps", { name: "Acme Shop", type: "spa", allowed_origins: [web], app_url: `${web}/` });
+    const key = await adminPost("/api-keys", { name: "example-api", scopes: ["revocations:read", "users:write", "sessions:write"] });
+
+    const exampleApi = spawn("go", ["run", "."], {
+      cwd: resolve(exampleRoot, "api"),
+      env: { ...process.env, OGAUTH_ISSUER: base, OGAUTH_APP_ID: String(app["id"]), OGAUTH_API_KEY: String(key["key"]), ADDR: `127.0.0.1:${apiPort}`, WEB_ORIGIN: web },
+      stdio: "ignore",
+      detached: true,
+    });
+    const exampleWeb = spawn("pnpm", ["exec", "vite", "--host", "127.0.0.1", "--port", String(webPort), "--strictPort"], {
+      cwd: resolve(exampleRoot, "web"),
+      env: { ...process.env, VITE_OGAUTH_ISSUER: base, VITE_OGAUTH_APP_ID: String(app["id"]), VITE_API_URL: `http://127.0.0.1:${apiPort}` },
+      stdio: "ignore",
+      detached: true,
+    });
+    await waitFor("example API", async () => (await fetch(`http://127.0.0.1:${apiPort}/healthz`)).status === 204, 120);
+    await waitFor("example web app", async () => (await fetch(web)).ok, 60);
 
     mkdirSync(here, { recursive: true });
-    writeFileSync(stateFile, JSON.stringify({ base }));
+    writeFileSync(stateFile, JSON.stringify({ base, web, exampleApi: `http://127.0.0.1:${apiPort}`, appId: app["id"], apiKey: key["key"] }));
+    const killGroup = (p: ChildProcess) => {
+      try {
+        if (p.pid) process.kill(-p.pid, "SIGTERM"); // the whole group: go run's child, vite's workers
+      } catch {
+        // already exited
+      }
+    };
     return async () => {
+      killGroup(exampleApi);
+      killGroup(exampleWeb);
       server.kill("SIGTERM");
       stopContainers();
     };

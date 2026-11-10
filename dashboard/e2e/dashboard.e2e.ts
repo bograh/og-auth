@@ -1,24 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
-import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { operator, stateFile } from "./global-setup";
+import { totp } from "./totp";
 
 const { base } = JSON.parse(readFileSync(stateFile, "utf8")) as { base: string };
 
-/** RFC 6238 TOTP (SHA-1, 6 digits, 30 s), as an authenticator app computes it. */
-function totp(secretBase32: string, at = Date.now()): string {
-  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-  let bits = "";
-  for (const ch of secretBase32.replace(/=+$/, "")) bits += alphabet.indexOf(ch).toString(2).padStart(5, "0");
-  const key = Buffer.from(bits.match(/.{8}/g)!.map((b) => parseInt(b, 2)));
-  const counter = Buffer.alloc(8);
-  counter.writeBigUInt64BE(BigInt(Math.floor(at / 30_000)));
-  const mac = createHmac("sha1", key).update(counter).digest();
-  const offset = mac[mac.length - 1]! & 0xf;
-  const code = (mac.readUInt32BE(offset) & 0x7fffffff) % 1_000_000;
-  return code.toString().padStart(6, "0");
-}
+test.describe.configure({ mode: "serial" });
 
 /** Collects console errors and Content-Security-Policy violations. */
 function watchForProblems(page: Page): string[] {
@@ -105,7 +93,7 @@ test("an operator signs in, sets up two-step verification and manages users", as
   await page.getByRole("link", { name: "Social sign-in" }).click();
   await expect(page.getByText(`${base}/v1/oauth/google/callback`)).toBeVisible();
   await page.getByRole("link", { name: "Audit log" }).click();
-  await expect(page.getByRole("cell", { name: "api_key.created" })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "api_key.created" }).first()).toBeVisible();
 
   // --- a reload restores the session from the cookie (CSRF-protected refresh) ---
   await page.reload();

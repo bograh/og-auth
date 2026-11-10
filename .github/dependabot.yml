@@ -1,7 +1,7 @@
 version: 2
 updates:
   - package-ecosystem: gomod
-    directories: ["/server", "/sdks/go", "/e2e"]
+    directories: ["/server", "/sdks/go", "/e2e", "/examples/go-react/api"]
     schedule:
       interval: weekly
     groups:
