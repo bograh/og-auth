@@ -453,6 +453,9 @@ func (s *Service) exchangeCode(ctx context.Context, meta RequestMeta, client dbg
 		lt := s.lifetimesFor(client)
 		expires := now.Add(lt.absolute)
 		authTime := code.AuthTime
+		if err := s.enforceSessionLimit(ctx, t, meta, user, client); err != nil {
+			return err
+		}
 		session, err := t.q.CreateSession(ctx, dbgen.CreateSessionParams{
 			ProjectID: client.ProjectID, ID: newID(), UserID: user.ID, AppID: client.ID, Amr: code.AMR,
 			Ip: meta.ipPtr(), UserAgent: meta.uaPtr(), DeviceLabel: strPtr(client.Name), AuthTime: &authTime,

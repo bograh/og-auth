@@ -69,6 +69,42 @@ func (e AdminUpdateUserRequestStatus) Valid() bool {
 	}
 }
 
+// Defines values for AppSessionLimitPolicy.
+const (
+	AppSessionLimitPolicyDeny        AppSessionLimitPolicy = "deny"
+	AppSessionLimitPolicyEvictOldest AppSessionLimitPolicy = "evict_oldest"
+)
+
+// Valid indicates whether the value is a known member of the AppSessionLimitPolicy enum.
+func (e AppSessionLimitPolicy) Valid() bool {
+	switch e {
+	case AppSessionLimitPolicyDeny:
+		return true
+	case AppSessionLimitPolicyEvictOldest:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AppInputSessionLimitPolicy.
+const (
+	AppInputSessionLimitPolicyDeny        AppInputSessionLimitPolicy = "deny"
+	AppInputSessionLimitPolicyEvictOldest AppInputSessionLimitPolicy = "evict_oldest"
+)
+
+// Valid indicates whether the value is a known member of the AppInputSessionLimitPolicy enum.
+func (e AppInputSessionLimitPolicy) Valid() bool {
+	switch e {
+	case AppInputSessionLimitPolicyDeny:
+		return true
+	case AppInputSessionLimitPolicyEvictOldest:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AppType.
 const (
 	M2m    AppType = "m2m"
@@ -90,6 +126,24 @@ func (e AppType) Valid() bool {
 	case Spa:
 		return true
 	case Web:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AppUpdateSessionLimitPolicy.
+const (
+	AppUpdateSessionLimitPolicyDeny        AppUpdateSessionLimitPolicy = "deny"
+	AppUpdateSessionLimitPolicyEvictOldest AppUpdateSessionLimitPolicy = "evict_oldest"
+)
+
+// Valid indicates whether the value is a known member of the AppUpdateSessionLimitPolicy enum.
+func (e AppUpdateSessionLimitPolicy) Valid() bool {
+	switch e {
+	case AppUpdateSessionLimitPolicyDeny:
+		return true
+	case AppUpdateSessionLimitPolicyEvictOldest:
 		return true
 	default:
 		return false
@@ -754,10 +808,12 @@ type App struct {
 	// HasClientSecret A relying party with a secret is confidential; without one it is public (PKCE only).
 	HasClientSecret *bool              `json:"has_client_secret,omitempty"`
 	Id              openapi_types.UUID `json:"id"`
+	MaxSessions     *int               `json:"max_sessions,omitempty"`
 	Name            string             `json:"name"`
 
 	// RedirectUris Matched exactly; wildcards are not allowed.
-	RedirectUris []string `json:"redirect_uris"`
+	RedirectUris       []string               `json:"redirect_uris"`
+	SessionLimitPolicy *AppSessionLimitPolicy `json:"session_limit_policy,omitempty"`
 
 	// TokenSettings Per-app overrides, in seconds. Omitted values use the server defaults.
 	TokenSettings TokenSettings `json:"token_settings"`
@@ -767,12 +823,21 @@ type App struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+// AppSessionLimitPolicy defines model for App.SessionLimitPolicy.
+type AppSessionLimitPolicy string
+
 // AppInput defines model for AppInput.
 type AppInput struct {
 	AllowedOrigins *[]string `json:"allowed_origins,omitempty"`
 	AppUrl         *string   `json:"app_url,omitempty"`
-	Name           string    `json:"name"`
-	RedirectUris   *[]string `json:"redirect_uris,omitempty"`
+
+	// MaxSessions Live sessions allowed per user in this app (SES-10). Null means no limit.
+	MaxSessions  *int      `json:"max_sessions,omitempty"`
+	Name         string    `json:"name"`
+	RedirectUris *[]string `json:"redirect_uris,omitempty"`
+
+	// SessionLimitPolicy At the limit, sign the oldest session out, or refuse the new sign-in.
+	SessionLimitPolicy *AppInputSessionLimitPolicy `json:"session_limit_policy,omitempty"`
 
 	// TokenSettings Per-app overrides, in seconds. Omitted values use the server defaults.
 	TokenSettings *TokenSettings `json:"token_settings,omitempty"`
@@ -780,6 +845,9 @@ type AppInput struct {
 	// Type `oidc` is a third-party relying party of the OpenID Connect provider.
 	Type AppType `json:"type"`
 }
+
+// AppInputSessionLimitPolicy At the limit, sign the oldest session out, or refuse the new sign-in.
+type AppInputSessionLimitPolicy string
 
 // AppList defines model for AppList.
 type AppList struct {
@@ -798,12 +866,21 @@ type AppType string
 type AppUpdate struct {
 	AllowedOrigins *[]string `json:"allowed_origins,omitempty"`
 	AppUrl         *string   `json:"app_url,omitempty"`
-	Name           *string   `json:"name,omitempty"`
-	RedirectUris   *[]string `json:"redirect_uris,omitempty"`
+
+	// MaxSessions Live sessions allowed per user in this app (SES-10). Null means no limit.
+	MaxSessions  *int      `json:"max_sessions,omitempty"`
+	Name         *string   `json:"name,omitempty"`
+	RedirectUris *[]string `json:"redirect_uris,omitempty"`
+
+	// SessionLimitPolicy At the limit, sign the oldest session out, or refuse the new sign-in.
+	SessionLimitPolicy *AppUpdateSessionLimitPolicy `json:"session_limit_policy,omitempty"`
 
 	// TokenSettings Per-app overrides, in seconds. Omitted values use the server defaults.
 	TokenSettings *TokenSettings `json:"token_settings,omitempty"`
 }
+
+// AppUpdateSessionLimitPolicy At the limit, sign the oldest session out, or refuse the new sign-in.
+type AppUpdateSessionLimitPolicy string
 
 // AuditEvent defines model for AuditEvent.
 type AuditEvent struct {

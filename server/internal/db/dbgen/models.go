@@ -25,17 +25,19 @@ type ApiKey struct {
 }
 
 type App struct {
-	ID               uuid.UUID
-	Name             string
-	Type             string
-	RedirectUris     []string
-	AllowedOrigins   []string
-	TokenSettings    []byte
-	ClientSecretHash []byte
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
-	AppUrl           *string
-	ProjectID        uuid.UUID
+	ID                 uuid.UUID
+	Name               string
+	Type               string
+	RedirectUris       []string
+	AllowedOrigins     []string
+	TokenSettings      []byte
+	ClientSecretHash   []byte
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+	AppUrl             *string
+	ProjectID          uuid.UUID
+	MaxSessions        *int32
+	SessionLimitPolicy string
 }
 
 type AuditEvent struct {

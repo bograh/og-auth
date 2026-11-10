@@ -92,6 +92,7 @@ func toApp(a dbgen.App) api.App {
 		Id: a.ID, Name: a.Name, Type: api.AppType(a.Type), RedirectUris: a.RedirectUris, AllowedOrigins: a.AllowedOrigins,
 		TokenSettings: ts, AppUrl: a.AppUrl, CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt,
 		HasClientSecret: boolPtr(a.ClientSecretHash != nil),
+		MaxSessions: intPtr(a.MaxSessions), SessionLimitPolicy: (*api.AppSessionLimitPolicy)(&a.SessionLimitPolicy),
 	}
 }
 
@@ -135,4 +136,12 @@ func minTime(a, b time.Time) time.Time {
 
 func toOrg(o dbgen.Organization) api.Organization {
 	return api.Organization{Id: o.ID, Name: o.Name, Slug: o.Slug, Metadata: metadata(o.Metadata), CreatedAt: o.CreatedAt}
+}
+
+func intPtr(p *int32) *int {
+	if p == nil {
+		return nil
+	}
+	v := int(*p)
+	return &v
 }

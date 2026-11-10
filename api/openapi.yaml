@@ -3677,6 +3677,8 @@ components:
           description: |
             Page that emailed links (verify email, reset password) open. The
             SDK reads `og_action` and `og_token` from its query string.
+        max_sessions: { type: [integer, "null"] }
+        session_limit_policy: { type: string, enum: [evict_oldest, deny] }
         has_client_secret:
           type: boolean
           description: A relying party with a secret is confidential; without one it is public (PKCE only).
@@ -3705,6 +3707,15 @@ components:
           items: { type: string, maxLength: 2048 }
         token_settings: { $ref: "#/components/schemas/TokenSettings" }
         app_url: { type: string, format: uri, maxLength: 2048 }
+        max_sessions:
+          type: [integer, "null"]
+          minimum: 1
+          maximum: 1000
+          description: Live sessions allowed per user in this app (SES-10). Null means no limit.
+        session_limit_policy:
+          type: string
+          enum: [evict_oldest, deny]
+          description: At the limit, sign the oldest session out, or refuse the new sign-in.
     AppUpdate:
       type: object
       minProperties: 1
@@ -3720,6 +3731,15 @@ components:
           items: { type: string, maxLength: 2048 }
         token_settings: { $ref: "#/components/schemas/TokenSettings" }
         app_url: { type: [string, "null"], format: uri, maxLength: 2048 }
+        max_sessions:
+          type: [integer, "null"]
+          minimum: 1
+          maximum: 1000
+          description: Live sessions allowed per user in this app (SES-10). Null means no limit.
+        session_limit_policy:
+          type: string
+          enum: [evict_oldest, deny]
+          description: At the limit, sign the oldest session out, or refuse the new sign-in.
     ProviderType:
       type: string
       enum: [google, github]

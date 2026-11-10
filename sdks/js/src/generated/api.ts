@@ -2751,6 +2751,9 @@ export interface components {
              *     SDK reads `og_action` and `og_token` from its query string.
              */
             app_url?: string | null;
+            max_sessions?: number | null;
+            /** @enum {string} */
+            session_limit_policy?: "evict_oldest" | "deny";
             /** @description A relying party with a secret is confidential; without one it is public (PKCE only). */
             has_client_secret?: boolean;
             /** Format: date-time */
@@ -2769,6 +2772,13 @@ export interface components {
             token_settings?: components["schemas"]["TokenSettings"];
             /** Format: uri */
             app_url?: string;
+            /** @description Live sessions allowed per user in this app (SES-10). Null means no limit. */
+            max_sessions?: number | null;
+            /**
+             * @description At the limit, sign the oldest session out, or refuse the new sign-in.
+             * @enum {string}
+             */
+            session_limit_policy?: "evict_oldest" | "deny";
         };
         AppUpdate: {
             name?: string;
@@ -2777,6 +2787,13 @@ export interface components {
             token_settings?: components["schemas"]["TokenSettings"];
             /** Format: uri */
             app_url?: string | null;
+            /** @description Live sessions allowed per user in this app (SES-10). Null means no limit. */
+            max_sessions?: number | null;
+            /**
+             * @description At the limit, sign the oldest session out, or refuse the new sign-in.
+             * @enum {string}
+             */
+            session_limit_policy?: "evict_oldest" | "deny";
         };
         /** @enum {string} */
         ProviderType: "google" | "github";

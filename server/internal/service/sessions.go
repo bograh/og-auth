@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -95,6 +96,9 @@ func (s *Service) startSession(ctx context.Context, t *txScope, user dbgen.User,
 	now := s.now()
 	lt := s.lifetimesFor(app)
 	expires := now.Add(lt.absolute)
+	if err := s.enforceSessionLimit(ctx, t, meta, user, app); err != nil {
+		return nil, err
+	}
 	// The (project_id, user_id) and (project_id, app_id) foreign keys refuse
 	// a session joining a user and an app from different projects.
 	session, err := t.q.CreateSession(ctx, dbgen.CreateSessionParams{ProjectID: app.ProjectID,
@@ -711,4 +715,45 @@ func signInMethod(amr []string) string {
 		return "impersonation"
 	}
 	return amr[0]
+}
+
+// errSessionLimit refuses a sign-in under the deny policy (SES-10).
+var errSessionLimit = newError(http.StatusConflict, "session_limit_reached",
+	"You’re signed in on too many devices. Sign out of one of them, then try again.")
+
+// enforceSessionLimit makes room for one more session of user in app, or
+// refuses it (SES-10). Locking the user's row serialises their sign-ins, so
+// two at once cannot both slip under the limit.
+func (s *Service) enforceSessionLimit(ctx context.Context, t *txScope, meta RequestMeta, user dbgen.User, app dbgen.App) error {
+	if app.MaxSessions == nil {
+		return nil
+	}
+	limit := int(*app.MaxSessions)
+	if _, err := t.q.GetUserForUpdate(ctx, dbgen.GetUserForUpdateParams{ID: user.ID, ProjectID: app.ProjectID}); err != nil {
+		return fmt.Errorf("service: lock user: %w", err)
+	}
+	live, err := t.q.ListLiveSessionsForLimit(ctx, dbgen.ListLiveSessionsForLimitParams{UserID: user.ID, AppID: app.ID, Now: s.now()})
+	if err != nil {
+		return fmt.Errorf("service: count sessions: %w", err)
+	}
+	if len(live) < limit {
+		return nil
+	}
+	if app.SessionLimitPolicy == "deny" {
+		// The sign-in rolls back; the refusal is still recorded.
+		s.audit(ctx, meta, auditEntry{Actor: userActor(user.ID), Action: "session.limit_reached", TargetType: "user",
+			TargetID: user.ID.String(), Result: resultDenied, Details: map[string]any{"app_id": app.ID, "limit": limit}})
+		return errSessionLimit
+	}
+	for _, sid := range live[:len(live)-limit+1] {
+		if err := s.revokeSessionTx(ctx, t, meta, sid, ReasonPolicy, systemActor); err != nil {
+			return err
+		}
+		evicted := sid
+		t.onCommit(func(ctx context.Context) {
+			s.audit(ctx, meta, auditEntry{Actor: systemActor, Action: "session.evicted", TargetType: "session", TargetID: evicted.String(),
+				Details: map[string]any{"reason": "session_limit", "app_id": app.ID, "limit": limit}})
+		})
+	}
+	return nil
 }

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"net/http"
 	"slices"
 	"time"
@@ -185,7 +186,14 @@ func appInput(body patch) (service.AppInput, bool) {
 	var okURL bool
 	in.AppURL, okURL = body.str("app_url")
 	in.TokenSettings = body.raw("token_settings")
-	return in, ok && okURL
+	okLimit := true
+	if raw, set := body["max_sessions"]; set {
+		var n *int32
+		okLimit = json.Unmarshal(raw, &n) == nil
+		in.MaxSessions = &n
+	}
+	ok = ok && body.get("session_limit_policy", &in.SessionLimitPolicy)
+	return in, ok && okURL && okLimit
 }
 
 // AdminListApps handles GET /v1/admin/apps.

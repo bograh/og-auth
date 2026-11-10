@@ -496,6 +496,42 @@ func (q *Queries) ListActiveSessionsByUser(ctx context.Context, arg ListActiveSe
 	return items, nil
 }
 
+const listLiveSessionsForLimit = `-- name: ListLiveSessionsForLimit :many
+SELECT id FROM sessions
+WHERE user_id = $1 AND app_id = $2 AND revoked_at IS NULL
+  AND expires_at > $3 AND idle_expires_at > $3 AND impersonator_id IS NULL
+ORDER BY created_at, id
+FOR UPDATE
+`
+
+type ListLiveSessionsForLimitParams struct {
+	UserID uuid.UUID
+	AppID  uuid.UUID
+	Now    time.Time
+}
+
+// Sessions that count towards an app's limit, oldest first, locked so
+// concurrent sign-ins cannot both slip under it.
+func (q *Queries) ListLiveSessionsForLimit(ctx context.Context, arg ListLiveSessionsForLimitParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listLiveSessionsForLimit, arg.UserID, arg.AppID, arg.Now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOperators = `-- name: ListOperators :many
 SELECT id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id FROM users
 WHERE project_id = '00000000-0000-0000-0000-000000000001' AND admin_role IS NOT NULL AND deleted_at IS NULL

@@ -144,3 +144,12 @@ SELECT * FROM refresh_tokens WHERE id = @id;
 
 -- name: ListRevocationEpochsSince :many
 SELECT project_id, valid_after FROM revocation_epochs WHERE valid_after >= @since ORDER BY id;
+
+-- name: ListLiveSessionsForLimit :many
+-- Sessions that count towards an app's limit, oldest first, locked so
+-- concurrent sign-ins cannot both slip under it.
+SELECT id FROM sessions
+WHERE user_id = @user_id AND app_id = @app_id AND revoked_at IS NULL
+  AND expires_at > @now AND idle_expires_at > @now AND impersonator_id IS NULL
+ORDER BY created_at, id
+FOR UPDATE;
