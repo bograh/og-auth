@@ -1,0 +1,20 @@
+# Build output
+/bin/
+dist/
+node_modules/
+coverage/
+*.tsbuildinfo
+
+# Local config and secrets — never commit
+.env
+.env.*
+!.env.example
+og-auth.yaml
+*.pem
+*.key
+
+# Tooling
+.DS_Store
+.idea/
+.vscode/
+go.work.sum
