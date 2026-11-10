@@ -1,0 +1,66 @@
+# Configuration
+
+Og-Auth reads its settings in this order; later sources win:
+
+1. Built-in defaults.
+2. A YAML file, given with `og-auth serve -config og-auth.yaml` or the
+   `OGAUTH_CONFIG` environment variable. The file is optional.
+3. `OGAUTH_*` environment variables.
+
+The full annotated reference is
+[`server/og-auth.example.yaml`](../server/og-auth.example.yaml).
+
+## Environment variables
+
+Take the YAML path, upper-case it, replace dots with underscores and prefix
+`OGAUTH_`:
+
+| YAML key | Environment variable |
+|---|---|
+| `master_key` | `OGAUTH_MASTER_KEY` |
+| `server.public_url` | `OGAUTH_SERVER_PUBLIC_URL` |
+| `database.url` | `OGAUTH_DATABASE_URL` |
+| `redis.url` | `OGAUTH_REDIS_URL` |
+| `tokens.access_ttl` | `OGAUTH_TOKENS_ACCESS_TTL` |
+
+A variable that is set but empty is ignored.
+
+## Required settings
+
+| Setting | Notes |
+|---|---|
+| `master_key` | Base64 of 32 random bytes: `openssl rand -base64 32` |
+| `server.public_url` | Public base URL; becomes the token issuer. Must be `https` unless `env: development` |
+| `database.url` | `postgres://…` |
+| `redis.url` | `redis://…` or `rediss://…` |
+
+The configuration is validated at startup. Every problem is reported at once,
+naming the YAML key and the environment variable; secret values are never
+printed.
+
+## The master key
+
+The master key encrypts signing keys, TOTP secrets and OAuth client secrets
+before they are stored in PostgreSQL. Keep it out of the database and out of
+version control, and back it up separately: without it, those values cannot be
+decrypted and every signing key must be regenerated.
+
+## Signing keys
+
+On first start Og-Auth generates an active signing key and its successor. Both
+are published at `/.well-known/jwks.json`.
+
+```sh
+og-auth keys rotate
+```
+
+retires the active key, activates the successor and stages a new one. Tokens
+signed by the retired key keep verifying until they expire, because the
+retired key stays in the JWKS for that long.
+
+## Health endpoints
+
+| Endpoint | Meaning |
+|---|---|
+| `GET /healthz` | The process is running. No dependencies are checked. |
+| `GET /readyz` | `200` when PostgreSQL and Redis are reachable, otherwise `503`. |

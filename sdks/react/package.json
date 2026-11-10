@@ -1,0 +1,27 @@
+{
+  "name": "@og-auth/react",
+  "version": "0.0.0",
+  "description": "React SDK for Og-Auth",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@og-auth/js": "workspace:*"
+  },
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.0",
+    "react": ">=18",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.0"
+  }
+}

@@ -2,3 +2,9 @@ packages:
   - sdks/js
   - sdks/react
   - dashboard
+
+# Security overrides for transitive dependencies. Remove each once the
+# dependents ship a release that requires the patched version themselves.
+overrides:
+  # GHSA-g3hv-75wg-m249 (ReDoS), pulled in by eslint.
+  "minimatch@>=7.0.0 <11.0.1": "^11.0.1"
