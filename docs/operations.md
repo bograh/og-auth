@@ -87,3 +87,13 @@ Prometheus metrics are served at `/metrics` on `server.metrics_addr`
 |---|---|
 | Audit log | `audit.retention` (default 365 days). Old monthly partitions are dropped; individual rows can never be changed or deleted. |
 | Expired sessions, tokens and webhook events | 30 days |
+
+## Analytics
+
+The dashboard's Analytics page shows the current project's figures. So does
+`GET /v1/admin/analytics?days=30` (scope `users:read`):
+
+- **Per UTC day:** sign-ups, sign-ins and failed sign-ins. Sign-ins come
+  from the audit log, so they only go back as far as `audit.retention`.
+- **Totals:** users, two-step adoption, live sessions, and users active
+  in the last 30 days.

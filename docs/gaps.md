@@ -342,6 +342,34 @@ Severity:
   organization, with membership changes through PATCH. That should be
   designed with the SAML group-to-role mapping from GAP-026.
 
+### GAP-028: Milestone 3 follow-ups (hooks, limits, codes, analytics, streaming)
+
+- **Severity:** Low
+- **PRD:** EVT-5, SES-10, AUTH-5, DASH-10, AUD-4.
+- **Status:**
+  - **Hooks** are per project, not per app. Calls are not retried within
+    their timeout. `pre_token` runs on every refresh, adding its latency
+    there.
+  - **Session limits** are per app only, with no per-project (all apps)
+    limit.
+  - **Sign-in codes** have no `<SignIn>` UI yet, only client methods.
+    Twilio is the only SMS provider, and there's no per-country
+    allowlist for SMS.
+  - **Analytics** use UTC days only and come from the audit log, so they
+    follow its retention. There are no cohort or retention charts, and no
+    breakdown by app.
+  - **Audit streaming** supports HTTP and S3 only. There are no built-in
+    Splunk HEC or Datadog formats and no IAM-role (keyless) S3
+    authentication. The S3 test uses S3Mock, which doesn't check request
+    signatures (MinIO images are no longer public).
+- **Next steps:**
+  1. Add a `codes` option to `<SignIn>`.
+  2. Add an SMS country allowlist and Vonage and MessageBird senders.
+  3. Add Splunk HEC and Datadog formats for streaming.
+  4. Add per-app hook overrides.
+  5. Add an S3 signature test against a server that checks SigV4
+     (SeaweedFS with identities).
+
 ## Closed
 
 ### GAP-010: No custom claims hook

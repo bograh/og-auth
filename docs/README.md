@@ -16,6 +16,7 @@ later; the site generator is still to be chosen.
 | [Organizations and roles](organizations.md) | Multi-tenancy, RBAC, token claims, invitations |
 | [Webhooks](webhooks.md) | Events, signatures, delivery guarantees |
 | [Hooks](hooks.md) | pre_sign_up and pre_token callouts; session limits |
+| [Audit streaming](audit-streaming.md) | The audit log to a SIEM, over HTTP or into S3 |
 | [Kubernetes](kubernetes.md) | The Helm chart |
 | [Operations](operations.md) | Operator roles, account actions, emergencies, metrics, import/export |
 | [Known gaps](gaps.md) | Where the build falls short of the PRD, and what to do about it |
