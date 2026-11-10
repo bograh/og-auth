@@ -39,7 +39,7 @@ Mailpit (local email inbox) is at <http://localhost:8025>.
 
 ## Development
 
-Requirements: Go 1.25+, Node 22+, pnpm, Docker (for integration tests).
+Requirements: Go 1.26+, Node 22+, pnpm, Docker (for integration tests).
 
 ```sh
 make generate   # regenerate code from api/openapi.yaml and SQL queries
