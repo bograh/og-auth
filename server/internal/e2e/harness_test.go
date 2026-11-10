@@ -107,6 +107,7 @@ type env struct {
 	svc    *service.Service
 	srv    *httptest.Server
 	mail   *mailbox
+	sms    *smsbox
 	logs   *syncBuffer
 	cfg    *config.Config
 	offset atomic.Int64 // clock skew applied to the server, in nanoseconds
@@ -143,12 +144,12 @@ func newEnv(t *testing.T, mutate ...func(*config.Config)) *env {
 		t.Fatal(err)
 	}
 
-	e := &env{t: t, mail: &mailbox{}, logs: &syncBuffer{}, cfg: &cfg}
+	e := &env{t: t, mail: &mailbox{}, sms: &smsbox{}, logs: &syncBuffer{}, cfg: &cfg}
 	e.idp = newFakeIDP(t, e.now)
 	logger := logging.New(e.logs, "debug", "json")
 	work := true
 	a, err := app.New(context.Background(), &cfg, logger, app.Options{
-		Sender: e.mail, Breach: breachList{"password123456": true}, Now: e.now, Work: &work,
+		Sender: e.mail, SMS: e.sms, Breach: breachList{"password123456": true}, Now: e.now, Work: &work,
 		OAuth: map[string]service.OAuthEndpoints{
 			"google": {Issuer: e.idp.srv.URL},
 			"github": {AuthURL: e.idp.srv.URL + "/login/oauth/authorize", TokenURL: e.idp.srv.URL + "/login/oauth/access_token", APIURL: e.idp.srv.URL + "/api"},
@@ -437,4 +438,48 @@ func (e *env) operator() *client {
 	c.signIn(service.DashboardAppID, email, goodPass)
 	c.enrollTOTP()
 	return c
+}
+
+// smsbox records text messages instead of sending them.
+type smsbox struct {
+	mu   sync.Mutex
+	sent []struct{ to, body string }
+}
+
+func (b *smsbox) Send(_ context.Context, to, body string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.sent = append(b.sent, struct{ to, body string }{to, body})
+	return nil
+}
+
+// lastCode waits for a text to `to` and returns its six-digit code.
+func (e *env) lastCode(to string) string {
+	e.t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		e.sms.mu.Lock()
+		for i := len(e.sms.sent) - 1; i >= 0; i-- {
+			if m := e.sms.sent[i]; m.to == to {
+				e.sms.mu.Unlock()
+				return m.body[:6]
+			}
+		}
+		e.sms.mu.Unlock()
+		time.Sleep(20 * time.Millisecond)
+	}
+	e.t.Fatalf("no text to %s", to)
+	return ""
+}
+
+func (e *env) textsTo(to string) int {
+	e.sms.mu.Lock()
+	defer e.sms.mu.Unlock()
+	n := 0
+	for _, m := range e.sms.sent {
+		if m.to == to {
+			n++
+		}
+	}
+	return n
 }

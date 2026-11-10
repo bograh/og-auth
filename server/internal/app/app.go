@@ -30,6 +30,7 @@ import (
 	"github.com/og-auth/og-auth/server/internal/ratelimit"
 	"github.com/og-auth/og-auth/server/internal/revocation"
 	"github.com/og-auth/og-auth/server/internal/service"
+	"github.com/og-auth/og-auth/server/internal/sms"
 )
 
 // startupTimeout bounds connecting to dependencies and running migrations.
@@ -60,6 +61,8 @@ type Options struct {
 	SkipBootstrap bool
 	// Sender overrides the email sender (tests).
 	Sender mail.Sender
+	// SMS replaces the configured SMS provider (tests).
+	SMS sms.Sender
 	// Breach overrides the breached-password checker (tests).
 	Breach password.BreachChecker
 	// Now overrides the clock (tests).
@@ -166,10 +169,18 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger, opts Opti
 		return fail(err)
 	}
 
+	smsSender := opts.SMS
+	if smsSender == nil {
+		smsSender = sms.Discard{}
+		if cfg.SMS.Provider == "twilio" {
+			smsSender = sms.Twilio{AccountSID: cfg.SMS.Twilio.AccountSID, AuthToken: cfg.SMS.Twilio.AuthToken.Reveal(),
+				From: cfg.SMS.From, BaseURL: cfg.SMS.Twilio.BaseURL}
+		}
+	}
 	deps := service.Deps{
 		Config: cfg, Logger: logger, Pool: pool, Redis: a.redis, Hasher: hasher, Breach: breach,
 		Tokens: accesstoken.New(a.keys, cfg.Issuer(), opts.Now), Keys: a.keys, Sealer: sealer,
-		Limiter: ratelimit.New(a.redis, logger), Email: a.jobs, Events: a.jobs, Webhooks: a.jobs, Templates: templates, Now: opts.Now, OAuth: opts.OAuth,
+		Limiter: ratelimit.New(a.redis, logger), SMS: smsSender, Email: a.jobs, Events: a.jobs, Webhooks: a.jobs, Templates: templates, Now: opts.Now, OAuth: opts.OAuth,
 	}
 	// The hub reads revocations from the service, and the service publishes
 	// to the hub.

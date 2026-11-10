@@ -34,6 +34,7 @@ import (
 	"github.com/og-auth/og-auth/server/internal/password"
 	"github.com/og-auth/og-auth/server/internal/ratelimit"
 	"github.com/og-auth/og-auth/server/internal/revocation"
+	"github.com/og-auth/og-auth/server/internal/sms"
 )
 
 // DashboardAppID is the built-in app the admin dashboard signs in to.
@@ -58,6 +59,7 @@ type Deps struct {
 	Limiter *ratelimit.Limiter
 	Hub     *revocation.Hub
 	Email   Emailer
+	SMS     sms.Sender
 	Events  EventQueue
 	// Templates renders email; used for previews.
 	Templates *ogmail.Templates

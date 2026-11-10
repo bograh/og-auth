@@ -766,11 +766,14 @@ type AdminUser struct {
 	Locale          *string            `json:"locale,omitempty"`
 	MfaEnabled      bool               `json:"mfa_enabled"`
 	Phone           *string            `json:"phone,omitempty"`
-	PrivateMetadata Metadata           `json:"private_metadata"`
-	PublicMetadata  Metadata           `json:"public_metadata"`
-	ServerMetadata  Metadata           `json:"server_metadata"`
-	Status          UserStatus         `json:"status"`
-	UpdatedAt       time.Time          `json:"updated_at"`
+
+	// PhoneVerified The number can be used for SMS sign-in.
+	PhoneVerified   *bool      `json:"phone_verified,omitempty"`
+	PrivateMetadata Metadata   `json:"private_metadata"`
+	PublicMetadata  Metadata   `json:"public_metadata"`
+	ServerMetadata  Metadata   `json:"server_metadata"`
+	Status          UserStatus `json:"status"`
+	UpdatedAt       time.Time  `json:"updated_at"`
 }
 
 // AdminUserList defines model for AdminUserList.
@@ -1975,17 +1978,20 @@ type UpdateMeRequest struct {
 
 // User defines model for User.
 type User struct {
-	AvatarUrl      *string            `json:"avatar_url,omitempty"`
-	CreatedAt      time.Time          `json:"created_at"`
-	DisplayName    *string            `json:"display_name,omitempty"`
-	Email          Email              `json:"email"`
-	EmailVerified  bool               `json:"email_verified"`
-	Id             openapi_types.UUID `json:"id"`
-	Locale         *string            `json:"locale,omitempty"`
-	MfaEnabled     bool               `json:"mfa_enabled"`
-	Phone          *string            `json:"phone,omitempty"`
-	PublicMetadata Metadata           `json:"public_metadata"`
-	Status         UserStatus         `json:"status"`
+	AvatarUrl     *string            `json:"avatar_url,omitempty"`
+	CreatedAt     time.Time          `json:"created_at"`
+	DisplayName   *string            `json:"display_name,omitempty"`
+	Email         Email              `json:"email"`
+	EmailVerified bool               `json:"email_verified"`
+	Id            openapi_types.UUID `json:"id"`
+	Locale        *string            `json:"locale,omitempty"`
+	MfaEnabled    bool               `json:"mfa_enabled"`
+	Phone         *string            `json:"phone,omitempty"`
+
+	// PhoneVerified The number can be used for SMS sign-in.
+	PhoneVerified  *bool      `json:"phone_verified,omitempty"`
+	PublicMetadata Metadata   `json:"public_metadata"`
+	Status         UserStatus `json:"status"`
 }
 
 // UserRevocation Reject every token for `user_id` issued before `tokens_valid_after`.
@@ -2248,6 +2254,17 @@ type AdminListWebhookDeliveriesParams struct {
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// StartPhoneVerificationJSONBody defines parameters for StartPhoneVerification.
+type StartPhoneVerificationJSONBody struct {
+	Phone string `json:"phone"`
+}
+
+// ConfirmPhoneVerificationJSONBody defines parameters for ConfirmPhoneVerification.
+type ConfirmPhoneVerificationJSONBody struct {
+	Code      string `json:"code"`
+	CodeToken string `json:"code_token"`
+}
+
 // RevokeMySessionsParams defines parameters for RevokeMySessions.
 type RevokeMySessionsParams struct {
 	Except *RevokeMySessionsParamsExcept `form:"except,omitempty" json:"except,omitempty"`
@@ -2286,6 +2303,22 @@ type GetRevocationsParams struct {
 // StreamRevocationsParams defines parameters for StreamRevocations.
 type StreamRevocationsParams struct {
 	LastEventID *string `json:"Last-Event-ID,omitempty"`
+}
+
+// RequestSignInCodeJSONBody defines parameters for RequestSignInCode.
+type RequestSignInCodeJSONBody struct {
+	AppId openapi_types.UUID `json:"app_id"`
+	Email *string            `json:"email,omitempty"`
+
+	// Phone E.164, e.g. +233241234567.
+	Phone *string `json:"phone,omitempty"`
+}
+
+// VerifySignInCodeJSONBody defines parameters for VerifySignInCode.
+type VerifySignInCodeJSONBody struct {
+	AppId     openapi_types.UUID `json:"app_id"`
+	Code      string             `json:"code"`
+	CodeToken string             `json:"code_token"`
 }
 
 // SignOutParams defines parameters for SignOut.
@@ -2452,6 +2485,12 @@ type SwitchMyOrganizationJSONRequestBody = SwitchOrganizationRequest
 // ChangeMyPasswordJSONRequestBody defines body for ChangeMyPassword for application/json ContentType.
 type ChangeMyPasswordJSONRequestBody = ChangePasswordRequest
 
+// StartPhoneVerificationJSONRequestBody defines body for StartPhoneVerification for application/json ContentType.
+type StartPhoneVerificationJSONRequestBody StartPhoneVerificationJSONBody
+
+// ConfirmPhoneVerificationJSONRequestBody defines body for ConfirmPhoneVerification for application/json ContentType.
+type ConfirmPhoneVerificationJSONRequestBody ConfirmPhoneVerificationJSONBody
+
 // ReauthenticateJSONRequestBody defines body for Reauthenticate for application/json ContentType.
 type ReauthenticateJSONRequestBody = ReauthenticateRequest
 
@@ -2469,6 +2508,12 @@ type ForgotPasswordJSONRequestBody = ForgotPasswordRequest
 
 // ResetPasswordJSONRequestBody defines body for ResetPassword for application/json ContentType.
 type ResetPasswordJSONRequestBody = ResetPasswordRequest
+
+// RequestSignInCodeJSONRequestBody defines body for RequestSignInCode for application/json ContentType.
+type RequestSignInCodeJSONRequestBody RequestSignInCodeJSONBody
+
+// VerifySignInCodeJSONRequestBody defines body for VerifySignInCode for application/json ContentType.
+type VerifySignInCodeJSONRequestBody VerifySignInCodeJSONBody
 
 // RequestMagicLinkJSONRequestBody defines body for RequestMagicLink for application/json ContentType.
 type RequestMagicLinkJSONRequestBody = MagicLinkRequest
@@ -3528,6 +3573,12 @@ type ServerInterface interface {
 	// ChangeMyPassword Change my password
 	// (POST /v1/me/password)
 	ChangeMyPassword(w http.ResponseWriter, r *http.Request)
+	// StartPhoneVerification Add a phone number for SMS sign-in
+	// (POST /v1/me/phone)
+	StartPhoneVerification(w http.ResponseWriter, r *http.Request)
+	// ConfirmPhoneVerification Confirm the phone number with its code
+	// (POST /v1/me/phone/verify)
+	ConfirmPhoneVerification(w http.ResponseWriter, r *http.Request)
 	// Reauthenticate Confirm it's still you (step-up)
 	// (POST /v1/me/reauthenticate)
 	Reauthenticate(w http.ResponseWriter, r *http.Request)
@@ -3570,6 +3621,12 @@ type ServerInterface interface {
 	// StreamRevocations Revocation stream (SSE)
 	// (GET /v1/revocations/stream)
 	StreamRevocations(w http.ResponseWriter, r *http.Request, params StreamRevocationsParams)
+	// RequestSignInCode Send a one-time sign-in code
+	// (POST /v1/signin/code)
+	RequestSignInCode(w http.ResponseWriter, r *http.Request)
+	// VerifySignInCode Sign in with a one-time code
+	// (POST /v1/signin/code/verify)
+	VerifySignInCode(w http.ResponseWriter, r *http.Request)
 	// RequestMagicLink Email a sign-in link
 	// (POST /v1/signin/magic-link)
 	RequestMagicLink(w http.ResponseWriter, r *http.Request)
@@ -4395,6 +4452,18 @@ func (_ Unimplemented) ChangeMyPassword(w http.ResponseWriter, r *http.Request) 
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// StartPhoneVerification Add a phone number for SMS sign-in
+// (POST /v1/me/phone)
+func (_ Unimplemented) StartPhoneVerification(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ConfirmPhoneVerification Confirm the phone number with its code
+// (POST /v1/me/phone/verify)
+func (_ Unimplemented) ConfirmPhoneVerification(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // Reauthenticate Confirm it's still you (step-up)
 // (POST /v1/me/reauthenticate)
 func (_ Unimplemented) Reauthenticate(w http.ResponseWriter, r *http.Request) {
@@ -4476,6 +4545,18 @@ func (_ Unimplemented) GetRevocations(w http.ResponseWriter, r *http.Request, pa
 // StreamRevocations Revocation stream (SSE)
 // (GET /v1/revocations/stream)
 func (_ Unimplemented) StreamRevocations(w http.ResponseWriter, r *http.Request, params StreamRevocationsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RequestSignInCode Send a one-time sign-in code
+// (POST /v1/signin/code)
+func (_ Unimplemented) RequestSignInCode(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// VerifySignInCode Sign in with a one-time code
+// (POST /v1/signin/code/verify)
+func (_ Unimplemented) VerifySignInCode(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -7836,6 +7917,34 @@ func (siw *ServerInterfaceWrapper) ChangeMyPassword(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// StartPhoneVerification operation middleware
+func (siw *ServerInterfaceWrapper) StartPhoneVerification(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StartPhoneVerification(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ConfirmPhoneVerification operation middleware
+func (siw *ServerInterfaceWrapper) ConfirmPhoneVerification(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ConfirmPhoneVerification(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // Reauthenticate operation middleware
 func (siw *ServerInterfaceWrapper) Reauthenticate(w http.ResponseWriter, r *http.Request) {
 
@@ -8241,6 +8350,34 @@ func (siw *ServerInterfaceWrapper) StreamRevocations(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
+// RequestSignInCode operation middleware
+func (siw *ServerInterfaceWrapper) RequestSignInCode(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RequestSignInCode(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// VerifySignInCode operation middleware
+func (siw *ServerInterfaceWrapper) VerifySignInCode(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.VerifySignInCode(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // RequestMagicLink operation middleware
 func (siw *ServerInterfaceWrapper) RequestMagicLink(w http.ResponseWriter, r *http.Request) {
 
@@ -8579,6 +8716,18 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/signin/password", wrapper.SignInWithPassword)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/signin/code", wrapper.RequestSignInCode)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/signin/code/verify", wrapper.VerifySignInCode)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/me/phone", wrapper.StartPhoneVerification)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/me/phone/verify", wrapper.ConfirmPhoneVerification)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/mfa/challenge/verify", wrapper.VerifyMfaChallenge)

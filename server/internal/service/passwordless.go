@@ -100,59 +100,9 @@ func (s *Service) SignInMagicLink(ctx context.Context, meta RequestMeta, appID u
 		if vt.Email == nil {
 			return ErrInvalidToken
 		}
-		now := s.now()
-		if vt.UserID == nil {
-			// A new address. Someone may have registered it meanwhile; the
-			// link proves ownership either way, so sign in to that account.
-			existing, err := t.q.GetLiveUserByEmail(ctx, dbgen.GetLiveUserByEmailParams{Email: *vt.Email, ProjectID: mustProject(ctx)})
-			switch {
-			case err == nil:
-				vt.UserID = &existing.ID
-			case !notFound(err):
-				return fmt.Errorf("service: look up user: %w", err)
-			default:
-				md, err := s.preSignUp(ctx, app, "magic_link", *vt.Email, meta)
-				if err != nil {
-					return err
-				}
-				user, err = t.q.CreateUser(ctx, dbgen.CreateUserParams{ProjectID: mustProject(ctx),
-					ID: newID(), Email: *vt.Email, EmailVerifiedAt: &now, Status: statusActive,
-					PublicMetadata: md, PrivateMetadata: []byte("{}"), ServerMetadata: []byte("{}"), Now: now,
-				})
-				if err != nil {
-					return fmt.Errorf("service: create user: %w", err)
-				}
-				if _, err := t.q.CreateIdentity(ctx, dbgen.CreateIdentityParams{ProjectID: mustProject(ctx),
-					ID: newID(), UserID: user.ID, Provider: providerEmail, ProviderSubject: user.ID.String(),
-					ProviderEmail: vt.Email, RawProfile: []byte("{}"), Now: now,
-				}); err != nil {
-					return fmt.Errorf("service: create identity: %w", err)
-				}
-				t.emit(ctx, EventUserCreated, userPayload(user))
-				t.onCommit(func(ctx context.Context) {
-					s.audit(ctx, meta, auditEntry{Actor: userActor(user.ID), Action: "user.created", TargetType: "user",
-						TargetID: user.ID.String(), Details: map[string]any{"method": "magic_link", "app_id": app.ID}})
-				})
-				return nil
-			}
-		}
-		user, err = t.q.GetUserForUpdate(ctx, dbgen.GetUserForUpdateParams{ID: *vt.UserID, ProjectID: mustProject(ctx)})
-		if err != nil || user.DeletedAt != nil || !sameEmail(*vt.Email, user.Email) {
-			return ErrInvalidToken
-		}
-		switch user.Status {
-		case statusDisabled, statusLocked:
-			return ErrAccountDisabled
-		case statusUnverified:
-			if err := t.q.DeletePasswordCredential(ctx, user.ID); err != nil {
-				return fmt.Errorf("service: remove unproven password: %w", err)
-			}
-			if err := t.q.DeleteIdentityByProvider(ctx, dbgen.DeleteIdentityByProviderParams{UserID: user.ID, Provider: providerPassword}); err != nil {
-				return fmt.Errorf("service: remove unproven password: %w", err)
-			}
-			if user, err = t.q.MarkUserEmailVerified(ctx, dbgen.MarkUserEmailVerifiedParams{ID: user.ID, Now: &now}); err != nil {
-				return fmt.Errorf("service: mark email verified: %w", err)
-			}
+		user, err = s.signInByEmailProof(ctx, t, meta, app, *vt.Email, vt.UserID, "magic_link")
+		if err != nil {
+			return err
 		}
 		return nil
 	})
@@ -292,4 +242,69 @@ func asError(err error, target **Error) bool {
 	e, ok := err.(*Error) //nolint:errorlint // service errors are returned unwrapped
 	*target = e
 	return ok
+}
+
+// signInByEmailProof resolves the account for an address whose owner just
+// proved they receive its mail (a magic link or an emailed code).
+// knownUser is the account the proof was sent to, if one existed then. A new
+// address becomes an account (after pre_sign_up); an account whose address
+// was never verified loses its password, which nobody proved they own
+// (account pre-hijacking).
+func (s *Service) signInByEmailProof(ctx context.Context, t *txScope, meta RequestMeta, app dbgen.App, email string, knownUser *uuid.UUID, method string) (dbgen.User, error) {
+	var user dbgen.User
+	now := s.now()
+	if knownUser == nil {
+		// A new address. Someone may have registered it meanwhile; the
+		// proof of ownership holds either way, so sign in to that account.
+		existing, err := t.q.GetLiveUserByEmail(ctx, dbgen.GetLiveUserByEmailParams{Email: email, ProjectID: mustProject(ctx)})
+		switch {
+		case err == nil:
+			knownUser = &existing.ID
+		case !notFound(err):
+			return dbgen.User{}, fmt.Errorf("service: look up user: %w", err)
+		default:
+			md, err := s.preSignUp(ctx, app, method, email, meta)
+			if err != nil {
+				return dbgen.User{}, err
+			}
+			user, err = t.q.CreateUser(ctx, dbgen.CreateUserParams{ProjectID: mustProject(ctx),
+				ID: newID(), Email: email, EmailVerifiedAt: &now, Status: statusActive,
+				PublicMetadata: md, PrivateMetadata: []byte("{}"), ServerMetadata: []byte("{}"), Now: now,
+			})
+			if err != nil {
+				return dbgen.User{}, fmt.Errorf("service: create user: %w", err)
+			}
+			if _, err := t.q.CreateIdentity(ctx, dbgen.CreateIdentityParams{ProjectID: mustProject(ctx),
+				ID: newID(), UserID: user.ID, Provider: providerEmail, ProviderSubject: user.ID.String(),
+				ProviderEmail: &email, RawProfile: []byte("{}"), Now: now,
+			}); err != nil {
+				return dbgen.User{}, fmt.Errorf("service: create identity: %w", err)
+			}
+			t.emit(ctx, EventUserCreated, userPayload(user))
+			t.onCommit(func(ctx context.Context) {
+				s.audit(ctx, meta, auditEntry{Actor: userActor(user.ID), Action: "user.created", TargetType: "user",
+					TargetID: user.ID.String(), Details: map[string]any{"method": method, "app_id": app.ID}})
+			})
+			return user, nil
+		}
+	}
+	user, err := t.q.GetUserForUpdate(ctx, dbgen.GetUserForUpdateParams{ID: *knownUser, ProjectID: mustProject(ctx)})
+	if err != nil || user.DeletedAt != nil || !sameEmail(email, user.Email) {
+		return dbgen.User{}, ErrInvalidToken
+	}
+	switch user.Status {
+	case statusDisabled, statusLocked:
+		return dbgen.User{}, ErrAccountDisabled
+	case statusUnverified:
+		if err := t.q.DeletePasswordCredential(ctx, user.ID); err != nil {
+			return dbgen.User{}, fmt.Errorf("service: remove unproven password: %w", err)
+		}
+		if err := t.q.DeleteIdentityByProvider(ctx, dbgen.DeleteIdentityByProviderParams{UserID: user.ID, Provider: providerPassword}); err != nil {
+			return dbgen.User{}, fmt.Errorf("service: remove unproven password: %w", err)
+		}
+		if user, err = t.q.MarkUserEmailVerified(ctx, dbgen.MarkUserEmailVerifiedParams{ID: user.ID, Now: &now}); err != nil {
+			return dbgen.User{}, fmt.Errorf("service: mark email verified: %w", err)
+		}
+	}
+	return user, nil
 }

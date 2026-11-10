@@ -20,7 +20,7 @@ func metadata(raw []byte) api.Metadata {
 func toUser(u dbgen.User, mfaEnabled bool) api.User {
 	return api.User{
 		Id: u.ID, Email: openapi_types.Email(u.Email), EmailVerified: u.EmailVerifiedAt != nil,
-		Phone: u.Phone, DisplayName: u.DisplayName, AvatarUrl: u.AvatarUrl, Locale: u.Locale,
+		Phone: u.Phone, PhoneVerified: boolPtr(u.PhoneVerifiedAt != nil), DisplayName: u.DisplayName, AvatarUrl: u.AvatarUrl, Locale: u.Locale,
 		Status: api.UserStatus(u.Status), MfaEnabled: mfaEnabled,
 		PublicMetadata: metadata(u.PublicMetadata), CreatedAt: u.CreatedAt,
 	}

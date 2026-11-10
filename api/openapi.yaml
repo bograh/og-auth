@@ -181,6 +181,119 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
 
+  /v1/signin/code:
+    post:
+      tags: [auth]
+      operationId: requestSignInCode
+      summary: Send a one-time sign-in code
+      description: |
+        By email (any address; a new one becomes an account, as with magic
+        links) or SMS (only numbers an account has verified). Always answers
+        with a `code_token`, so it never reveals whether an account exists.
+        The code works only with that token: five tries in ten minutes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [app_id]
+              properties:
+                app_id: { type: string, format: uuid }
+                email: { type: string }
+                phone: { type: string, description: "E.164, e.g. +233241234567." }
+      responses:
+        "202":
+          description: Sent, if there was anywhere to send it.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code_token]
+                properties:
+                  code_token: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+        "503": { description: SMS is not configured. }
+
+  /v1/signin/code/verify:
+    post:
+      tags: [auth]
+      operationId: verifySignInCode
+      summary: Sign in with a one-time code
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [app_id, code_token, code]
+              properties:
+                app_id: { type: string, format: uuid }
+                code_token: { type: string }
+                code: { type: string, pattern: "^[0-9]{6}$" }
+      responses:
+        "200": { $ref: "#/components/responses/AuthResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /v1/me/phone:
+    post:
+      tags: [me]
+      operationId: startPhoneVerification
+      summary: Add a phone number for SMS sign-in
+      description: Texts a code to the number. Needs a recent sign-in.
+      security: [{ accessToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone]
+              properties:
+                phone: { type: string }
+      responses:
+        "202":
+          description: Code sent.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code_token]
+                properties:
+                  code_token: { type: string }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /v1/me/phone/verify:
+    post:
+      tags: [me]
+      operationId: confirmPhoneVerification
+      summary: Confirm the phone number with its code
+      security: [{ accessToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code_token, code]
+              properties:
+                code_token: { type: string }
+                code: { type: string }
+      responses:
+        "200":
+          description: The user, with the number verified.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
   /v1/mfa/challenge/verify:
     post:
       tags: [auth]
@@ -3473,6 +3586,7 @@ components:
         email: { $ref: "#/components/schemas/Email" }
         email_verified: { type: boolean }
         phone: { type: [string, "null"] }
+        phone_verified: { type: boolean, description: The number can be used for SMS sign-in. }
         display_name: { type: [string, "null"] }
         avatar_url: { type: [string, "null"], format: uri }
         locale: { type: [string, "null"] }
