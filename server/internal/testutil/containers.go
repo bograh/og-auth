@@ -4,6 +4,7 @@ package testutil
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -85,4 +86,46 @@ func RedisURL(t *testing.T) string {
 		t.Fatalf("redis url: %v", err)
 	}
 	return url
+}
+
+var (
+	sharedOnce     sync.Once
+	sharedPG       string
+	sharedRedis    string
+	sharedStartErr error
+)
+
+// Shared starts one PostgreSQL and one Redis for the whole test binary and
+// returns their URLs. Tests sharing them must use unique data (emails,
+// names). The containers are removed by the testcontainers reaper when the
+// test process exits.
+func Shared(t *testing.T) (postgresURL, redisURL string) {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("integration test: needs Docker (skipped with -short)")
+	}
+	sharedOnce.Do(func() {
+		ctx := context.Background()
+		pg, err := tcpostgres.Run(ctx, postgresImage,
+			tcpostgres.WithDatabase("ogauth"), tcpostgres.WithUsername("ogauth"), tcpostgres.WithPassword("ogauth"),
+			tcpostgres.BasicWaitStrategies())
+		if err != nil {
+			sharedStartErr = err
+			return
+		}
+		if sharedPG, err = pg.ConnectionString(ctx, "sslmode=disable"); err != nil {
+			sharedStartErr = err
+			return
+		}
+		rd, err := tcredis.Run(ctx, redisImage)
+		if err != nil {
+			sharedStartErr = err
+			return
+		}
+		sharedRedis, sharedStartErr = rd.ConnectionString(ctx)
+	})
+	if sharedStartErr != nil {
+		t.Fatalf("start shared containers: %v", sharedStartErr)
+	}
+	return sharedPG, sharedRedis
 }
