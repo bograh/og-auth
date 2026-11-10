@@ -61,6 +61,8 @@ worker:
 
 email:
   from: "Og-Auth <no-reply@example.com>"
+  # Optional directory of template overrides; see docs/configuration.md.
+  templates_dir: ""
   smtp:
     host: ""
     port: 587

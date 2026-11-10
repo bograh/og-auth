@@ -291,6 +291,45 @@ func TestManager(t *testing.T) {
 		}
 	})
 
+	t.Run("scheduled rotation only when due, once across nodes", func(t *testing.T) {
+		reset(t, pool)
+		c := &clock{t: time.Now()}
+		m := newManager(t, pool, sealer, AlgEdDSA, c)
+		if err := m.Bootstrap(ctx); err != nil {
+			t.Fatal(err)
+		}
+		const interval = 90 * 24 * time.Hour
+		if rotated, err := m.RotateIfDue(ctx, interval); rotated || err != nil {
+			t.Fatalf("fresh key rotated: %v %v", rotated, err)
+		}
+		c.Advance(interval + time.Hour)
+
+		// Several nodes notice at the same moment; exactly one rotates.
+		var wg sync.WaitGroup
+		results := make(chan bool, 8)
+		for range 8 {
+			wg.Go(func() {
+				node := newManager(t, pool, sealer, AlgEdDSA, c)
+				rotated, err := node.RotateIfDue(ctx, interval)
+				if err != nil {
+					t.Errorf("RotateIfDue: %v", err)
+				}
+				results <- rotated
+			})
+		}
+		wg.Wait()
+		close(results)
+		n := 0
+		for r := range results {
+			if r {
+				n++
+			}
+		}
+		if got := statusCounts(t, pool); n != 1 || got["retired"] != 1 || got["active"] != 1 || got["next"] != 1 {
+			t.Fatalf("rotations=%d status=%v, want exactly one rotation", n, got)
+		}
+	})
+
 	t.Run("rotate without bootstrap still yields a usable key", func(t *testing.T) {
 		reset(t, pool)
 		m := newManager(t, pool, sealer, AlgEdDSA, &clock{t: time.Now()})

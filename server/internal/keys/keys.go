@@ -134,28 +134,67 @@ func (m *Manager) Bootstrap(ctx context.Context) error {
 // successor. It returns the kid of the newly active key.
 func (m *Manager) Rotate(ctx context.Context) (string, error) {
 	var activeKID string
-	err := m.inLockedTx(ctx, func(q *dbgen.Queries) error {
-		now := m.opts.Now()
-		// Retire first: at most one key may be active at any instant.
-		if _, err := q.RetireActiveSigningKey(ctx, &now); err != nil {
-			return fmt.Errorf("keys: retire active key: %w", err)
-		}
-		kid, err := q.ActivateNextSigningKey(ctx, &now)
-		switch {
-		case errors.Is(err, pgx.ErrNoRows):
-			// No successor was staged (never bootstrapped): activate a fresh key.
-			if kid, err = m.insertNew(ctx, q, statusActive, now); err != nil {
-				return err
-			}
-		case err != nil:
-			return fmt.Errorf("keys: activate next key: %w", err)
-		}
-		activeKID = kid
-		_, err = m.insertNew(ctx, q, statusNext, now)
+	err := m.inLockedTx(ctx, func(q *dbgen.Queries) (err error) {
+		activeKID, err = m.rotateLocked(ctx, q)
 		return err
 	})
 	m.invalidate()
 	return activeKID, err
+}
+
+func (m *Manager) rotateLocked(ctx context.Context, q *dbgen.Queries) (string, error) {
+	now := m.opts.Now()
+	// Retire first: at most one key may be active at any instant.
+	if _, err := q.RetireActiveSigningKey(ctx, &now); err != nil {
+		return "", fmt.Errorf("keys: retire active key: %w", err)
+	}
+	kid, err := q.ActivateNextSigningKey(ctx, &now)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		// No successor was staged (never bootstrapped): activate a fresh key.
+		if kid, err = m.insertNew(ctx, q, statusActive, now); err != nil {
+			return "", err
+		}
+	case err != nil:
+		return "", fmt.Errorf("keys: activate next key: %w", err)
+	}
+	_, err = m.insertNew(ctx, q, statusNext, now)
+	return kid, err
+}
+
+// RotateIfDue rotates when the active key has been signing for at least
+// interval (SEC-11). It reports whether a rotation happened. Safe to call
+// from several nodes: only one of them rotates.
+func (m *Manager) RotateIfDue(ctx context.Context, interval time.Duration) (bool, error) {
+	row, err := m.q.GetSigningKeyByStatus(ctx, statusActive)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, ErrNoActiveKey
+	} else if err != nil {
+		return false, fmt.Errorf("keys: load active key: %w", err)
+	}
+	activated := row.CreatedAt
+	if row.ActivatedAt != nil {
+		activated = *row.ActivatedAt
+	}
+	if m.opts.Now().Sub(activated) < interval {
+		return false, nil
+	}
+	rotated := false
+	err = m.inLockedTx(ctx, func(q *dbgen.Queries) error {
+		// Re-check under the lock: another node may have just rotated.
+		current, err := q.GetSigningKeyByStatus(ctx, statusActive)
+		if err != nil {
+			return fmt.Errorf("keys: load active key: %w", err)
+		}
+		if current.Kid != row.Kid {
+			return nil
+		}
+		rotated = true
+		_, err = m.rotateLocked(ctx, q)
+		return err
+	})
+	m.invalidate()
+	return rotated, err
 }
 
 // JWKS returns the public keys resource servers need to verify tokens.

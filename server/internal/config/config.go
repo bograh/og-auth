@@ -112,7 +112,10 @@ type Tokens struct {
 // Email configures outbound mail.
 type Email struct {
 	From string `yaml:"from"`
-	SMTP SMTP   `yaml:"smtp"`
+	// TemplatesDir optionally holds files that override the built-in email
+	// templates: <kind>.subject.txt, <kind>.txt and <kind>.html.
+	TemplatesDir string `yaml:"templates_dir"`
+	SMTP         SMTP   `yaml:"smtp"`
 }
 
 // SMTP configures the SMTP email provider (NTF-1).
