@@ -93,8 +93,8 @@ afterEach(async () => {
 describe("verify", () => {
   test("accepts a valid token and maps the claims", async () => {
     const v = await verifier();
-    const c = await v.verify(auth.token({ roles: ["admin"], perms: ["billing:read"], org_id: "org-1", pid: "proj-1", acr: "aal2", act: { sub: "op-1" }, amr: ["pwd", "mfa"] }));
-    expect(c).toMatchObject({ sub: "user-1", aud: APP, sid: "sess-1", roles: ["admin"], permissions: ["billing:read"], orgId: "org-1", acr: "aal2", actorId: "op-1", projectId: "proj-1" });
+    const c = await v.verify(auth.token({ roles: ["admin"], perms: ["billing:read"], org_id: "org-1", pid: "proj-1", tenant: "t-42", acr: "aal2", act: { sub: "op-1" }, amr: ["pwd", "mfa"] }));
+    expect(c).toMatchObject({ sub: "user-1", aud: APP, sid: "sess-1", roles: ["admin"], permissions: ["billing:read"], orgId: "org-1", acr: "aal2", actorId: "op-1", projectId: "proj-1", custom: { tenant: "t-42" } });
   });
 
   test("rejects every kind of bad token", async () => {

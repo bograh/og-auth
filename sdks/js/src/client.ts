@@ -25,6 +25,7 @@ const socialErrors: Record<string, string> = {
   account_exists: "An account with this email already exists. Sign in with your password instead.",
   email_not_verified: "Your email address isn’t verified with that provider, so it can’t be used to sign in.",
   account_disabled: "This account has been disabled. Contact support.",
+  sign_up_denied: "Sign-up isn’t available for this account.",
   sso_domain_not_allowed: "Your company’s sign-in vouched for an address outside its domain, so it can’t be used here.",
   sso_invalid_response: "Your company’s sign-in couldn’t be verified. Try again, or contact your IT team.",
   sso_no_email: "Your company’s sign-in didn’t share an email address. Contact your IT team.",

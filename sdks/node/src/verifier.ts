@@ -29,7 +29,11 @@ export interface Claims {
   actorId?: string;
   /** The project the user belongs to (multi-project tenancy). */
   projectId?: string;
+  /** Claims added by the project's pre_token hook. */
+  custom: Record<string, unknown>;
 }
+
+const STANDARD_CLAIMS = new Set(["iss", "sub", "aud", "exp", "nbf", "iat", "jti", "sid", "auth_time", "amr", "acr", "org_id", "roles", "perms", "act", "pid", "scope"]);
 
 export interface VerifierOptions {
   /** Your Og-Auth server, e.g. https://auth.example.com. */
@@ -235,6 +239,7 @@ export class Verifier {
       throw invalid();
     }
     const claims: Claims = {
+      custom: {},
       sub: payload["sub"],
       aud: aud[0],
       sid: payload["sid"],
@@ -251,6 +256,7 @@ export class Verifier {
     const act = payload["act"] as { sub?: unknown } | undefined;
     if (act && typeof act.sub === "string") claims.actorId = act.sub;
     if (typeof payload["pid"] === "string") claims.projectId = payload["pid"];
+    for (const [k, v] of Object.entries(payload)) if (!STANDARD_CLAIMS.has(k)) claims.custom[k] = v;
     if (this.opts.strict) this.checkRevocation(claims);
     return claims;
   }

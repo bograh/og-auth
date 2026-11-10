@@ -79,9 +79,11 @@ type Claims struct {
 	OrgID       string
 	ActorID     string
 	ProjectID   string
-	IssuedAt    time.Time
-	ExpiresAt   time.Time
-	AuthTime    time.Time
+	// Custom are extra claims, as a pre_token hook would add.
+	Custom    map[string]any
+	IssuedAt  time.Time
+	ExpiresAt time.Time
+	AuthTime  time.Time
 }
 
 // Token mints a signed access token.
@@ -125,6 +127,11 @@ func (s *Server) Token(c Claims) string {
 	}
 	if c.ActorID != "" {
 		claims["act"] = map[string]string{"sub": c.ActorID}
+	}
+	for k, v := range c.Custom {
+		if _, set := claims[k]; !set {
+			claims[k] = v
+		}
 	}
 	header, _ := json.Marshal(map[string]string{"alg": "EdDSA", "kid": "test-key", "typ": "at+jwt"})
 	payload, _ := json.Marshal(claims)

@@ -101,7 +101,30 @@ type Claims struct {
 	// project; this is for code serving several projects.
 	ProjectID string
 
-	kid string
+	kid     string
+	payload []byte // the verified payload, for Custom
+}
+
+// standardClaims are the claims Og-Auth itself sets; Custom leaves them out.
+var standardClaims = map[string]bool{
+	"iss": true, "sub": true, "aud": true, "exp": true, "nbf": true, "iat": true, "jti": true, "sid": true,
+	"auth_time": true, "amr": true, "acr": true, "org_id": true, "roles": true, "perms": true, "act": true,
+	"pid": true, "scope": true,
+}
+
+// Custom returns the claims added by the project's pre_token hook (SES-9),
+// decoded on demand so verification stays fast for tokens without them.
+func (c *Claims) Custom() map[string]any {
+	var all map[string]any
+	if json.Unmarshal(c.payload, &all) != nil {
+		return nil
+	}
+	for k := range all {
+		if standardClaims[k] {
+			delete(all, k)
+		}
+	}
+	return all
 }
 
 // Impersonated reports whether an operator is acting as the user.
@@ -353,6 +376,7 @@ func (v *Verifier) verifySignature(ctx context.Context, token string) (*Claims, 
 	// Remember which key signed it, so a revoked key can be honoured even
 	// for tokens whose signature check is cached.
 	out.kid = h.Kid
+	out.payload = payloadRaw
 	return out, nil
 }
 
