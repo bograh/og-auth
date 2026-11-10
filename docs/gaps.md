@@ -289,6 +289,33 @@ Severity:
   3. Swift (ASWebAuthenticationSession, Keychain) needs macOS runners,
      which cost 10x the Linux rate on private repositories.
 
+### GAP-025: OIDC provider gaps
+
+- **Severity:** Low
+- **PRD:** AUTH-13.
+- **Status:** The core profile is done: code plus PKCE, discovery, JWKS,
+  userinfo and revocation. The following are not supported:
+  - **`prompt=none` (silent sign-in).** It returns `login_required`. The
+    provider keeps no browser session of its own, because the portal holds
+    it.
+  - **Logout.** There is no RP-initiated, front-channel or back-channel
+    logout. Relying parties can revoke their own tokens, and users can
+    disconnect an app.
+  - **Pairwise subject identifiers.** `sub` is the user ID, the same for
+    every relying party.
+  - **Advanced requests.** Dynamic client registration, request objects
+    (JAR), pushed authorization requests (PAR) and the `claims`
+    parameter.
+  - **Token introspection for relying parties.** Admin API introspection
+    works, but it isn't an RFC 7662 endpoint for relying parties.
+  - **Per-project issuers.** See GAP-022.
+- **Next steps:**
+  1. Silent sign-in: have the portal answer a hidden-iframe or
+     top-level `prompt=none` round trip from its own session.
+  2. Add `end_session_endpoint`, and back-channel logout tokens sent
+     through the webhook delivery client.
+  3. Offer pairwise `sub` as a per-client setting.
+
 ## Closed
 
 _None yet._

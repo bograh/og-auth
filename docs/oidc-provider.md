@@ -1,0 +1,78 @@
+# Sign in with your product (OIDC provider)
+
+Og-Auth can act as an OpenID Connect provider, so other apps can offer
+"Sign in with <your product>". The relying parties can be your own
+services or third parties. Any standard OIDC client library works with it.
+
+## Setup
+
+1. **Portal app.** Pick a browser app (spa or web) of the project with an
+   App URL. Its page renders `<OAuthConsent>`, and that is where users sign
+   in and approve requests:
+
+   ```tsx
+   <OgAuthProvider issuer={issuer} appId={portalAppId}>
+     <OAuthConsent>
+       <YourHomePage />
+     </OAuthConsent>
+   </OgAuthProvider>
+   ```
+
+   Every sign-in method the project supports works there: passwords,
+   passkeys, magic links, social sign-in and two-step verification.
+
+2. **Turn the provider on.** Choose that app under Apps → "Sign in with
+   this project" (or `PUT /v1/admin/oidc {"portal_app_id": …}`).
+
+3. **Register each relying party** as an app of type "Third-party app"
+   (`oidc`), with its exact redirect URIs.
+   - **Server-side apps** should be confidential. "Add client secret"
+     shows the secret once.
+   - **Browser and mobile apps** stay public: they have no secret and rely
+     on PKCE.
+
+4. **Configure the relying party.** Give it:
+   - the discovery URL, `https://auth.example.com/.well-known/openid-configuration`;
+   - its client ID (the app ID);
+   - its client secret, if it has one.
+
+## What the relying party gets
+
+| Scope | Gives |
+|---|---|
+| `openid` (required) | An ID token: `sub` (user ID), `auth_time`, `amr`, `acr`, `nonce`, `sid` |
+| `email` | `email`, `email_verified` |
+| `profile` | `name`, `picture`, `locale`, `updated_at` |
+| `offline_access` | A refresh token. Refresh tokens rotate, and reuse revokes the session. |
+
+Metadata, roles and organizations are never shared with relying parties.
+
+## Endpoints
+
+| Endpoint | Notes |
+|---|---|
+| `GET /oauth2/authorize` | Code flow only. PKCE with S256 is required for every client. Supports `prompt=login` and `max_age`. |
+| `POST /oauth2/token` | `authorization_code` and `refresh_token` grants. Client authentication is `client_secret_basic`, `client_secret_post`, or `none` for public clients. |
+| `GET` or `POST /oauth2/userinfo` | The claims the granted scopes allow |
+| `POST /oauth2/revoke` | RFC 7009. Ends the relying party's session. |
+
+Every project shares the same issuer and signing keys. A relying party
+belongs to one project, and only that project's users can sign in to it.
+
+## Security properties
+
+- **Relying-party tokens are delegated.** They open `/oauth2/userinfo` and
+  nothing else. The user API and the Admin API refuse them, so a relying
+  party can never change a user's password, email or two-step settings.
+- **No direct sign-in.** A relying party can't be used as a first-party
+  app; for example, a password sign-in with its ID is refused. Its origins
+  never get credentialed (cookie-bearing) CORS. The protocol endpoints
+  allow any origin, without credentials.
+- **Redirect URIs** match exactly. An unknown client or unregistered
+  redirect is shown to the user as an error, never redirected to.
+- **Responses carry `iss`** (RFC 9207), which guards against mix-up
+  attacks.
+- **Codes** are single-use and expire after 60 seconds. They're bound to
+  the client, the redirect URI and the PKCE challenge.
+- **Users stay in control.** They see "Connected apps" in `<UserProfile>`,
+  and "Remove access" withdraws consent and signs that app out.
