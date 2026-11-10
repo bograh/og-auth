@@ -25,6 +25,11 @@ const socialErrors: Record<string, string> = {
   account_exists: "An account with this email already exists. Sign in with your password instead.",
   email_not_verified: "Your email address isn’t verified with that provider, so it can’t be used to sign in.",
   account_disabled: "This account has been disabled. Contact support.",
+  sso_domain_not_allowed: "Your company’s sign-in vouched for an address outside its domain, so it can’t be used here.",
+  sso_invalid_response: "Your company’s sign-in couldn’t be verified. Try again, or contact your IT team.",
+  sso_no_email: "Your company’s sign-in didn’t share an email address. Contact your IT team.",
+  sso_not_configured: "Single sign-on isn’t set up for this email domain.",
+  sso_misconfigured: "Single sign-on is misconfigured. Contact your IT team.",
 };
 
 /** Decodes a JWT payload without verifying it. Verification is the API's job. */
@@ -550,6 +555,16 @@ export class OgAuthClient {
 
   acceptInvitation(token: string): Promise<Schemas["Organization"]> {
     return this.request("/v1/me/invitations/accept", { body: { token }, auth: true });
+  }
+
+  /**
+   * Starts single sign-on (SAML) for a work email: the browser goes to the
+   * company's identity provider and comes back signed in
+   * (og_action=signed_in), as with social sign-in.
+   */
+  async signInWithSSO(email: string, redirectUri: string = window.location.origin + window.location.pathname): Promise<void> {
+    const res = await this.request<{ authorization_url: string }>("/v1/sso/start", { body: { app_id: this.appId, email, redirect_uri: redirectUri } });
+    window.location.assign(res.authorization_url);
   }
 
   /** Describes a third-party app's pending sign-in request (portal apps). */

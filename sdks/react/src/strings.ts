@@ -100,6 +100,7 @@ export const en = {
   signOutDevice: "Sign out",
   signOutOthers: "Sign out all other devices",
   noOtherDevices: "You’re not signed in anywhere else.",
+  useSSO: "Use single sign-on",
   // Third-party apps (OIDC provider)
   connectedApps: "Connected apps",
   connectedAppScopes: (scopes: string[]) =>

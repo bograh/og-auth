@@ -151,8 +151,33 @@ test("OAuthConsent signs the user in first, and renders its children when idle",
   await user.click(await screen.findByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(navigate).toHaveBeenCalledWith("https://rp.example.com/cb?error=access_denied"));
 
+  // A later page load, without a request in the URL, is a fresh client.
   cleanup();
   window.history.replaceState(null, "", "/");
+  client = createOgAuth({ issuer: server.issuer, appId: server.appId, fetch: server.fetch });
   render(app(<OAuthConsent navigate={navigate}><p>Portal home</p></OAuthConsent>));
   expect(await screen.findByText("Portal home")).toBeInTheDocument();
+});
+
+test("SignIn offers single sign-on for work emails when asked to", async () => {
+  server.cookie = false;
+  render(app(<SignIn sso />));
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Use single sign-on" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Enter your work email address first.");
+  await user.type(screen.getByLabelText("Email"), "kofi@gmail.example");
+  await user.click(screen.getByRole("button", { name: "Use single sign-on" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("isn’t set up for this email domain");
+  await user.clear(screen.getByLabelText("Email"));
+  await user.type(screen.getByLabelText("Email"), "kofi@acme.example");
+  await user.click(screen.getByRole("button", { name: "Use single sign-on" }));
+  await waitFor(() => expect(server.calls.filter((c) => c.path === "/v1/sso/start")).toHaveLength(2));
+  expect(server.calls.at(-1)?.body).toMatchObject({ app_id: server.appId, email: "kofi@acme.example" });
+});
+
+test("SignIn hides single sign-on by default", async () => {
+  server.cookie = false;
+  render(app(<SignIn />));
+  await screen.findByRole("button", { name: "Sign in" });
+  expect(screen.queryByRole("button", { name: "Use single sign-on" })).toBeNull();
 });

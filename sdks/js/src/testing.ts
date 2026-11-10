@@ -194,6 +194,9 @@ export class FakeOgAuth {
       case "DELETE /v1/me/sessions/sess-2":
         this.otherSessions = [];
         return new Response(null, { status: 204 });
+      case "POST /v1/sso/start":
+        if (!String(body?.["email"] ?? "").endsWith("@acme.example")) return problem(404, "sso_not_configured", "Single sign-on isn’t set up for this email domain.");
+        return json(200, { authorization_url: "https://idp.acme.example/sso?SAMLRequest=x&RelayState=y" });
       case "GET /v1/oauth2/requests/req-1":
         return authed ? json(200, this.authorization) : problem(401, "unauthenticated", "");
       case "POST /v1/oauth2/requests/req-1/decision": {

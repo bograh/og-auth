@@ -16,6 +16,8 @@ export interface SignInProps {
   magicLink?: boolean;
   /** Offer passkey sign-in when the browser supports it. Default true. */
   passkeys?: boolean;
+  /** Offer "Use single sign-on" for work emails (SAML). Default false. */
+  sso?: boolean;
   appearance?: Appearance;
 }
 
@@ -26,7 +28,7 @@ type View = "password" | "forgot" | "forgotSent" | "resetDone" | "magicSent";
  * verification (code, recovery code or passkey), social providers, "forgot
  * password", and the reset form that opens from the emailed link.
  */
-export function SignIn({ onSignedIn, signUpUrl, redirectUri, magicLink = true, passkeys = true, appearance }: SignInProps) {
+export function SignIn({ onSignedIn, signUpUrl, redirectUri, magicLink = true, passkeys = true, sso = false, appearance }: SignInProps) {
   const { client, pendingAction, clearPendingAction, appearance: inherited } = useOgAuthContext();
   const t = useStrings();
   const signIn = useSignIn();
@@ -325,6 +327,24 @@ export function SignIn({ onSignedIn, signUpUrl, redirectUri, magicLink = true, p
               }}
             >
               {t.emailMeALink}
+            </button>
+          )}
+          {sso && (
+            <button
+              type="button"
+              className="ogauth-link"
+              onClick={() => {
+                if (!email) {
+                  setFlowError(new OgAuthError(0, "email_required", "Enter your work email address first."));
+                  return;
+                }
+                void run(async () => {
+                  await client.signInWithSSO(email, redirectUri);
+                  return true;
+                });
+              }}
+            >
+              {t.useSSO}
             </button>
           )}
         </p>
