@@ -340,6 +340,20 @@ Severity:
      with a short assertion-ID replay cache.
   4. Add SP signing keys for signed requests and encrypted assertions.
 
+### GAP-027: SCIM gaps
+
+- **Severity:** Medium
+- **PRD:** §11 Phase 3 (SCIM).
+- **Status:** User provisioning is done. Not supported:
+  - **The Groups resource,** so IdP group pushes can't map to
+    organizations or roles.
+  - **Other filters.** Only `userName eq "..."` works; `externalId eq`
+    and `emails` filters don't.
+  - **Bulk operations, ETags and sorting.**
+- **Next steps:** Add `/Groups`, mapped to roles in the connection's
+  organization, with membership changes through PATCH. That should be
+  designed with the SAML group-to-role mapping from GAP-026.
+
 ## Closed
 
 _None yet._

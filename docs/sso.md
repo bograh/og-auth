@@ -54,3 +54,32 @@ SAML 2.0 IdP.
 - **Pinned libraries.** XML signature handling uses `gosaml2` v0.12.0 and
   `goxmldsig` v1.6.1, with every known advisory fixed. Their XML
   round-trip validation is on.
+
+## Provisioning (SCIM 2.0)
+
+With SCIM, the company's IdP keeps users in step: it creates them before
+their first sign-in, renames them, and deactivates them when they leave.
+
+1. **Issue a token.** On the connection, choose "Turn on SCIM" (or
+   `POST /v1/admin/sso/connections/{id}/scim-token`). The token is shown
+   once.
+2. **Configure the IdP.** In its SCIM settings, enter:
+   - base URL: `https://auth.example.com/scim/v2`;
+   - authentication: bearer token, set to the token.
+
+Supported:
+
+- **Users:** create, read, list with `filter=userName eq "..."`,
+  replace (PUT), update (PATCH), and delete.
+- **Attributes:** `userName` (the email), `name.givenName`,
+  `name.familyName`, `displayName`, `externalId` and `active`. Other
+  attributes are accepted and ignored.
+- **Deactivation.** `active: false` disables the account and ends all of
+  its sessions at once. Strict-mode SDKs see the revocation within
+  seconds.
+- **IdP dialects.** Both Okta's and Entra ID's PATCH forms work,
+  including `"active": "False"` sent as a string.
+
+The token can only see and change users whose email is in the
+connection's domains. Other users are invisible to it, and creating a user
+outside those domains is refused.
