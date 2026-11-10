@@ -57,6 +57,9 @@ type Claims struct {
 	// Scope lists what a third-party relying party was granted (OIDC
 	// provider mode), space-separated. Empty for first-party tokens.
 	Scope string
+	// Custom are extra top-level claims from the pre_token hook (SES-9).
+	// They never replace the claims above: those are written last.
+	Custom map[string]any
 }
 
 type actor struct {
@@ -140,7 +143,11 @@ func (s *Service) Issue(ctx context.Context, c Claims) (string, error) {
 		wc.ProjectID = c.ProjectID.String()
 	}
 	wc.Scope = c.Scope
-	token, err := jwt.Signed(signer).Claims(wc).Serialize()
+	b := jwt.Signed(signer)
+	if len(c.Custom) > 0 {
+		b = b.Claims(c.Custom)
+	}
+	token, err := b.Claims(wc).Serialize() // standard claims win over custom ones
 	if err != nil {
 		return "", fmt.Errorf("accesstoken: sign: %w", err)
 	}

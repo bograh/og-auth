@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/netip"
@@ -114,4 +115,39 @@ func Deliver(ctx context.Context, client *http.Client, url, id string, secret []
 	}
 	_ = res.Body.Close()
 	return res.StatusCode, nil
+}
+
+// Call POSTs a signed body like Deliver and returns the response body, up to
+// maxResponse bytes, for synchronous hooks that answer with a decision.
+func Call(ctx context.Context, client *http.Client, url, id string, secret []byte, body []byte, now time.Time, maxResponse int64) (int, []byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytesReader(body))
+	if err != nil {
+		return 0, nil, fmt.Errorf("webhook: invalid hook URL")
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", "Og-Auth-Hooks/1")
+	req.Header.Set(HeaderID, id)
+	req.Header.Set(HeaderTimestamp, strconv.FormatInt(now.Unix(), 10))
+	req.Header.Set(HeaderSignature, Sign(secret, now, body))
+	res, err := client.Do(req)
+	if err != nil {
+		if errors.Is(err, ErrBlockedAddress) {
+			return 0, nil, ErrBlockedAddress
+		}
+		var nerr net.Error
+		if errors.As(err, &nerr) && nerr.Timeout() || errors.Is(err, context.DeadlineExceeded) {
+			return 0, nil, errors.New("webhook: hook timed out")
+		}
+		return 0, nil, errors.New("webhook: could not connect to hook")
+	}
+	defer func() { _ = res.Body.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(res.Body, maxResponse+1))
+	if err != nil {
+		return res.StatusCode, nil, errors.New("webhook: could not read hook response")
+	}
+	if int64(len(raw)) > maxResponse {
+		return res.StatusCode, nil, errors.New("webhook: hook response too large")
+	}
+	return res.StatusCode, raw, nil
 }

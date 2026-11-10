@@ -193,6 +193,18 @@ type Project struct {
 	PortalAppID *uuid.UUID
 }
 
+type ProjectHook struct {
+	ProjectID       uuid.UUID
+	Kind            string
+	Url             string
+	SecretEncrypted []byte
+	TimeoutMs       int32
+	FailOpen        bool
+	Enabled         bool
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+}
+
 type RefreshToken struct {
 	ID        uuid.UUID
 	SessionID uuid.UUID

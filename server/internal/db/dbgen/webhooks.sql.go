@@ -103,6 +103,23 @@ func (q *Queries) DeleteOldOutboxEvents(ctx context.Context, before time.Time) (
 	return result.RowsAffected(), nil
 }
 
+const deleteProjectHook = `-- name: DeleteProjectHook :execrows
+DELETE FROM project_hooks WHERE project_id = $1 AND kind = $2
+`
+
+type DeleteProjectHookParams struct {
+	ProjectID uuid.UUID
+	Kind      string
+}
+
+func (q *Queries) DeleteProjectHook(ctx context.Context, arg DeleteProjectHookParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteProjectHook, arg.ProjectID, arg.Kind)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteWebhookEndpoint = `-- name: DeleteWebhookEndpoint :execrows
 DELETE FROM webhook_endpoints WHERE id = $1 AND project_id = $2
 `
@@ -134,6 +151,32 @@ func (q *Queries) GetOutboxEvent(ctx context.Context, id uuid.UUID) (OutboxEvent
 		&i.OccurredAt,
 		&i.DispatchedAt,
 		&i.ProjectID,
+	)
+	return i, err
+}
+
+const getProjectHook = `-- name: GetProjectHook :one
+SELECT project_id, kind, url, secret_encrypted, timeout_ms, fail_open, enabled, created_at, updated_at FROM project_hooks WHERE project_id = $1 AND kind = $2
+`
+
+type GetProjectHookParams struct {
+	ProjectID uuid.UUID
+	Kind      string
+}
+
+func (q *Queries) GetProjectHook(ctx context.Context, arg GetProjectHookParams) (ProjectHook, error) {
+	row := q.db.QueryRow(ctx, getProjectHook, arg.ProjectID, arg.Kind)
+	var i ProjectHook
+	err := row.Scan(
+		&i.ProjectID,
+		&i.Kind,
+		&i.Url,
+		&i.SecretEncrypted,
+		&i.TimeoutMs,
+		&i.FailOpen,
+		&i.Enabled,
+		&i.CreatedAt,
+		&i.UpdatedAt,
 	)
 	return i, err
 }
@@ -267,6 +310,40 @@ func (q *Queries) ListEndpointsForEvent(ctx context.Context, arg ListEndpointsFo
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.ProjectID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProjectHooks = `-- name: ListProjectHooks :many
+SELECT project_id, kind, url, secret_encrypted, timeout_ms, fail_open, enabled, created_at, updated_at FROM project_hooks WHERE project_id = $1 ORDER BY kind
+`
+
+func (q *Queries) ListProjectHooks(ctx context.Context, projectID uuid.UUID) ([]ProjectHook, error) {
+	rows, err := q.db.Query(ctx, listProjectHooks, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ProjectHook{}
+	for rows.Next() {
+		var i ProjectHook
+		if err := rows.Scan(
+			&i.ProjectID,
+			&i.Kind,
+			&i.Url,
+			&i.SecretEncrypted,
+			&i.TimeoutMs,
+			&i.FailOpen,
+			&i.Enabled,
+			&i.CreatedAt,
+			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -495,6 +572,51 @@ func (q *Queries) UpdateWebhookEndpoint(ctx context.Context, arg UpdateWebhookEn
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ProjectID,
+	)
+	return i, err
+}
+
+const upsertProjectHook = `-- name: UpsertProjectHook :one
+INSERT INTO project_hooks (project_id, kind, url, secret_encrypted, timeout_ms, fail_open, enabled, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)
+ON CONFLICT (project_id, kind) DO UPDATE SET url = EXCLUDED.url, secret_encrypted = EXCLUDED.secret_encrypted,
+    timeout_ms = EXCLUDED.timeout_ms, fail_open = EXCLUDED.fail_open, enabled = EXCLUDED.enabled, updated_at = EXCLUDED.updated_at
+RETURNING project_id, kind, url, secret_encrypted, timeout_ms, fail_open, enabled, created_at, updated_at
+`
+
+type UpsertProjectHookParams struct {
+	ProjectID       uuid.UUID
+	Kind            string
+	Url             string
+	SecretEncrypted []byte
+	TimeoutMs       int32
+	FailOpen        bool
+	Enabled         bool
+	Now             time.Time
+}
+
+func (q *Queries) UpsertProjectHook(ctx context.Context, arg UpsertProjectHookParams) (ProjectHook, error) {
+	row := q.db.QueryRow(ctx, upsertProjectHook,
+		arg.ProjectID,
+		arg.Kind,
+		arg.Url,
+		arg.SecretEncrypted,
+		arg.TimeoutMs,
+		arg.FailOpen,
+		arg.Enabled,
+		arg.Now,
+	)
+	var i ProjectHook
+	err := row.Scan(
+		&i.ProjectID,
+		&i.Kind,
+		&i.Url,
+		&i.SecretEncrypted,
+		&i.TimeoutMs,
+		&i.FailOpen,
+		&i.Enabled,
+		&i.CreatedAt,
+		&i.UpdatedAt,
 	)
 	return i, err
 }

@@ -71,3 +71,19 @@ SELECT d.*, e.type AS event_type FROM webhook_deliveries d JOIN outbox_events e 
 WHERE d.endpoint_id = @endpoint_id
 ORDER BY d.created_at DESC
 LIMIT @lim;
+
+-- name: UpsertProjectHook :one
+INSERT INTO project_hooks (project_id, kind, url, secret_encrypted, timeout_ms, fail_open, enabled, created_at, updated_at)
+VALUES (@project_id, @kind, @url, @secret_encrypted, @timeout_ms, @fail_open, @enabled, @now, @now)
+ON CONFLICT (project_id, kind) DO UPDATE SET url = EXCLUDED.url, secret_encrypted = EXCLUDED.secret_encrypted,
+    timeout_ms = EXCLUDED.timeout_ms, fail_open = EXCLUDED.fail_open, enabled = EXCLUDED.enabled, updated_at = EXCLUDED.updated_at
+RETURNING *;
+
+-- name: GetProjectHook :one
+SELECT * FROM project_hooks WHERE project_id = @project_id AND kind = @kind;
+
+-- name: ListProjectHooks :many
+SELECT * FROM project_hooks WHERE project_id = @project_id ORDER BY kind;
+
+-- name: DeleteProjectHook :execrows
+DELETE FROM project_hooks WHERE project_id = @project_id AND kind = @kind;

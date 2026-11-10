@@ -250,3 +250,23 @@ func TestIDTokens(t *testing.T) {
 		t.Fatalf("scope round trip: %+v %v", v, err)
 	}
 }
+
+func TestCustomClaimsNeverOverrideStandardOnes(t *testing.T) {
+	ks := edKeys(t, "k1")
+	svc := New(ks, "https://auth.example.com", at(t0.Add(time.Minute)))
+	c := claims()
+	c.Custom = map[string]any{"tenant": "t-42", "sub": "someone-else", "iss": "https://evil.example"}
+	tok, err := svc.Issue(context.Background(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, _ := base64.RawURLEncoding.DecodeString(strings.Split(tok, ".")[1])
+	var raw map[string]any
+	_ = json.Unmarshal(payload, &raw)
+	if raw["tenant"] != "t-42" || raw["sub"] != c.Subject.String() || raw["iss"] != "https://auth.example.com" {
+		t.Fatalf("claims: %v", raw)
+	}
+	if v, err := svc.Verify(context.Background(), tok); err != nil || v.Subject != c.Subject {
+		t.Fatalf("verify: %+v %v", v, err)
+	}
+}
