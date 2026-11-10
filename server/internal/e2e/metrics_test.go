@@ -46,11 +46,11 @@ func TestMetrics(t *testing.T) {
 
 	after := scrape(t)
 	for series, minDelta := range map[string]float64{
-		`ogauth_signins_total{method="password",result="success"}`:       1,
-		`ogauth_signins_total{method="password",result="failure"}`:       1,
-		`ogauth_token_refreshes_total{result="success"}`:                 1,
-		`ogauth_refresh_token_reuse_total`:                                1,
-		`ogauth_revocations_total{reason="token_reuse"}`:                  1,
+		`ogauth_sign_ins_total{method="password",result="success"}`:                 1,
+		`ogauth_sign_ins_total{method="password",result="failure"}`:                 1,
+		`ogauth_token_refreshes_total{result="success"}`:                            1,
+		`ogauth_refresh_token_reuse_total`:                                          1,
+		`ogauth_revocations_total{reason="token_reuse"}`:                            1,
 		`ogauth_http_requests_total{method="POST",route="/v1/signup",status="202"}`: 1,
 	} {
 		if d := value(t, after, series) - value(t, before, series); d < minDelta {

@@ -16,6 +16,7 @@ var (
 	// Registry holds every Og-Auth metric plus the Go and process collectors.
 	Registry = prometheus.NewRegistry()
 
+	// The metrics themselves; names and help text describe each one.
 	HTTPRequests = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "ogauth_http_requests_total", Help: "HTTP requests by route pattern, method and status.",
 	}, []string{"route", "method", "status"})
@@ -24,7 +25,7 @@ var (
 		Buckets: []float64{.005, .01, .025, .05, .1, .25, .5, 1, 2.5},
 	}, []string{"route"})
 	SignIns = prometheus.NewCounterVec(prometheus.CounterOpts{
-		Name: "ogauth_signins_total", Help: "Sign-in attempts by method (password, magic_link, passkey, social, mfa) and result.",
+		Name: "ogauth_sign_ins_total", Help: "Sign-in attempts by method (password, magic_link, passkey, social, mfa) and result.",
 	}, []string{"method", "result"})
 	Refreshes = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "ogauth_token_refreshes_total", Help: "Refresh-token exchanges by result.",
