@@ -5,6 +5,7 @@ import { ApiKeysPage, AppsPage, ProvidersPage } from "./pages/Config";
 import { OrgDetailPage, OrgsPage, RolesPage } from "./pages/Orgs";
 import { AuditPage, OperatorsPage, SecurityPage, TemplatesPage, WebhookDetailPage, WebhooksPage } from "./pages/Platform";
 import { ProjectsPage, ProjectSwitcher } from "./pages/Projects";
+import { SsoPage } from "./pages/Sso";
 import { UserDetailPage, UsersPage } from "./pages/Users";
 import { href, useRoute } from "./router";
 import { ScopeProvider, useCan, useMe } from "./scopes";
@@ -16,6 +17,7 @@ const nav = [
   { route: "roles", label: "Roles", scope: "roles:read" },
   { route: "apps", label: "Apps", scope: "apps:read" },
   { route: "providers", label: "Social sign-in", scope: "providers:read" },
+  { route: "sso", label: "Single sign-on", scope: "providers:read" },
   { route: "api-keys", label: "API keys", scope: "api_keys:read" },
   { route: "webhooks", label: "Webhooks", scope: "webhooks:read" },
   { route: "templates", label: "Emails", scope: "templates:read" },
@@ -46,6 +48,8 @@ function Page({ route }: { route: string[] }) {
       return <AppsPage />;
     case "providers":
       return <ProvidersPage />;
+    case "sso":
+      return <SsoPage />;
     case "api-keys":
       return <ApiKeysPage />;
     case "audit":
