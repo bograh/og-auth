@@ -230,6 +230,42 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /v1/csrf:
+    get:
+      tags: [auth]
+      operationId: getCsrfToken
+      summary: Get a CSRF token
+      description: |
+        Browser apps call this once on load. It sets the CSRF cookie and
+        returns the same value, to be sent as `X-CSRF-Token` on requests
+        authenticated by the refresh cookie. Only allowed origins can read
+        the response.
+      responses:
+        "200":
+          description: The CSRF token.
+          headers:
+            Set-Cookie:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CsrfTokenResponse" }
+
+  /v1/apps/{app_id}:
+    get:
+      tags: [auth]
+      operationId: getPublicApp
+      summary: Public app information
+      description: What a sign-in screen needs to render, such as the enabled social providers.
+      parameters:
+        - $ref: "#/components/parameters/AppId"
+      responses:
+        "200":
+          description: Public app information.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PublicApp" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /v1/token/refresh:
     post:
       tags: [auth]
@@ -1383,6 +1419,21 @@ components:
         mfa_token: { type: string, maxLength: 512 }
         method: { type: string, enum: [totp, recovery_code] }
         code: { type: string, minLength: 6, maxLength: 64 }
+    CsrfTokenResponse:
+      type: object
+      required: [csrf_token]
+      properties:
+        csrf_token: { type: string }
+    PublicApp:
+      type: object
+      required: [id, name, providers]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        providers:
+          type: array
+          description: Enabled social login providers.
+          items: { $ref: "#/components/schemas/ProviderType" }
     RefreshRequest:
       type: object
       properties:
@@ -1409,10 +1460,7 @@ components:
         token:
           type: string
           maxLength: 512
-          description: The token from the emailed link, or the emailed one-time code.
-        email:
-          $ref: "#/components/schemas/Email"
-          description: Required when `token` is a one-time code.
+          description: The `og_token` value from the emailed link.
     ResendVerificationRequest:
       type: object
       required: [app_id, email]
@@ -1450,6 +1498,9 @@ components:
             email_verified_at: { type: [string, "null"], format: date-time }
             updated_at: { type: string, format: date-time }
             deleted_at: { type: [string, "null"], format: date-time }
+            admin_role:
+              type: [string, "null"]
+              description: Operator role for the dashboard and Admin API, if any.
             identities:
               type: array
               items: { $ref: "#/components/schemas/Identity" }
@@ -1682,6 +1733,11 @@ components:
           description: CORS allowlist, matched exactly.
           items: { type: string }
         token_settings: { $ref: "#/components/schemas/TokenSettings" }
+        app_url:
+          type: [string, "null"]
+          description: |
+            Page that emailed links (verify email, reset password) open. The
+            SDK reads `og_action` and `og_token` from its query string.
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
     AppList:
@@ -1706,6 +1762,7 @@ components:
           maxItems: 50
           items: { type: string, maxLength: 2048 }
         token_settings: { $ref: "#/components/schemas/TokenSettings" }
+        app_url: { type: string, format: uri, maxLength: 2048 }
     AppUpdate:
       type: object
       minProperties: 1
@@ -1720,6 +1777,7 @@ components:
           maxItems: 50
           items: { type: string, maxLength: 2048 }
         token_settings: { $ref: "#/components/schemas/TokenSettings" }
+        app_url: { type: [string, "null"], format: uri, maxLength: 2048 }
     ProviderType:
       type: string
       enum: [google, github]

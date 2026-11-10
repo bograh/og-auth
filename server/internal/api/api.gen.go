@@ -439,6 +439,8 @@ type AdminUpdateUserRequestStatus string
 
 // AdminUser defines model for AdminUser.
 type AdminUser struct {
+	// AdminRole Operator role for the dashboard and Admin API, if any.
+	AdminRole       *string            `json:"admin_role,omitempty"`
 	AvatarUrl       *string            `json:"avatar_url,omitempty"`
 	CreatedAt       time.Time          `json:"created_at"`
 	DeletedAt       *time.Time         `json:"deleted_at,omitempty"`
@@ -501,10 +503,14 @@ type ApiKeyList struct {
 // App defines model for App.
 type App struct {
 	// AllowedOrigins CORS allowlist, matched exactly.
-	AllowedOrigins []string           `json:"allowed_origins"`
-	CreatedAt      time.Time          `json:"created_at"`
-	Id             openapi_types.UUID `json:"id"`
-	Name           string             `json:"name"`
+	AllowedOrigins []string `json:"allowed_origins"`
+
+	// AppUrl Page that emailed links (verify email, reset password) open. The
+	// SDK reads `og_action` and `og_token` from its query string.
+	AppUrl    *string            `json:"app_url,omitempty"`
+	CreatedAt time.Time          `json:"created_at"`
+	Id        openapi_types.UUID `json:"id"`
+	Name      string             `json:"name"`
 
 	// RedirectUris Matched exactly; wildcards are not allowed.
 	RedirectUris []string `json:"redirect_uris"`
@@ -518,6 +524,7 @@ type App struct {
 // AppInput defines model for AppInput.
 type AppInput struct {
 	AllowedOrigins *[]string `json:"allowed_origins,omitempty"`
+	AppUrl         *string   `json:"app_url,omitempty"`
 	Name           string    `json:"name"`
 	RedirectUris   *[]string `json:"redirect_uris,omitempty"`
 
@@ -537,6 +544,7 @@ type AppType string
 // AppUpdate defines model for AppUpdate.
 type AppUpdate struct {
 	AllowedOrigins *[]string `json:"allowed_origins,omitempty"`
+	AppUrl         *string   `json:"app_url,omitempty"`
 	Name           *string   `json:"name,omitempty"`
 	RedirectUris   *[]string `json:"redirect_uris,omitempty"`
 
@@ -620,6 +628,11 @@ type CheckStatus string
 // ConfirmTotpRequest defines model for ConfirmTotpRequest.
 type ConfirmTotpRequest struct {
 	Code string `json:"code"`
+}
+
+// CsrfTokenResponse defines model for CsrfTokenResponse.
+type CsrfTokenResponse struct {
+	CsrfToken string `json:"csrf_token"`
 }
 
 // Email defines model for Email.
@@ -795,6 +808,15 @@ type ProviderUpdate struct {
 	Scopes       *[]string `json:"scopes,omitempty"`
 }
 
+// PublicApp defines model for PublicApp.
+type PublicApp struct {
+	Id   openapi_types.UUID `json:"id"`
+	Name string             `json:"name"`
+
+	// Providers Enabled social login providers.
+	Providers []ProviderType `json:"providers"`
+}
+
 // Readiness defines model for Readiness.
 type Readiness struct {
 	Checks struct {
@@ -962,10 +984,7 @@ type UserStatus string
 
 // VerifyEmailRequest defines model for VerifyEmailRequest.
 type VerifyEmailRequest struct {
-	// Email Required when `token` is a one-time code.
-	Email *Email `json:"email,omitempty"`
-
-	// Token The token from the emailed link, or the emailed one-time code.
+	// Token The `og_token` value from the emailed link.
 	Token string `json:"token"`
 }
 
@@ -1387,6 +1406,12 @@ type ServerInterface interface {
 	// AdminListUserSessions List a user's sessions
 	// (GET /v1/admin/users/{user_id}/sessions)
 	AdminListUserSessions(w http.ResponseWriter, r *http.Request, userId UserId, params AdminListUserSessionsParams)
+	// GetPublicApp Public app information
+	// (GET /v1/apps/{app_id})
+	GetPublicApp(w http.ResponseWriter, r *http.Request, appId AppId)
+	// GetCsrfToken Get a CSRF token
+	// (GET /v1/csrf)
+	GetCsrfToken(w http.ResponseWriter, r *http.Request)
 	// VerifyEmail Verify an email address
 	// (POST /v1/email/verify)
 	VerifyEmail(w http.ResponseWriter, r *http.Request)
@@ -1636,6 +1661,18 @@ func (_ Unimplemented) AdminRevokeUserSessions(w http.ResponseWriter, r *http.Re
 // AdminListUserSessions List a user's sessions
 // (GET /v1/admin/users/{user_id}/sessions)
 func (_ Unimplemented) AdminListUserSessions(w http.ResponseWriter, r *http.Request, userId UserId, params AdminListUserSessionsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetPublicApp Public app information
+// (GET /v1/apps/{app_id})
+func (_ Unimplemented) GetPublicApp(w http.ResponseWriter, r *http.Request, appId AppId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetCsrfToken Get a CSRF token
+// (GET /v1/csrf)
+func (_ Unimplemented) GetCsrfToken(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -2711,6 +2748,46 @@ func (siw *ServerInterfaceWrapper) AdminListUserSessions(w http.ResponseWriter, 
 	handler.ServeHTTP(w, r)
 }
 
+// GetPublicApp operation middleware
+func (siw *ServerInterfaceWrapper) GetPublicApp(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "app_id" -------------
+	var appId AppId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "app_id", chi.URLParam(r, "app_id"), &appId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "app_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPublicApp(w, r, appId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetCsrfToken operation middleware
+func (siw *ServerInterfaceWrapper) GetCsrfToken(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetCsrfToken(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // VerifyEmail operation middleware
 func (siw *ServerInterfaceWrapper) VerifyEmail(w http.ResponseWriter, r *http.Request) {
 
@@ -3477,6 +3554,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/oauth/{provider}/callback", wrapper.CompleteOAuth)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/csrf", wrapper.GetCsrfToken)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/apps/{app_id}", wrapper.GetPublicApp)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/token/refresh", wrapper.RefreshToken)
