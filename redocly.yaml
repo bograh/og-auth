@@ -1,0 +1,10 @@
+# Lint rules for api/openapi.yaml.
+extends:
+  - recommended
+rules:
+  # The only server entry is the local docker-compose address.
+  no-server-example.com: off
+  # Health probes and JWKS have no client-error responses.
+  operation-4xx-response: off
+  # OAuth authorize/callback only ever redirect.
+  operation-2xx-response: off
