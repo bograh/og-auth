@@ -1,0 +1,296 @@
+// Package config loads Og-Auth configuration from a YAML file with
+// OGAUTH_* environment variable overrides, and validates it on startup.
+package config
+
+import (
+	"bytes"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"strings"
+	"time"
+
+	"go.yaml.in/yaml/v3"
+)
+
+// EnvPrefix is prepended to every environment variable override. A field at
+// YAML path "database.max_conns" is overridden by OGAUTH_DATABASE_MAX_CONNS.
+const EnvPrefix = "OGAUTH"
+
+// MasterKeySize is the required length in bytes of the decoded master key.
+const MasterKeySize = 32
+
+// Environment names.
+const (
+	EnvDevelopment = "development"
+	EnvProduction  = "production"
+)
+
+// Config is the complete server configuration.
+type Config struct {
+	// Env is "development" or "production". Production enforces HTTPS.
+	Env string `yaml:"env"`
+	// MasterKey is the base64-encoded 32-byte key-encryption key used for
+	// envelope encryption of secrets at rest (SEC-12).
+	MasterKey Secret   `yaml:"master_key"`
+	Server    Server   `yaml:"server"`
+	Database  Database `yaml:"database"`
+	Redis     Redis    `yaml:"redis"`
+	Tokens    Tokens   `yaml:"tokens"`
+	Email     Email    `yaml:"email"`
+	Log       Log      `yaml:"log"`
+}
+
+// Server configures the HTTP listener.
+type Server struct {
+	Addr string `yaml:"addr"`
+	// PublicURL is the externally reachable base URL; it is the token issuer.
+	PublicURL       string        `yaml:"public_url"`
+	ReadTimeout     time.Duration `yaml:"read_timeout"`
+	WriteTimeout    time.Duration `yaml:"write_timeout"`
+	IdleTimeout     time.Duration `yaml:"idle_timeout"`
+	ShutdownTimeout time.Duration `yaml:"shutdown_timeout"`
+}
+
+// Database configures PostgreSQL.
+type Database struct {
+	URL           Secret `yaml:"url"`
+	MaxConns      int    `yaml:"max_conns"`
+	MigrateOnBoot bool   `yaml:"migrate_on_boot"`
+}
+
+// Redis configures the cache / fan-out layer.
+type Redis struct {
+	URL Secret `yaml:"url"`
+}
+
+// Tokens configures token lifetimes and signing (PRD §6.3, SEC-11).
+type Tokens struct {
+	AccessTTL           time.Duration `yaml:"access_ttl"`
+	RefreshTTL          time.Duration `yaml:"refresh_ttl"`
+	SessionAbsoluteTTL  time.Duration `yaml:"session_absolute_ttl"`
+	SessionIdleTTL      time.Duration `yaml:"session_idle_ttl"`
+	SigningAlg          string        `yaml:"signing_alg"`
+	KeyRotationInterval time.Duration `yaml:"key_rotation_interval"`
+}
+
+// Email configures outbound mail.
+type Email struct {
+	From string `yaml:"from"`
+	SMTP SMTP   `yaml:"smtp"`
+}
+
+// SMTP configures the SMTP email provider (NTF-1).
+type SMTP struct {
+	Host     string `yaml:"host"`
+	Port     int    `yaml:"port"`
+	Username string `yaml:"username"`
+	Password Secret `yaml:"password"`
+	// TLS is "none", "starttls" or "tls".
+	TLS string `yaml:"tls"`
+}
+
+// Log configures structured logging.
+type Log struct {
+	Level  string `yaml:"level"`
+	Format string `yaml:"format"`
+}
+
+// Default returns the configuration defaults from the PRD.
+func Default() Config {
+	return Config{
+		Env: EnvProduction,
+		Server: Server{
+			Addr:            ":8080",
+			ReadTimeout:     15 * time.Second,
+			WriteTimeout:    30 * time.Second,
+			IdleTimeout:     2 * time.Minute,
+			ShutdownTimeout: 20 * time.Second,
+		},
+		Database: Database{MaxConns: 20, MigrateOnBoot: true},
+		Tokens: Tokens{
+			AccessTTL:           10 * time.Minute,
+			RefreshTTL:          30 * 24 * time.Hour,
+			SessionAbsoluteTTL:  90 * 24 * time.Hour,
+			SessionIdleTTL:      14 * 24 * time.Hour,
+			SigningAlg:          "EdDSA",
+			KeyRotationInterval: 90 * 24 * time.Hour,
+		},
+		Email: Email{SMTP: SMTP{Port: 587, TLS: "starttls"}},
+		Log:   Log{Level: "info", Format: "json"},
+	}
+}
+
+// Load builds the configuration: defaults, then the YAML file at path (if
+// path is non-empty), then OGAUTH_* environment overrides, then validation.
+func Load(path string) (*Config, error) {
+	return load(path, os.LookupEnv)
+}
+
+func load(path string, lookup lookupFunc) (*Config, error) {
+	cfg := Default()
+
+	if path != "" {
+		raw, err := os.ReadFile(path) //nolint:gosec // operator-supplied config path
+		if err != nil {
+			return nil, fmt.Errorf("config: read %s: %w", path, err)
+		}
+		dec := yaml.NewDecoder(bytes.NewReader(raw))
+		dec.KnownFields(true) // typos in keys are errors, not silent no-ops
+		if err := dec.Decode(&cfg); err != nil && !errors.Is(err, io.EOF) {
+			return nil, fmt.Errorf("config: parse %s: %w", path, err)
+		}
+	}
+
+	if err := applyEnv(&cfg, lookup); err != nil {
+		return nil, err
+	}
+	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
+	return &cfg, nil
+}
+
+// Validate checks the whole configuration and reports every problem at once.
+// Error messages name the YAML path and env var but never echo secret values.
+func (c *Config) Validate() error {
+	var errs []error
+	fail := func(path, format string, args ...any) {
+		errs = append(errs, fmt.Errorf("%s (%s): %s", path, envName(path), fmt.Sprintf(format, args...)))
+	}
+
+	if c.Env != EnvDevelopment && c.Env != EnvProduction {
+		fail("env", "must be %q or %q", EnvDevelopment, EnvProduction)
+	}
+
+	switch key, err := c.MasterKeyBytes(); {
+	case c.MasterKey.IsZero():
+		fail("master_key", "is required; generate one with `openssl rand -base64 32`")
+	case err != nil:
+		fail("master_key", "must be valid base64")
+	case len(key) != MasterKeySize:
+		fail("master_key", "must decode to exactly %d bytes, got %d", MasterKeySize, len(key))
+	}
+
+	if c.Server.Addr == "" {
+		fail("server.addr", "is required")
+	}
+	switch u, err := url.Parse(c.Server.PublicURL); {
+	case c.Server.PublicURL == "":
+		fail("server.public_url", "is required (the externally reachable base URL, used as the token issuer)")
+	case err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https"):
+		fail("server.public_url", "must be an absolute http(s) URL")
+	case u.RawQuery != "" || u.Fragment != "" || u.User != nil:
+		fail("server.public_url", "must not contain credentials, a query string or a fragment")
+	case c.Env == EnvProduction && u.Scheme != "https":
+		fail("server.public_url", "must use https in production (SEC-13)")
+	}
+	for path, d := range map[string]time.Duration{
+		"server.read_timeout":     c.Server.ReadTimeout,
+		"server.write_timeout":    c.Server.WriteTimeout,
+		"server.idle_timeout":     c.Server.IdleTimeout,
+		"server.shutdown_timeout": c.Server.ShutdownTimeout,
+	} {
+		if d <= 0 {
+			fail(path, "must be positive")
+		}
+	}
+
+	if c.Database.URL.IsZero() {
+		fail("database.url", "is required")
+	} else if u, err := url.Parse(c.Database.URL.Reveal()); err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") {
+		fail("database.url", "must be a postgres:// URL")
+	}
+	if c.Database.MaxConns < 1 {
+		fail("database.max_conns", "must be at least 1")
+	}
+
+	if c.Redis.URL.IsZero() {
+		fail("redis.url", "is required")
+	} else if u, err := url.Parse(c.Redis.URL.Reveal()); err != nil || (u.Scheme != "redis" && u.Scheme != "rediss") {
+		fail("redis.url", "must be a redis:// or rediss:// URL")
+	}
+
+	t := c.Tokens
+	if t.AccessTTL < time.Minute || t.AccessTTL > time.Hour {
+		fail("tokens.access_ttl", "must be between 1m and 1h")
+	}
+	if t.RefreshTTL <= t.AccessTTL {
+		fail("tokens.refresh_ttl", "must be longer than tokens.access_ttl")
+	}
+	if t.SessionIdleTTL <= 0 {
+		fail("tokens.session_idle_ttl", "must be positive")
+	}
+	if t.SessionAbsoluteTTL < t.SessionIdleTTL {
+		fail("tokens.session_absolute_ttl", "must be at least tokens.session_idle_ttl")
+	}
+	if t.SigningAlg != "EdDSA" && t.SigningAlg != "ES256" {
+		fail("tokens.signing_alg", `must be "EdDSA" or "ES256"`)
+	}
+	if t.KeyRotationInterval < 24*time.Hour {
+		fail("tokens.key_rotation_interval", "must be at least 24h")
+	}
+
+	if c.Email.SMTP.Host != "" {
+		if c.Email.From == "" {
+			fail("email.from", "is required when email.smtp.host is set")
+		}
+		if c.Email.SMTP.Port < 1 || c.Email.SMTP.Port > 65535 {
+			fail("email.smtp.port", "must be between 1 and 65535")
+		}
+	}
+	switch c.Email.SMTP.TLS {
+	case "none", "starttls", "tls":
+	default:
+		fail("email.smtp.tls", `must be "none", "starttls" or "tls"`)
+	}
+
+	switch c.Log.Level {
+	case "debug", "info", "warn", "error":
+	default:
+		fail("log.level", `must be "debug", "info", "warn" or "error"`)
+	}
+	if c.Log.Format != "json" && c.Log.Format != "text" {
+		fail("log.format", `must be "json" or "text"`)
+	}
+
+	if len(errs) == 0 {
+		return nil
+	}
+	return fmt.Errorf("invalid configuration:\n  - %w", joinErrs(errs))
+}
+
+// MasterKeyBytes decodes the master key. Standard and URL-safe base64, with
+// or without padding, are accepted.
+func (c *Config) MasterKeyBytes() ([]byte, error) {
+	raw := strings.TrimSpace(c.MasterKey.Reveal())
+	for _, enc := range []*base64.Encoding{base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding} {
+		if b, err := enc.DecodeString(raw); err == nil {
+			return b, nil
+		}
+	}
+	return nil, errors.New("config: master_key is not valid base64")
+}
+
+// Issuer is the token issuer: the public URL without a trailing slash.
+func (c *Config) Issuer() string { return strings.TrimRight(c.Server.PublicURL, "/") }
+
+// IsProduction reports whether the server runs in production mode.
+func (c *Config) IsProduction() bool { return c.Env == EnvProduction }
+
+type multiErr []error
+
+func joinErrs(errs []error) error { return multiErr(errs) }
+
+func (m multiErr) Error() string {
+	parts := make([]string, len(m))
+	for i, e := range m {
+		parts[i] = e.Error()
+	}
+	return strings.Join(parts, "\n  - ")
+}
+
+func (m multiErr) Unwrap() []error { return m }
