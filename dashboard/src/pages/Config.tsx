@@ -12,7 +12,96 @@ const appTypes: Record<string, string> = {
   web: "Server-rendered web app",
   native: "Mobile, desktop or CLI",
   m2m: "Machine to machine",
+  oidc: "Third-party app (OpenID Connect)",
 };
+
+interface OIDCSettings {
+  portal_app_id?: string | null;
+  issuer: string;
+  discovery_url: string;
+}
+
+/** "Sign in with <you>": which page third-party apps send users to. */
+function ProviderSettingsCard({ apps }: { apps: App[] }) {
+  const api = adminApi(useOgAuth());
+  const queryClient = useQueryClient();
+  const settings = useQuery({ queryKey: ["oidc"], queryFn: () => api<OIDCSettings>("/oidc") });
+  const save = useMutation({
+    mutationFn: (portal: string | null) => api<OIDCSettings>("/oidc", { method: "PUT", body: { portal_app_id: portal } }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["oidc"] }),
+  });
+  const portals = apps.filter((a) => (a.type === "spa" || a.type === "web") && a.app_url && a.id !== DASHBOARD_APP_ID);
+  return (
+    <Card title="Sign in with this project (OpenID Connect)">
+      <div className="flex flex-col gap-3 text-sm">
+        <p className="text-slate-600">
+          Third-party apps (type “Third-party app”) can sign your users in. They send people to your portal app, where the
+          SDK’s <code>&lt;OAuthConsent&gt;</code> component signs them in and asks for consent.
+        </p>
+        {settings.data && (
+          <>
+            <div>
+              <p className="mb-1 text-slate-500">Discovery URL</p>
+              <Copyable value={settings.data.discovery_url} label="discovery URL" />
+            </div>
+            <label className="flex flex-col gap-1">
+              <span className="font-medium text-slate-800">Portal app</span>
+              <select
+                className="rounded-md border border-slate-300 bg-white px-3 py-2"
+                value={settings.data.portal_app_id ?? ""}
+                onChange={(e) => save.mutate(e.target.value || null)}
+              >
+                <option value="">None (third-party sign-in is off)</option>
+                {portals.map((a) => (
+                  <option key={a.id} value={a.id}>{a.name}</option>
+                ))}
+              </select>
+              <span className="text-slate-500">A browser app of this project with an app URL.</span>
+            </label>
+          </>
+        )}
+        <ErrorNote>{(settings.isError && errorMessage(settings.error)) || (save.isError && errorMessage(save.error))}</ErrorNote>
+      </div>
+    </Card>
+  );
+}
+
+/** Issues a relying party a new client secret, shown once. */
+function ClientSecretButton({ app }: { app: App }) {
+  const api = adminApi(useOgAuth());
+  const queryClient = useQueryClient();
+  const [secret, setSecret] = useState<string | null>(null);
+  const rotate = useMutation({
+    mutationFn: () => api<{ client_secret: string }>(`/apps/${app.id}/client-secret`, { method: "POST" }),
+    onSuccess: (r) => {
+      setSecret(r.client_secret);
+      void queryClient.invalidateQueries({ queryKey: ["apps"] });
+    },
+  });
+  return (
+    <>
+      <ConfirmButton
+        variant="secondary"
+        label={app.has_client_secret ? "New client secret" : "Add client secret"}
+        title={app.has_client_secret ? `Replace ${app.name}’s client secret?` : `Make ${app.name} a confidential client?`}
+        body={
+          app.has_client_secret
+            ? "The current secret stops working immediately. Update the app before its next sign-in."
+            : "Server-side apps should authenticate with a secret. Once set, the app must send it on every token request."
+        }
+        confirmLabel="Create secret"
+        onConfirm={() => rotate.mutateAsync()}
+      />
+      <Dialog title="Client secret" open={secret !== null} onClose={() => setSecret(null)}>
+        <p className="mb-3 text-sm text-slate-600">Copy it now: it won’t be shown again.</p>
+        {secret && <Copyable value={secret} label="client secret" />}
+        <div className="mt-5 flex justify-end">
+          <Button variant="primary" onClick={() => setSecret(null)}>Done</Button>
+        </div>
+      </Dialog>
+    </>
+  );
+}
 
 function AppDialog({ app, open, onClose }: { app: App | null; open: boolean; onClose: () => void }) {
   const api = adminApi(useOgAuth());
@@ -96,6 +185,7 @@ export function AppsPage() {
       <ErrorNote>{apps.isError && errorMessage(apps.error)}</ErrorNote>
       <div className="flex flex-col gap-4">
         {apps.isPending && <Empty>Loading apps…</Empty>}
+        {apps.data && <ProviderSettingsCard apps={apps.data.data} />}
         {apps.data?.data.map((a) => (
           <Card
             key={a.id}
@@ -103,6 +193,7 @@ export function AppsPage() {
             actions={
               <div className="flex items-center gap-2">
                 <Badge>{appTypes[a.type] ?? a.type}</Badge>
+                {a.type === "oidc" && <ClientSecretButton app={a} />}
                 <Button onClick={() => setEditing(a)}>Edit</Button>
                 {a.id !== DASHBOARD_APP_ID && (
                   <ConfirmButton
@@ -118,9 +209,12 @@ export function AppsPage() {
           >
             <div className="flex flex-col gap-3 text-sm">
               <div>
-                <p className="mb-1 text-slate-500">App ID</p>
+                <p className="mb-1 text-slate-500">{a.type === "oidc" ? "Client ID" : "App ID"}</p>
                 <Copyable value={a.id} label={`app ID for ${a.name}`} />
               </div>
+              {a.type === "oidc" && (
+                <p className="text-slate-600">{a.has_client_secret ? "Confidential client: authenticates with its secret." : "Public client: no secret, PKCE only."}</p>
+              )}
               <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-[9rem_1fr]">
                 <dt className="text-slate-500">App URL</dt>
                 <dd className="break-all">{a.app_url ?? "Not set: emails will show a code instead of a link."}</dd>
