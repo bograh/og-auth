@@ -11,6 +11,8 @@ import { App } from "./App";
 /** The fake auth server plus the handful of admin endpoints the dashboard uses. */
 class FakeAdmin extends FakeOgAuth {
   access: "ok" | "mfa_required" | "forbidden" = "ok";
+  role = "owner";
+  scopes = ["users:read", "users:write", "users:actions", "sessions:read", "sessions:write", "apps:read", "audit:read", "orgs:read", "roles:read", "webhooks:read", "templates:read"];
   revoked: string[] = [];
   users = [
     { id: "u-1", email: "ama@example.com", display_name: "Ama", status: "active", mfa_enabled: true, email_verified: true, created_at: "2026-11-01T10:00:00Z", identities: [{ id: "i-1", provider: "password", created_at: "2026-11-01T10:00:00Z" }] },
@@ -39,6 +41,8 @@ class FakeAdmin extends FakeOgAuth {
     const path = url.pathname.replace("/v1/admin", "");
     const method = init.method ?? "GET";
     if (method === "GET" && path === "/apps") return json(200, { data: [] });
+    if (method === "GET" && path === "/me") return json(200, { actor_type: "admin", actor_id: "op-1", role: this.role, scopes: this.scopes });
+    if (method === "GET" && path === "/users/u-1/roles") return json(200, { data: [] });
     if (method === "GET" && path === "/users") {
       const q = url.searchParams.get("q") ?? "";
       return json(200, { data: this.users.filter((u) => u.email.startsWith(q)), next_cursor: null });
@@ -123,4 +127,20 @@ test("operators can find a user and revoke one of their sessions", async () => {
   await user.click(within(dialog).getByRole("button", { name: "Revoke session" }));
   expect(await screen.findByText("Not signed in on any device.")).toBeInTheDocument();
   expect(server.revoked).toEqual(["s-1"]);
+});
+
+test("a viewer sees read-only navigation and no account actions", async () => {
+  server.cookie = true;
+  server.role = "viewer";
+  server.scopes = ["users:read", "sessions:read", "audit:read"];
+  renderApp();
+  const nav = await screen.findByRole("navigation", { name: "Main" });
+  expect(within(nav).getByRole("link", { name: "Users" })).toBeInTheDocument();
+  expect(within(nav).getByRole("link", { name: "Audit log" })).toBeInTheDocument();
+  expect(within(nav).queryByRole("link", { name: "Webhooks" })).not.toBeInTheDocument();
+  expect(within(nav).queryByRole("link", { name: "Apps" })).not.toBeInTheDocument();
+  await userEvent.setup().click(await screen.findByRole("link", { name: "ama@example.com" }));
+  await screen.findByRole("heading", { name: "ama@example.com" });
+  expect(screen.queryByRole("button", { name: "Disable account" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Delete user" })).not.toBeInTheDocument();
 });

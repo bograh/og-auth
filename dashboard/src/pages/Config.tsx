@@ -2,8 +2,8 @@ import { useOgAuth } from "@og-auth/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 
-import { adminApi, ALL_SCOPES, DASHBOARD_APP_ID, errorMessage, formatDate, type ApiKey, type App, type AuditEvent, type OAuthProvider } from "../api";
-import { Badge, Button, Card, cell, ConfirmButton, Copyable, Dialog, Empty, ErrorNote, PageHeader, StatusBadge, Table, TextArea, TextField } from "../ui";
+import { adminApi, ALL_SCOPES, DASHBOARD_APP_ID, errorMessage, formatDate, type ApiKey, type App, type OAuthProvider } from "../api";
+import { Badge, Button, Card, cell, ConfirmButton, Copyable, Dialog, Empty, ErrorNote, PageHeader, Table, TextArea, TextField } from "../ui";
 
 const lines = (s: string) => s.split("\n").map((l) => l.trim()).filter(Boolean);
 
@@ -330,48 +330,6 @@ export function ApiKeysPage() {
         )}
       </section>
       {creating && <NewKeyDialog open onClose={() => setCreating(false)} />}
-    </>
-  );
-}
-
-export function AuditPage() {
-  const api = adminApi(useOgAuth());
-  const events = useQuery({
-    queryKey: ["audit"],
-    queryFn: () => api<{ data: AuditEvent[] }>("/audit-events?limit=100"),
-    refetchInterval: 30_000,
-  });
-  return (
-    <>
-      <PageHeader title="Audit log" description="The 100 most recent security events: sign-ins, revocations and admin changes." />
-      <section className="rounded-lg border border-slate-200 bg-white">
-        {events.isError ? (
-          <div className="p-5">
-            <ErrorNote>{errorMessage(events.error)}</ErrorNote>
-          </div>
-        ) : events.isPending ? (
-          <Empty>Loading events…</Empty>
-        ) : events.data.data.length === 0 ? (
-          <Empty>No events yet.</Empty>
-        ) : (
-          <Table label="Audit events" head={["When", "Event", "Result", "Actor", "IP address"]}>
-            {events.data.data.map((e) => (
-              <tr key={e.id}>
-                <td className={`${cell} whitespace-nowrap text-slate-600`}>{formatDate(e.occurred_at)}</td>
-                <td className={`${cell} font-mono text-xs`}>{e.action}</td>
-                <td className={cell}>
-                  <StatusBadge status={e.result} />
-                </td>
-                <td className={`${cell} text-xs`}>
-                  {e.actor_type}
-                  {e.actor_id && <span className="block font-mono text-slate-500">{e.actor_id}</span>}
-                </td>
-                <td className={`${cell} font-mono text-xs`}>{e.ip ?? "—"}</td>
-              </tr>
-            ))}
-          </Table>
-        )}
-      </section>
     </>
   );
 }

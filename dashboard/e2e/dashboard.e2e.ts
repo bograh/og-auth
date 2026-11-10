@@ -26,10 +26,10 @@ test("an operator signs in, sets up two-step verification and manages users", as
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   await page.getByLabel("Email").fill(operator.email);
   await page.getByLabel("Password").fill("not-the-password");
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("alert")).toHaveText("Email or password is incorrect.");
   await page.getByLabel("Password").fill(operator.password);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
 
   // --- forced MFA setup (SEC-15) ---
   await expect(page.getByRole("heading", { name: "Set up two-step verification" })).toBeVisible();
@@ -87,6 +87,40 @@ test("an operator signs in, sets up two-step verification and manages users", as
   const res = await page.request.get(`${base}/v1/revocations`, { headers: { Authorization: `Bearer ${key}` } });
   expect(res.status()).toBe(200);
 
+  // --- roles and organizations ---
+  await page.getByRole("link", { name: "Roles" }).click();
+  await page.getByRole("button", { name: "New role" }).click();
+  const roleDialog = page.getByRole("dialog", { name: "New role" });
+  await roleDialog.getByLabel("Key").fill("org-admin");
+  await roleDialog.getByLabel("Name").fill("Org admin");
+  await roleDialog.getByLabel("Permissions").fill("billing:write\nmembers:invite");
+  await roleDialog.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("cell", { name: "billing:write, members:invite" })).toBeVisible();
+
+  await page.getByRole("link", { name: "Organizations" }).click();
+  await page.getByRole("button", { name: "New organization" }).click();
+  const orgDialog = page.getByRole("dialog", { name: "New organization" });
+  await orgDialog.getByLabel("Name").fill("Acme Ltd");
+  await orgDialog.getByLabel("Slug").fill("acme");
+  await orgDialog.getByRole("button", { name: "Create" }).click();
+  await expect(page.getByRole("heading", { name: "Acme Ltd" })).toBeVisible();
+  await expect(page.getByText("No members yet.")).toBeVisible();
+
+  // --- email template preview renders in a sandboxed frame ---
+  await page.getByRole("link", { name: "Emails" }).click();
+  await page.getByRole("button", { name: "verify email" }).click();
+  await page.getByLabel("Subject").fill("Welcome to {{.AppName}}");
+  await page.getByLabel("HTML body").fill('<h1>Hello from {{.AppName}}</h1><script>window.parent.document.title="pwned"</script>');
+  await page.getByRole("button", { name: "Preview" }).click();
+  const frame = page.frameLocator('iframe[title="Email preview"]');
+  await expect(frame.getByRole("heading", { name: "Hello from Acme" })).toBeVisible();
+  expect(await page.title()).not.toBe("pwned");
+  await expect(page.locator('iframe[title="Email preview"]')).toHaveAttribute("sandbox", "");
+
+  // --- security page ---
+  await page.getByRole("link", { name: "Security" }).click();
+  await expect(page.getByRole("cell", { name: "active" })).toBeVisible();
+
   // --- other pages render ---
   await page.getByRole("link", { name: "Apps" }).click();
   await expect(page.getByRole("heading", { name: "Og-Auth Dashboard" })).toBeVisible();
@@ -110,7 +144,9 @@ test("an operator signs in, sets up two-step verification and manages users", as
   // Two failed requests are part of the story: the 401 for the wrong
   // password and the 403 "set up two-step verification first" probe.
   // Anything else, a CSP violation or a script error, fails the test.
-  const unexpected = problems.filter((p) => !/Failed to load resource: .*status of (401|403)/.test(p));
+  const unexpected = problems.filter(
+    (p) => !/Failed to load resource: .*status of (401|403)/.test(p) && !/Blocked script execution in 'about:srcdoc'/.test(p),
+  );
   expect(unexpected, "console errors or CSP violations").toEqual([]);
 });
 

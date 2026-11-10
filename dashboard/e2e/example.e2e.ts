@@ -27,7 +27,7 @@ test("a user signs in to the React app, the Go API serves them, and revocation r
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill("customer-passphrase-1");
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
 
   // The Go API verified the token locally and answered with this user's data.
   await expect(page.getByRole("heading", { name: "Your orders" })).toBeVisible();

@@ -5,6 +5,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { adminApi, errorMessage, formatDate, timeAgo, type AdminUser, type Session } from "../api";
 import { href, navigate } from "../router";
 import { Badge, Button, Card, cell, ConfirmButton, Dialog, Empty, ErrorNote, PageHeader, StatusBadge, Table, TextField } from "../ui";
+import { useCan } from "../scopes";
 
 function useDebounced<T>(value: T, ms: number): T {
   const [debounced, setDebounced] = useState(value);
@@ -161,7 +162,99 @@ export function UsersPage() {
   );
 }
 
+function ForceResetButton({ userId, email, onDone }: { userId: string; email: string; onDone: () => Promise<unknown> }) {
+  const api = adminApi(useOgAuth());
+  const apps = useQuery({ queryKey: ["apps"], queryFn: () => api<{ data: { id: string; name: string; type: string }[] }>("/apps") });
+  const [open, setOpen] = useState(false);
+  const [appId, setAppId] = useState("");
+  const reset = useMutation({
+    mutationFn: () => api(`/users/${userId}/force-reset`, { body: { app_id: appId } }),
+    onSuccess: () => {
+      setOpen(false);
+      void onDone();
+    },
+  });
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>Force password reset</Button>
+      <Dialog title={`Force a password reset for ${email}?`} open={open} onClose={() => setOpen(false)}>
+        <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); reset.mutate(); }}>
+          <p className="text-sm text-slate-600">Their password stops working, they're signed out everywhere, and they get an email with a reset link valid for 24 hours.</p>
+          <div className="flex flex-col gap-1 text-sm">
+            <label htmlFor="reset-app" className="font-medium">The link opens</label>
+            <select id="reset-app" required value={appId} onChange={(e) => setAppId(e.target.value)} className="rounded-md border border-slate-300 bg-white px-3 py-2">
+              <option value="">Choose an app…</option>
+              {apps.data?.data.filter((a) => a.type !== "m2m").map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+            </select>
+          </div>
+          <ErrorNote>{reset.isError && errorMessage(reset.error)}</ErrorNote>
+          <div className="flex justify-end gap-2">
+            <Button onClick={() => setOpen(false)}>Cancel</Button>
+            <Button type="submit" variant="danger" disabled={reset.isPending}>Force reset</Button>
+          </div>
+        </form>
+      </Dialog>
+    </>
+  );
+}
+
+function AccessCard({ userId, adminRole }: { userId: string; adminRole?: string | null | undefined }) {
+  const api = adminApi(useOgAuth());
+  const can = useCan();
+  const qc = useQueryClient();
+  const roles = useQuery({ queryKey: ["user", userId, "roles"], queryFn: () => api<{ data: { key: string; name: string }[] }>(`/users/${userId}/roles`) });
+  const allRoles = useQuery({ queryKey: ["roles"], queryFn: () => api<{ data: { key: string; name: string }[] }>("/roles"), enabled: can("roles:write") });
+  const [grant, setGrant] = useState("");
+  const refresh = () => qc.invalidateQueries({ queryKey: ["user", userId] });
+  return (
+    <Card title="Access">
+      <div className="flex flex-col gap-3 text-sm">
+        <div>
+          <p className="mb-1 font-medium">Global roles</p>
+          {roles.data?.data.length ? (
+            <ul className="flex flex-wrap gap-2">
+              {roles.data.data.map((r) => (
+                <li key={r.key}>
+                  <Badge>{r.key}</Badge>
+                  {can("roles:write") && (
+                    <button type="button" className="ml-1 text-xs text-red-700 hover:underline" aria-label={`Remove role ${r.key}`}
+                      onClick={() => void api(`/users/${userId}/roles/${encodeURIComponent(r.key)}`, { method: "DELETE" }).then(refresh)}>
+                      remove
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-slate-500">None. Roles within organizations are managed on the organization's page.</p>
+          )}
+          {can("roles:write") && (
+            <form className="mt-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); void api(`/users/${userId}/roles`, { body: { role: grant } }).then(() => { setGrant(""); return refresh(); }); }}>
+              <select aria-label="Role to grant" value={grant} onChange={(e) => setGrant(e.target.value)} className="rounded-md border border-slate-300 bg-white px-2 py-1">
+                <option value="">Grant a role…</option>
+                {allRoles.data?.data.map((r) => <option key={r.key} value={r.key}>{r.name}</option>)}
+              </select>
+              <Button type="submit" disabled={!grant}>Grant</Button>
+            </form>
+          )}
+        </div>
+        {can("operators:write") && (
+          <div>
+            <label htmlFor="operator-role" className="mb-1 block font-medium">Dashboard access</label>
+            <select id="operator-role" value={adminRole ?? ""} onChange={(e) => void api(`/operators/${userId}`, { method: "PUT", body: { role: e.target.value || null } }).then(refresh)}
+              className="rounded-md border border-slate-300 bg-white px-2 py-1">
+              <option value="">None</option>
+              {["viewer", "support", "admin", "owner"].map((r) => <option key={r} value={r}>{r}</option>)}
+            </select>
+          </div>
+        )}
+      </div>
+    </Card>
+  );
+}
+
 export function UserDetailPage({ id }: { id: string }) {
+  const can = useCan();
   const api = adminApi(useOgAuth());
   const queryClient = useQueryClient();
   const user = useQuery({ queryKey: ["user", id], queryFn: () => api<AdminUser>(`/users/${id}`) });
@@ -184,7 +277,7 @@ export function UserDetailPage({ id }: { id: string }) {
   }
   const u = user.data;
   const deleted = u.status === "deleted";
-  const setStatus = (status: "active" | "disabled") => api(`/users/${id}`, { method: "PATCH", body: { status } }).then(refresh);
+  const setStatus = (status: "active" | "disabled") => api(`/users/${id}/${status === "active" ? "enable" : "disable"}`, { method: "POST" }).then(refresh);
 
   return (
     <>
@@ -199,7 +292,18 @@ export function UserDetailPage({ id }: { id: string }) {
         actions={
           !deleted && (
             <div className="flex flex-wrap gap-2">
-              {u.status === "disabled" || u.status === "locked" ? (
+              {can("users:actions") && u.mfa_enabled && (
+                <ConfirmButton
+                  variant="secondary"
+                  label="Reset two-step"
+                  title={`Reset two-step verification for ${u.email}?`}
+                  body="Removes their authenticator apps, passkeys and recovery codes, and signs them out everywhere. Use when they've lost their device and you've confirmed who they are."
+                  confirmLabel="Reset two-step"
+                  onConfirm={() => api(`/users/${id}/reset-mfa`, { method: "POST" }).then(refresh)}
+                />
+              )}
+              {can("users:actions") && <ForceResetButton userId={id} email={u.email} onDone={refresh} />}
+              {!can("users:actions") ? null : u.status === "disabled" || u.status === "locked" ? (
                 <Button onClick={() => void setStatus("active")}>Enable account</Button>
               ) : (
                 <ConfirmButton
@@ -211,13 +315,13 @@ export function UserDetailPage({ id }: { id: string }) {
                   onConfirm={() => setStatus("disabled")}
                 />
               )}
-              <ConfirmButton
+              {can("users:write") && <ConfirmButton
                 label="Delete user"
                 title={`Delete ${u.email}?`}
                 body="They’ll be signed out everywhere and can no longer sign in. The email address becomes available for a new account."
                 confirmLabel="Delete user"
                 onConfirm={() => api(`/users/${id}`, { method: "DELETE" }).then(refresh)}
-              />
+              />}
             </div>
           )
         }
@@ -245,6 +349,7 @@ export function UserDetailPage({ id }: { id: string }) {
             )}
           </dl>
         </Card>
+        <AccessCard userId={id} adminRole={u.admin_role} />
         <Card title="Sign-in methods">
           {u.identities?.length ? (
             <ul className="flex flex-col gap-2 text-sm">
