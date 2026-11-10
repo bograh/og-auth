@@ -2759,6 +2759,27 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /v1/admin/analytics:
+    get:
+      tags: [admin-audit]
+      operationId: adminAnalytics
+      summary: Sign-up, sign-in and MFA figures for the project
+      description: |
+        Per UTC day for the last `days` days (today included): sign-ups,
+        successful sign-ins and failed sign-ins. Plus current totals. Sign-ins
+        come from the audit log and follow its retention. Scope `users:read`.
+      security: *adminSecurity
+      parameters:
+        - { name: days, in: query, schema: { type: integer, minimum: 1, maximum: 90, default: 30 } }
+      responses:
+        "200":
+          description: Analytics.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Analytics" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
   /v1/admin/hooks:
     get:
       tags: [admin-webhooks]
@@ -4475,6 +4496,29 @@ components:
         metadata_url: { type: string }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    Analytics:
+      type: object
+      required: [days, totals]
+      properties:
+        days:
+          type: array
+          items:
+            type: object
+            required: [date, sign_ups, sign_ins, failed_sign_ins]
+            properties:
+              date: { type: string, format: date }
+              sign_ups: { type: integer }
+              sign_ins: { type: integer }
+              failed_sign_ins: { type: integer }
+        totals:
+          type: object
+          required: [users, mfa_users, mfa_adoption, active_sessions, monthly_active_users]
+          properties:
+            users: { type: integer }
+            mfa_users: { type: integer }
+            mfa_adoption: { type: number, description: "Share of users with a second factor, 0–1." }
+            active_sessions: { type: integer }
+            monthly_active_users: { type: integer, description: Users with a session active in the last 30 days. }
     Hook:
       type: object
       required: [kind, url, timeout_ms, fail_open, enabled, updated_at]

@@ -782,6 +782,27 @@ type AdminUserList struct {
 	NextCursor *string     `json:"next_cursor"`
 }
 
+// Analytics defines model for Analytics.
+type Analytics struct {
+	Days []struct {
+		Date          openapi_types.Date `json:"date"`
+		FailedSignIns int                `json:"failed_sign_ins"`
+		SignIns       int                `json:"sign_ins"`
+		SignUps       int                `json:"sign_ups"`
+	} `json:"days"`
+	Totals struct {
+		ActiveSessions int `json:"active_sessions"`
+
+		// MfaAdoption Share of users with a second factor, 0–1.
+		MfaAdoption float32 `json:"mfa_adoption"`
+		MfaUsers    int     `json:"mfa_users"`
+
+		// MonthlyActiveUsers Users with a session active in the last 30 days.
+		MonthlyActiveUsers int `json:"monthly_active_users"`
+		Users              int `json:"users"`
+	} `json:"totals"`
+}
+
 // ApiKey defines model for ApiKey.
 type ApiKey struct {
 	CreatedAt  time.Time          `json:"created_at"`
@@ -2161,6 +2182,11 @@ type ScimListUsersParams struct {
 	Count      *int    `form:"count,omitempty" json:"count,omitempty"`
 }
 
+// AdminAnalyticsParams defines parameters for AdminAnalytics.
+type AdminAnalyticsParams struct {
+	Days *int `form:"days,omitempty" json:"days,omitempty"`
+}
+
 // AdminCreateApiKeyParams defines parameters for AdminCreateApiKey.
 type AdminCreateApiKeyParams struct {
 	// IdempotencyKey Unique value per logical request. Retrying with the same key returns
@@ -3246,6 +3272,9 @@ type ServerInterface interface {
 	// GetOpenIDConfigurationV1 OpenID Provider metadata (alias)
 	// (GET /v1/.well-known/openid-configuration)
 	GetOpenIDConfigurationV1(w http.ResponseWriter, r *http.Request)
+	// AdminAnalytics Sign-up, sign-in and MFA figures for the project
+	// (GET /v1/admin/analytics)
+	AdminAnalytics(w http.ResponseWriter, r *http.Request, params AdminAnalyticsParams)
 	// AdminListApiKeys List API keys
 	// (GET /v1/admin/api-keys)
 	AdminListApiKeys(w http.ResponseWriter, r *http.Request)
@@ -3795,6 +3824,12 @@ func (_ Unimplemented) GetJwksV1(w http.ResponseWriter, r *http.Request) {
 // GetOpenIDConfigurationV1 OpenID Provider metadata (alias)
 // (GET /v1/.well-known/openid-configuration)
 func (_ Unimplemented) GetOpenIDConfigurationV1(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminAnalytics Sign-up, sign-in and MFA figures for the project
+// (GET /v1/admin/analytics)
+func (_ Unimplemented) AdminAnalytics(w http.ResponseWriter, r *http.Request, params AdminAnalyticsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -5187,6 +5222,39 @@ func (siw *ServerInterfaceWrapper) GetOpenIDConfigurationV1(w http.ResponseWrite
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetOpenIDConfigurationV1(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminAnalytics operation middleware
+func (siw *ServerInterfaceWrapper) AdminAnalytics(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AdminAnalyticsParams
+
+	// ------------- Optional query parameter "days" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "days", r.URL.Query(), &params.Days, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "days"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "days", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminAnalytics(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -9121,6 +9189,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/admin/sso/connections/{connection_id}/scim-token", wrapper.AdminIssueSCIMToken)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/admin/analytics", wrapper.AdminAnalytics)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/admin/hooks", wrapper.AdminListHooks)

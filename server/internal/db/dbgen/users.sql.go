@@ -12,6 +12,119 @@ import (
 	"github.com/google/uuid"
 )
 
+const analyticsDaily = `-- name: AnalyticsDaily :many
+WITH days AS (
+    SELECT generate_series(date_trunc('day', $2::timestamptz), date_trunc('day', $3::timestamptz), interval '1 day') AS day
+)
+SELECT d.day::timestamptz AS day,
+    (SELECT count(*) FROM users u
+     WHERE u.project_id = $1 AND u.created_at >= d.day AND u.created_at < d.day + interval '1 day') AS sign_ups,
+    (SELECT count(*) FROM audit_events a
+     WHERE a.project_id = $1 AND a.action = 'session.created'
+       AND a.occurred_at >= d.day AND a.occurred_at < d.day + interval '1 day') AS sign_ins,
+    (SELECT count(*) FROM audit_events a
+     WHERE a.project_id = $1 AND a.action LIKE 'signin.%' AND a.result = 'failure'
+       AND a.occurred_at >= d.day AND a.occurred_at < d.day + interval '1 day') AS failed_sign_ins
+FROM days d
+ORDER BY d.day
+`
+
+type AnalyticsDailyParams struct {
+	ProjectID uuid.UUID
+	Since     time.Time
+	Until     time.Time
+}
+
+type AnalyticsDailyRow struct {
+	Day           time.Time
+	SignUps       int64
+	SignIns       int64
+	FailedSignIns int64
+}
+
+// DASH-10, per UTC day (sign-ups, successful and failed sign-ins).
+func (q *Queries) AnalyticsDaily(ctx context.Context, arg AnalyticsDailyParams) ([]AnalyticsDailyRow, error) {
+	rows, err := q.db.Query(ctx, analyticsDaily, arg.ProjectID, arg.Since, arg.Until)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AnalyticsDailyRow{}
+	for rows.Next() {
+		var i AnalyticsDailyRow
+		if err := rows.Scan(
+			&i.Day,
+			&i.SignUps,
+			&i.SignIns,
+			&i.FailedSignIns,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const countActiveSessions = `-- name: CountActiveSessions :one
+SELECT count(*) FROM sessions
+WHERE project_id = $1 AND revoked_at IS NULL AND expires_at > $2 AND idle_expires_at > $2
+`
+
+type CountActiveSessionsParams struct {
+	ProjectID uuid.UUID
+	Now       time.Time
+}
+
+func (q *Queries) CountActiveSessions(ctx context.Context, arg CountActiveSessionsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countActiveSessions, arg.ProjectID, arg.Now)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countActiveUsersSince = `-- name: CountActiveUsersSince :one
+SELECT count(DISTINCT user_id) FROM sessions WHERE project_id = $1 AND last_active_at >= $2
+`
+
+type CountActiveUsersSinceParams struct {
+	ProjectID uuid.UUID
+	Since     time.Time
+}
+
+func (q *Queries) CountActiveUsersSince(ctx context.Context, arg CountActiveUsersSinceParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countActiveUsersSince, arg.ProjectID, arg.Since)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countLiveUsers = `-- name: CountLiveUsers :one
+SELECT count(*) FROM users WHERE project_id = $1 AND deleted_at IS NULL
+`
+
+func (q *Queries) CountLiveUsers(ctx context.Context, projectID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countLiveUsers, projectID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countMFAUsers = `-- name: CountMFAUsers :one
+SELECT count(*) FROM users u
+WHERE u.project_id = $1 AND u.deleted_at IS NULL
+  AND EXISTS (SELECT 1 FROM mfa_factors f WHERE f.user_id = u.id AND f.verified_at IS NOT NULL AND f.type IN ('totp', 'webauthn'))
+`
+
+func (q *Queries) CountMFAUsers(ctx context.Context, projectID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countMFAUsers, projectID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createIdentity = `-- name: CreateIdentity :one
 INSERT INTO identities (id, project_id, user_id, provider, provider_subject, provider_email, raw_profile, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)

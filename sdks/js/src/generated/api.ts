@@ -2228,6 +2228,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/analytics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sign-up, sign-in and MFA figures for the project
+         * @description Per UTC day for the last `days` days (today included): sign-ups,
+         *     successful sign-ins and failed sign-ins. Plus current totals. Sign-ins
+         *     come from the audit log and follow its retention. Scope `users:read`.
+         */
+        get: operations["adminAnalytics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/hooks": {
         parameters: {
             query?: never;
@@ -3350,6 +3372,24 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        Analytics: {
+            days: {
+                /** Format: date */
+                date: string;
+                sign_ups: number;
+                sign_ins: number;
+                failed_sign_ins: number;
+            }[];
+            totals: {
+                users: number;
+                mfa_users: number;
+                /** @description Share of users with a second factor, 0–1. */
+                mfa_adoption: number;
+                active_sessions: number;
+                /** @description Users with a session active in the last 30 days. */
+                monthly_active_users: number;
+            };
         };
         Hook: {
             /** @enum {string} */
@@ -7254,6 +7294,30 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    adminAnalytics: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Analytics. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Analytics"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     adminListHooks: {

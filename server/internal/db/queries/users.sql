@@ -153,3 +153,35 @@ WHERE project_id = @project_id AND phone = @phone AND phone_verified_at IS NOT N
 UPDATE users SET phone = @phone, phone_verified_at = @now, updated_at = @now
 WHERE id = @id AND project_id = @project_id AND deleted_at IS NULL
 RETURNING *;
+
+-- name: AnalyticsDaily :many
+-- DASH-10, per UTC day (sign-ups, successful and failed sign-ins).
+WITH days AS (
+    SELECT generate_series(date_trunc('day', @since::timestamptz), date_trunc('day', @until::timestamptz), interval '1 day') AS day
+)
+SELECT d.day::timestamptz AS day,
+    (SELECT count(*) FROM users u
+     WHERE u.project_id = @project_id AND u.created_at >= d.day AND u.created_at < d.day + interval '1 day') AS sign_ups,
+    (SELECT count(*) FROM audit_events a
+     WHERE a.project_id = @project_id AND a.action = 'session.created'
+       AND a.occurred_at >= d.day AND a.occurred_at < d.day + interval '1 day') AS sign_ins,
+    (SELECT count(*) FROM audit_events a
+     WHERE a.project_id = @project_id AND a.action LIKE 'signin.%' AND a.result = 'failure'
+       AND a.occurred_at >= d.day AND a.occurred_at < d.day + interval '1 day') AS failed_sign_ins
+FROM days d
+ORDER BY d.day;
+
+-- name: CountLiveUsers :one
+SELECT count(*) FROM users WHERE project_id = @project_id AND deleted_at IS NULL;
+
+-- name: CountMFAUsers :one
+SELECT count(*) FROM users u
+WHERE u.project_id = @project_id AND u.deleted_at IS NULL
+  AND EXISTS (SELECT 1 FROM mfa_factors f WHERE f.user_id = u.id AND f.verified_at IS NOT NULL AND f.type IN ('totp', 'webauthn'));
+
+-- name: CountActiveSessions :one
+SELECT count(*) FROM sessions
+WHERE project_id = @project_id AND revoked_at IS NULL AND expires_at > @now AND idle_expires_at > @now;
+
+-- name: CountActiveUsersSince :one
+SELECT count(DISTINCT user_id) FROM sessions WHERE project_id = @project_id AND last_active_at >= @since;
