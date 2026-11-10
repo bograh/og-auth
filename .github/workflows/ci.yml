@@ -64,6 +64,24 @@ jobs:
       - run: go test -race -count=1 ./...
       - run: go run "$GOVULNCHECK" ./...
 
+  product:
+    name: Product end-to-end (binary + SMTP + Go SDK)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: e2e
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: |
+            server/go.sum
+            e2e/go.sum
+      # Builds the og-auth binary and drives it with PostgreSQL, Redis and
+      # Mailpit containers; asserts revocation reaches the SDK within 5 s.
+      - run: go test -count=1 -v ./...
+
   web:
     name: SDKs and dashboard (lint, test, audit)
     runs-on: ubuntu-latest
@@ -81,8 +99,30 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+      - name: SDK bundle size budget
+        run: pnpm --filter @og-auth/js size
       - name: Audit dependencies
         run: pnpm audit --audit-level=moderate
+
+  dashboard-e2e:
+    name: Dashboard in a real browser (Playwright)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: server/go.sum
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The binary with the dashboard embedded, exactly as it ships.
+      - run: make build
+      - run: pnpm --filter @og-auth/dashboard exec playwright install --with-deps chromium
+      - run: pnpm --filter @og-auth/dashboard e2e
 
   generated:
     name: Generated code is up to date
@@ -114,7 +154,8 @@ jobs:
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          context: server
+          context: .
+          file: server/Dockerfile
           push: false
           cache-from: type=gha
           cache-to: type=gha,mode=max

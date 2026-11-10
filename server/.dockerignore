@@ -1,5 +1,0 @@
-**/*_test.go
-.golangci.yml
-Dockerfile
-.dockerignore
-og-auth.yaml

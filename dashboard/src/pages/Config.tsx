@@ -1,0 +1,377 @@
+import { useOgAuth } from "@og-auth/react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState, type FormEvent } from "react";
+
+import { adminApi, ALL_SCOPES, DASHBOARD_APP_ID, errorMessage, formatDate, type ApiKey, type App, type AuditEvent, type OAuthProvider } from "../api";
+import { Badge, Button, Card, cell, ConfirmButton, Copyable, Dialog, Empty, ErrorNote, PageHeader, StatusBadge, Table, TextArea, TextField } from "../ui";
+
+const lines = (s: string) => s.split("\n").map((l) => l.trim()).filter(Boolean);
+
+const appTypes: Record<string, string> = {
+  spa: "Single-page app (browser)",
+  web: "Server-rendered web app",
+  native: "Mobile, desktop or CLI",
+  m2m: "Machine to machine",
+};
+
+function AppDialog({ app, open, onClose }: { app: App | null; open: boolean; onClose: () => void }) {
+  const api = adminApi(useOgAuth());
+  const queryClient = useQueryClient();
+  const [name, setName] = useState(app?.name ?? "");
+  const [type, setType] = useState<string>(app?.type ?? "spa");
+  const [redirects, setRedirects] = useState(app?.redirect_uris.join("\n") ?? "");
+  const [origins, setOrigins] = useState(app?.allowed_origins.join("\n") ?? "");
+  const [appUrl, setAppUrl] = useState(app?.app_url ?? "");
+  const save = useMutation({
+    mutationFn: () => {
+      const body = { name, redirect_uris: lines(redirects), allowed_origins: lines(origins), app_url: appUrl.trim() || null };
+      return app ? api<App>(`/apps/${app.id}`, { method: "PATCH", body }) : api<App>("/apps", { body: { ...body, type } });
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["apps"] });
+      onClose();
+    },
+  });
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    save.mutate();
+  };
+  return (
+    <Dialog title={app ? `Edit ${app.name}` : "New app"} open={open} onClose={onClose}>
+      <form onSubmit={submit} className="flex flex-col gap-4">
+        <TextField label="Name" required value={name} onChange={(e) => setName(e.target.value)} hint="Shown to users in emails." />
+        {!app && (
+          <div className="flex flex-col gap-1 text-sm">
+            <label htmlFor="app-type" className="font-medium text-slate-800">
+              Type
+            </label>
+            <select id="app-type" value={type} onChange={(e) => setType(e.target.value)} className="rounded-md border border-slate-300 bg-white px-3 py-2">
+              {Object.entries(appTypes).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            <span className="text-slate-500">Browser apps keep the refresh token in a secure cookie. This can’t be changed later.</span>
+          </div>
+        )}
+        <TextField
+          label="App URL"
+          type="url"
+          placeholder="https://app.example.com/"
+          value={appUrl}
+          onChange={(e) => setAppUrl(e.target.value)}
+          hint="Where links in emails (confirm email, reset password) send the user."
+        />
+        <TextArea label="Allowed origins" value={origins} onChange={setOrigins} hint="One per line, e.g. https://app.example.com. Needed for browser apps." />
+        <TextArea label="Redirect URIs" value={redirects} onChange={setRedirects} hint="One per line, matched exactly. Needed for social sign-in." />
+        <ErrorNote>{save.isError && errorMessage(save.error)}</ErrorNote>
+        <div className="flex justify-end gap-2">
+          <Button onClick={onClose}>Cancel</Button>
+          <Button type="submit" variant="primary" disabled={save.isPending}>
+            {save.isPending ? "Saving…" : app ? "Save changes" : "Create app"}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+export function AppsPage() {
+  const api = adminApi(useOgAuth());
+  const queryClient = useQueryClient();
+  const apps = useQuery({ queryKey: ["apps"], queryFn: () => api<{ data: App[] }>("/apps") });
+  const [editing, setEditing] = useState<App | "new" | null>(null);
+  return (
+    <>
+      <PageHeader
+        title="Apps"
+        description="Each app that signs users in gets its own ID, allowed origins and redirect URIs."
+        actions={
+          <Button variant="primary" onClick={() => setEditing("new")}>
+            New app
+          </Button>
+        }
+      />
+      <ErrorNote>{apps.isError && errorMessage(apps.error)}</ErrorNote>
+      <div className="flex flex-col gap-4">
+        {apps.isPending && <Empty>Loading apps…</Empty>}
+        {apps.data?.data.map((a) => (
+          <Card
+            key={a.id}
+            title={a.name}
+            actions={
+              <div className="flex items-center gap-2">
+                <Badge>{appTypes[a.type] ?? a.type}</Badge>
+                <Button onClick={() => setEditing(a)}>Edit</Button>
+                {a.id !== DASHBOARD_APP_ID && (
+                  <ConfirmButton
+                    label="Delete"
+                    title={`Delete ${a.name}?`}
+                    body="Everyone signed in to this app is signed out, and the app ID stops working. This can’t be undone."
+                    confirmLabel="Delete app"
+                    onConfirm={() => api(`/apps/${a.id}`, { method: "DELETE" }).then(() => queryClient.invalidateQueries({ queryKey: ["apps"] }))}
+                  />
+                )}
+              </div>
+            }
+          >
+            <div className="flex flex-col gap-3 text-sm">
+              <div>
+                <p className="mb-1 text-slate-500">App ID</p>
+                <Copyable value={a.id} label={`app ID for ${a.name}`} />
+              </div>
+              <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-[9rem_1fr]">
+                <dt className="text-slate-500">App URL</dt>
+                <dd className="break-all">{a.app_url ?? "Not set: emails will show a code instead of a link."}</dd>
+                <dt className="text-slate-500">Allowed origins</dt>
+                <dd className="break-all">{a.allowed_origins.join(", ") || "None"}</dd>
+                <dt className="text-slate-500">Redirect URIs</dt>
+                <dd className="break-all">{a.redirect_uris.join(", ") || "None"}</dd>
+              </dl>
+            </div>
+          </Card>
+        ))}
+      </div>
+      {editing && <AppDialog key={editing === "new" ? "new" : editing.id} app={editing === "new" ? null : editing} open onClose={() => setEditing(null)} />}
+    </>
+  );
+}
+
+const providerNames: Record<string, string> = { google: "Google", github: "GitHub" };
+
+function ProviderCard({ type, provider }: { type: string; provider: OAuthProvider | undefined }) {
+  const client = useOgAuth();
+  const api = adminApi(client);
+  const queryClient = useQueryClient();
+  const [clientId, setClientId] = useState(provider?.client_id ?? "");
+  const [secret, setSecret] = useState("");
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: ["providers"] });
+  const save = useMutation({
+    mutationFn: (enabled: boolean) =>
+      provider
+        ? api(`/providers/${provider.id}`, { method: "PATCH", body: { client_id: clientId, enabled, ...(secret ? { client_secret: secret } : {}) } })
+        : api("/providers", { body: { type, client_id: clientId, client_secret: secret, enabled } }),
+    onSuccess: () => {
+      setSecret("");
+      void invalidate();
+    },
+  });
+  const name = providerNames[type] ?? type;
+  return (
+    <Card title={name} actions={provider?.enabled ? <Badge tone="green">Enabled</Badge> : <Badge>Off</Badge>}>
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save.mutate(true);
+        }}
+      >
+        <div className="text-sm">
+          <p className="mb-1 text-slate-500">Callback URL to register with {name}</p>
+          <Copyable value={`${client.issuer}/v1/oauth/${type}/callback`} label={`${name} callback URL`} />
+        </div>
+        <TextField label="Client ID" required value={clientId} onChange={(e) => setClientId(e.target.value)} />
+        <TextField
+          label="Client secret"
+          type="password"
+          autoComplete="off"
+          required={!provider}
+          value={secret}
+          onChange={(e) => setSecret(e.target.value)}
+          hint={provider ? "Stored encrypted and never shown. Leave empty to keep the current secret." : "Stored encrypted and never shown again."}
+        />
+        <ErrorNote>{save.isError && errorMessage(save.error)}</ErrorNote>
+        <div className="flex gap-2">
+          <Button type="submit" variant="primary" disabled={save.isPending}>
+            {provider?.enabled ? "Save" : `Enable ${name} sign-in`}
+          </Button>
+          {provider?.enabled && (
+            <Button disabled={save.isPending} onClick={() => save.mutate(false)}>
+              Turn off
+            </Button>
+          )}
+        </div>
+      </form>
+    </Card>
+  );
+}
+
+export function ProvidersPage() {
+  const api = adminApi(useOgAuth());
+  const providers = useQuery({ queryKey: ["providers"], queryFn: () => api<{ data: OAuthProvider[] }>("/providers") });
+  return (
+    <>
+      <PageHeader title="Social sign-in" description="Let people sign in with an account they already have. Applies to every browser app." />
+      <ErrorNote>{providers.isError && errorMessage(providers.error)}</ErrorNote>
+      {providers.isPending ? (
+        <Empty>Loading providers…</Empty>
+      ) : (
+        <div className="grid gap-5 lg:grid-cols-2">
+          {["google", "github"].map((type) => {
+            const p = providers.data?.data.find((x) => x.type === type);
+            return <ProviderCard key={`${type}-${p?.updated_at ?? "new"}`} type={type} provider={p} />;
+          })}
+        </div>
+      )}
+    </>
+  );
+}
+
+function NewKeyDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const api = adminApi(useOgAuth());
+  const queryClient = useQueryClient();
+  const [name, setName] = useState("");
+  const [scopes, setScopes] = useState<string[]>(["revocations:read"]);
+  const [created, setCreated] = useState<string | null>(null);
+  const create = useMutation({
+    mutationFn: () => api<{ key: string }>("/api-keys", { body: { name, scopes } }),
+    onSuccess: (res) => {
+      setCreated(res.key);
+      void queryClient.invalidateQueries({ queryKey: ["api-keys"] });
+    },
+  });
+  if (created) {
+    return (
+      <Dialog title="Copy your API key" open={open} onClose={onClose}>
+        <p className="mb-3 text-sm text-slate-600">This is the only time the key is shown. Store it in your secret manager now.</p>
+        <Copyable value={created} label="API key" />
+        <div className="mt-5 flex justify-end">
+          <Button variant="primary" onClick={onClose}>
+            Done
+          </Button>
+        </div>
+      </Dialog>
+    );
+  }
+  return (
+    <Dialog title="New API key" open={open} onClose={onClose}>
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          create.mutate();
+        }}
+      >
+        <TextField label="Name" required value={name} onChange={(e) => setName(e.target.value)} hint="What uses this key, e.g. “orders-api production”." />
+        <fieldset className="text-sm">
+          <legend className="mb-1 font-medium text-slate-800">Scopes</legend>
+          <p className="mb-2 text-slate-500">Grant only what the service needs. SDK strict mode needs just revocations:read.</p>
+          <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
+            {ALL_SCOPES.map((s) => (
+              <label key={s} className="flex items-center gap-2 font-mono text-xs">
+                <input type="checkbox" checked={scopes.includes(s)} onChange={(e) => setScopes(e.target.checked ? [...scopes, s] : scopes.filter((x) => x !== s))} />
+                {s}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <ErrorNote>{create.isError && errorMessage(create.error)}</ErrorNote>
+        <div className="flex justify-end gap-2">
+          <Button onClick={onClose}>Cancel</Button>
+          <Button type="submit" variant="primary" disabled={create.isPending || scopes.length === 0}>
+            {create.isPending ? "Creating…" : "Create key"}
+          </Button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+export function ApiKeysPage() {
+  const api = adminApi(useOgAuth());
+  const queryClient = useQueryClient();
+  const keys = useQuery({ queryKey: ["api-keys"], queryFn: () => api<{ data: ApiKey[] }>("/api-keys") });
+  const [creating, setCreating] = useState(false);
+  return (
+    <>
+      <PageHeader
+        title="API keys"
+        description="Keys for your backend services: the Admin API and the revocation feed used by SDK strict mode."
+        actions={
+          <Button variant="primary" onClick={() => setCreating(true)}>
+            New API key
+          </Button>
+        }
+      />
+      <section className="rounded-lg border border-slate-200 bg-white">
+        {keys.isError ? (
+          <div className="p-5">
+            <ErrorNote>{errorMessage(keys.error)}</ErrorNote>
+          </div>
+        ) : keys.isPending ? (
+          <Empty>Loading API keys…</Empty>
+        ) : keys.data.data.length === 0 ? (
+          <Empty>No API keys yet. Create one to connect a backend service.</Empty>
+        ) : (
+          <Table label="API keys" head={["Name", "Key", "Scopes", "Last used", ""]}>
+            {keys.data.data.map((k) => (
+              <tr key={k.id}>
+                <td className={`${cell} font-medium`}>{k.name}</td>
+                <td className={`${cell} font-mono text-xs`}>ogk_{k.prefix}_…</td>
+                <td className={`${cell} text-xs text-slate-600`}>{k.scopes.join(", ")}</td>
+                <td className={`${cell} whitespace-nowrap text-slate-600`}>{k.last_used_at ? formatDate(k.last_used_at) : "Never"}</td>
+                <td className={`${cell} text-right`}>
+                  {k.revoked_at ? (
+                    <Badge tone="red">Revoked</Badge>
+                  ) : (
+                    <ConfirmButton
+                      label="Revoke"
+                      title={`Revoke “${k.name}”?`}
+                      body="Services using this key will be rejected immediately. This can’t be undone."
+                      confirmLabel="Revoke key"
+                      onConfirm={() => api(`/api-keys/${k.id}`, { method: "DELETE" }).then(() => queryClient.invalidateQueries({ queryKey: ["api-keys"] }))}
+                    />
+                  )}
+                </td>
+              </tr>
+            ))}
+          </Table>
+        )}
+      </section>
+      {creating && <NewKeyDialog open onClose={() => setCreating(false)} />}
+    </>
+  );
+}
+
+export function AuditPage() {
+  const api = adminApi(useOgAuth());
+  const events = useQuery({
+    queryKey: ["audit"],
+    queryFn: () => api<{ data: AuditEvent[] }>("/audit-events?limit=100"),
+    refetchInterval: 30_000,
+  });
+  return (
+    <>
+      <PageHeader title="Audit log" description="The 100 most recent security events: sign-ins, revocations and admin changes." />
+      <section className="rounded-lg border border-slate-200 bg-white">
+        {events.isError ? (
+          <div className="p-5">
+            <ErrorNote>{errorMessage(events.error)}</ErrorNote>
+          </div>
+        ) : events.isPending ? (
+          <Empty>Loading events…</Empty>
+        ) : events.data.data.length === 0 ? (
+          <Empty>No events yet.</Empty>
+        ) : (
+          <Table label="Audit events" head={["When", "Event", "Result", "Actor", "IP address"]}>
+            {events.data.data.map((e) => (
+              <tr key={e.id}>
+                <td className={`${cell} whitespace-nowrap text-slate-600`}>{formatDate(e.occurred_at)}</td>
+                <td className={`${cell} font-mono text-xs`}>{e.action}</td>
+                <td className={cell}>
+                  <StatusBadge status={e.result} />
+                </td>
+                <td className={`${cell} text-xs`}>
+                  {e.actor_type}
+                  {e.actor_id && <span className="block font-mono text-slate-500">{e.actor_id}</span>}
+                </td>
+                <td className={`${cell} font-mono text-xs`}>{e.ip ?? "—"}</td>
+              </tr>
+            ))}
+          </Table>
+        )}
+      </section>
+    </>
+  );
+}

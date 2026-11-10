@@ -1,6 +1,10 @@
 # Build output
 /bin/
 dist/
+# The built dashboard is copied here to be embedded in the server binary.
+!/server/internal/dashboardui/dist/
+/server/internal/dashboardui/dist/*
+!/server/internal/dashboardui/dist/.gitkeep
 node_modules/
 coverage/
 *.tsbuildinfo
@@ -18,3 +22,8 @@ og-auth.yaml
 .idea/
 .vscode/
 go.work.sum
+
+# Playwright
+.state.json
+test-results/
+playwright-report/

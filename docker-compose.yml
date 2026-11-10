@@ -1,7 +1,11 @@
-# Local development stack: Og-Auth, PostgreSQL, Redis and Mailpit.
+# Local development stack: Og-Auth (API + admin dashboard), PostgreSQL, Redis
+# and Mailpit.
 #
 #   cp .env.example .env    # then set OGAUTH_MASTER_KEY
 #   docker compose up --build
+#   docker compose exec og-auth /og-auth admin create -email you@example.com
+#
+# Dashboard: http://localhost:8080/dashboard/   Email inbox: http://localhost:8025
 #
 # Ports are bound to 127.0.0.1 only. This file is for development; it runs
 # without TLS and must not be used as a production deployment.
@@ -10,7 +14,8 @@ name: og-auth
 services:
   og-auth:
     build:
-      context: ./server
+      context: .
+      dockerfile: server/Dockerfile
     depends_on:
       postgres:
         condition: service_healthy

@@ -56,6 +56,8 @@ type Deps struct {
 	// CookieSameSite is "lax" or "strict".
 	CookieSameSite string
 	TrustedProxies []netip.Prefix
+	// Dashboard serves the admin dashboard under /dashboard. May be nil.
+	Dashboard http.Handler
 	// Shutdown is closed when the server starts shutting down, so
 	// long-lived streams end promptly. May be nil.
 	Shutdown <-chan struct{}
@@ -95,6 +97,10 @@ func NewHandler(deps Deps) http.Handler {
 	r.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "")
 	})
+	if deps.Dashboard != nil {
+		r.Handle("/dashboard", deps.Dashboard)
+		r.Handle("/dashboard/*", deps.Dashboard)
+	}
 	return api.HandlerWithOptions(s, api.ChiServerOptions{
 		BaseRouter: r,
 		ErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, _ error) {

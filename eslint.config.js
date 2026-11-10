@@ -5,7 +5,7 @@ import tseslint from "typescript-eslint";
 
 export default tseslint.config(
   {
-    ignores: ["**/dist/**", "**/node_modules/**", "**/generated/**", "server/**", "sdks/go/**"],
+    ignores: ["**/dist/**", "**/node_modules/**", "**/generated/**", "**/test-results/**", "server/**", "sdks/go/**"],
   },
   js.configs.recommended,
   tseslint.configs.strict,
@@ -22,7 +22,7 @@ export default tseslint.config(
   {
     // Tests index into arrays they just asserted on, and capture values
     // from probe components during render.
-    files: ["**/*.test.{ts,tsx}"],
+    files: ["**/*.test.{ts,tsx}", "**/e2e/**/*.ts"],
     rules: { "@typescript-eslint/no-non-null-assertion": "off", "react-hooks/globals": "off" },
   },
 );

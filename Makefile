@@ -19,6 +19,7 @@ check-generated: generate ## Fail if generated code is out of date
 lint: ## Lint Go, TypeScript and the OpenAPI spec
 	cd server && golangci-lint run ./...
 	cd sdks/go && go vet ./...
+	cd e2e && go vet ./...
 	pnpm lint
 	pnpm typecheck
 	pnpm lint:api
@@ -27,11 +28,13 @@ lint: ## Lint Go, TypeScript and the OpenAPI spec
 test: ## Run all tests (integration tests need Docker)
 	cd server && go test -race ./...
 	cd sdks/go && go test -race ./...
+	cd e2e && go test ./...
 	pnpm test
 
 .PHONY: test-short
 test-short: ## Run unit tests only (no Docker)
 	cd server && go test -short ./...
+	cd sdks/go && go test -short ./...
 
 .PHONY: vuln
 vuln: ## Scan dependencies for known vulnerabilities
@@ -39,8 +42,14 @@ vuln: ## Scan dependencies for known vulnerabilities
 	cd sdks/go && $(GOVULNCHECK) ./...
 	pnpm audit --audit-level=moderate
 
+.PHONY: dashboard
+dashboard: ## Build the admin dashboard and stage it for embedding
+	pnpm --filter @og-auth/dashboard build
+	find server/internal/dashboardui/dist -mindepth 1 ! -name .gitkeep -delete
+	cp -R dashboard/dist/. server/internal/dashboardui/dist/
+
 .PHONY: build
-build: ## Build the server binary into ./bin
+build: dashboard ## Build the server binary, dashboard included, into ./bin
 	cd server && CGO_ENABLED=0 go build -trimpath -o ../bin/og-auth ./cmd/og-auth
 
 .PHONY: up

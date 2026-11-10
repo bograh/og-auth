@@ -17,6 +17,7 @@ import (
 
 	"github.com/og-auth/og-auth/server/internal/accesstoken"
 	"github.com/og-auth/og-auth/server/internal/config"
+	"github.com/og-auth/og-auth/server/internal/dashboardui"
 	"github.com/og-auth/og-auth/server/internal/db"
 	"github.com/og-auth/og-auth/server/internal/envelope"
 	"github.com/og-auth/og-auth/server/internal/httpapi"
@@ -215,7 +216,7 @@ func (a *App) Handler() http.Handler {
 		Redis:    httpapi.PingerFunc(func(ctx context.Context) error { return a.redis.Ping(ctx).Err() }),
 		Keys:     a.keys, Service: a.service, Hub: a.hub,
 		HSTS: a.cfg.IsProduction(), PublicURL: a.cfg.Issuer(), CookieSameSite: a.cfg.Security.CookieSameSite,
-		TrustedProxies: proxies, Shutdown: a.shutdown,
+		TrustedProxies: proxies, Shutdown: a.shutdown, Dashboard: dashboardui.Handler("/dashboard"),
 	})
 }
 

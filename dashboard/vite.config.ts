@@ -8,6 +8,8 @@ import { defineConfig } from "vite";
 const apiTarget = process.env.OGAUTH_API_URL ?? "http://localhost:8080";
 
 export default defineConfig({
+  // The Go server serves the built dashboard under /dashboard/.
+  base: "/dashboard/",
   plugins: [react(), tailwindcss()],
   server: {
     proxy: {
@@ -20,5 +22,6 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     setupFiles: ["./src/test-setup.ts"],
+    include: ["src/**/*.test.{ts,tsx}"],
   },
 });

@@ -1,0 +1,14 @@
+.git
+.github
+**/node_modules
+**/dist
+!server/internal/dashboardui/dist/.gitkeep
+**/*_test.go
+.env
+.env.*
+og-auth.yaml
+bin
+docs
+e2e
+examples
+sdks/go

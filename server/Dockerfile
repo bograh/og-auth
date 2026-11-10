@@ -1,12 +1,31 @@
 # syntax=docker/dockerfile:1
+# Build from the repository root:
+#   docker build -f server/Dockerfile -t og-auth .
 
+# --- admin dashboard --------------------------------------------------------
+FROM node:22-alpine AS dashboard
+WORKDIR /src
+RUN corepack enable
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
+COPY sdks/js/package.json sdks/js/
+COPY sdks/react/package.json sdks/react/
+COPY dashboard/package.json dashboard/
+RUN --mount=type=cache,target=/root/.local/share/pnpm/store pnpm install --frozen-lockfile
+COPY sdks/js sdks/js
+COPY sdks/react sdks/react
+COPY dashboard dashboard
+RUN pnpm --filter @og-auth/dashboard build
+
+# --- server ------------------------------------------------------------------
 FROM golang:1.27-alpine AS build
 WORKDIR /src
 # The server builds standalone; the repo-level go.work is for local development.
 ENV GOWORK=off CGO_ENABLED=0
-COPY go.mod go.sum ./
+COPY server/go.mod server/go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
-COPY . .
+COPY server/ .
+# Embed the dashboard into the binary.
+COPY --from=dashboard /src/dashboard/dist/ internal/dashboardui/dist/
 ARG VERSION=dev
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/og-auth ./cmd/og-auth
