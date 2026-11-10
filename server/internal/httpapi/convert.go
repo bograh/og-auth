@@ -65,6 +65,8 @@ func toSession(s dbgen.Session, current bool) api.Session {
 		reason := api.RevocationReason(*s.RevokedReason)
 		out.RevokedReason = &reason
 	}
+	impersonated := s.ImpersonatorID != nil
+	out.Impersonated, out.OrgId = &impersonated, s.OrgID
 	return out
 }
 
@@ -126,4 +128,8 @@ func minTime(a, b time.Time) time.Time {
 		return a
 	}
 	return b
+}
+
+func toOrg(o dbgen.Organization) api.Organization {
+	return api.Organization{Id: o.ID, Name: o.Name, Slug: o.Slug, Metadata: metadata(o.Metadata), CreatedAt: o.CreatedAt}
 }

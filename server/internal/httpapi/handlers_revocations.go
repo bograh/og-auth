@@ -43,10 +43,17 @@ func (s *Server) GetRevocations(w http.ResponseWriter, r *http.Request, params a
 		AsOf: now, AccessTokenTtl: int(s.deps.Service.RevocationWindow().Seconds()),
 		Sessions: []api.SessionRevocation{}, Users: []api.UserRevocation{},
 	}
+	out.RevokedKeys = &[]string{}
 	for _, ev := range events {
-		if ev.Type == revocation.TypeUser {
+		switch ev.Type {
+		case revocation.TypeUser:
 			out.Users = append(out.Users, api.UserRevocation{UserId: ev.ID, TokensValidAfter: ev.At})
-		} else {
+		case revocation.TypeGlobal:
+			at := ev.At
+			out.GlobalValidAfter = &at
+		case revocation.TypeKey:
+			*out.RevokedKeys = append(*out.RevokedKeys, ev.Kid)
+		default:
 			out.Sessions = append(out.Sessions, sessionRevocation(ev))
 		}
 	}
@@ -64,8 +71,13 @@ func sessionRevocation(ev revocation.Event) api.SessionRevocation {
 
 func writeSSE(w http.ResponseWriter, ev revocation.Event) error {
 	var data any = sessionRevocation(ev)
-	if ev.Type == revocation.TypeUser {
+	switch ev.Type {
+	case revocation.TypeUser:
 		data = api.UserRevocation{UserId: ev.ID, TokensValidAfter: ev.At}
+	case revocation.TypeGlobal:
+		data = map[string]any{"valid_after": ev.At}
+	case revocation.TypeKey:
+		data = map[string]any{"kid": ev.Kid}
 	}
 	payload, err := json.Marshal(data)
 	if err != nil {

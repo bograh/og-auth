@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"net/http"
 	"time"
 
@@ -78,14 +79,20 @@ func (s *Server) SignInWithPassword(w http.ResponseWriter, r *http.Request) {
 // VerifyMfaChallenge handles POST /v1/mfa/challenge/verify.
 func (s *Server) VerifyMfaChallenge(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		MFAToken string `json:"mfa_token"`
-		Method   string `json:"method"`
-		Code     string `json:"code"`
+		MFAToken    string          `json:"mfa_token"`
+		Method      string          `json:"method"`
+		Code        string          `json:"code"`
+		ChallengeID string          `json:"challenge_id"`
+		Credential  json.RawMessage `json:"credential"`
 	}
 	if !s.decode(w, r, &req) {
 		return
 	}
-	tokens, err := s.deps.Service.VerifyMFA(r.Context(), s.meta(r), req.MFAToken, req.Method, req.Code)
+	code := req.Code
+	if req.Method == service.MethodWebAuthn {
+		code = req.ChallengeID + "\n" + string(req.Credential)
+	}
+	tokens, err := s.deps.Service.VerifyMFA(r.Context(), s.meta(r), req.MFAToken, req.Method, code)
 	if err != nil {
 		s.fail(w, r, err)
 		return
