@@ -92,7 +92,7 @@ function DailyBars({ title, days, value }: { title: string; days: Day[]; value: 
           );
         })}
         <text x={0} y={height + 18} fontSize="11" fill="#64748b">{dayLabel(days[0]?.date ?? "")}</text>
-        <text x={width} y={height + 18} fontSize="10" fill="#64748b" textAnchor="end">{dayLabel(days.at(-1)?.date ?? "")}</text>
+        <text x={width} y={height + 18} fontSize="11" fill="#64748b" textAnchor="end">{dayLabel(days.at(-1)?.date ?? "")}</text>
       </svg>
     </section>
   );
