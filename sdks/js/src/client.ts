@@ -106,6 +106,9 @@ export class OgAuthClient {
    * no-op on the server.
    */
   start(): Promise<PendingAction | null> {
+    // Reopen cross-tab messaging if stop() closed it (React StrictMode
+    // mounts, unmounts and mounts again).
+    if (typeof window !== "undefined") this.openChannel();
     this.started ??= this.doStart();
     return this.started;
   }

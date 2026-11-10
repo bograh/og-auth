@@ -20,8 +20,9 @@ export default tseslint.config(
     rules: reactHooks.configs.recommended.rules,
   },
   {
-    // Indexing into arrays the test just asserted on.
+    // Tests index into arrays they just asserted on, and capture values
+    // from probe components during render.
     files: ["**/*.test.{ts,tsx}"],
-    rules: { "@typescript-eslint/no-non-null-assertion": "off" },
+    rules: { "@typescript-eslint/no-non-null-assertion": "off", "react-hooks/globals": "off" },
   },
 );

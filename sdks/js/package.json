@@ -6,17 +6,32 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./testing": "./src/testing.ts"
   },
   "scripts": {
     "generate": "openapi-typescript ../../api/openapi.yaml -o src/generated/api.ts",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run --typecheck"
+    "test": "vitest run --typecheck",
+    "build": "tsup src/index.ts --format esm --dts --clean --minify",
+    "size": "node ../../scripts/check-size.mjs dist/index.js 15"
   },
   "devDependencies": {
     "jsdom": "^31.0.0",
     "openapi-typescript": "^7.13.0",
     "typescript": "^5.9.3",
     "vitest": "^5.1.0"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
   }
 }

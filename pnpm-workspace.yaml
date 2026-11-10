@@ -3,6 +3,11 @@ packages:
   - sdks/react
   - dashboard
 
+# Dependencies allowed to run install scripts. Everything else is blocked,
+# which closes off a common supply-chain attack path.
+allowBuilds:
+  esbuild: true
+
 # Security overrides for transitive dependencies. Remove each once the
 # dependents ship a release that requires the patched version themselves.
 overrides:
