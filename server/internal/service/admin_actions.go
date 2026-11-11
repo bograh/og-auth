@@ -421,12 +421,74 @@ func (s *Service) AdminSetOperatorRole(ctx context.Context, meta RequestMeta, ac
 				return newError(http.StatusConflict, "last_owner", "Make another operator an owner first.")
 			}
 		}
+		if role == OperatorOwner && user.OperatorRestricted {
+			return newError(http.StatusConflict, "operator_restricted", "Lift this operator's project limit before making them an owner.")
+		}
 		if err := t.q.SetUserAdminRole(ctx, dbgen.SetUserAdminRoleParams{ID: userID, AdminRole: strPtr(role), Now: s.now()}); err != nil {
 			return fmt.Errorf("service: set operator role: %w", err)
 		}
 		t.onCommit(func(ctx context.Context) {
 			s.audit(instanceScope(ctx), meta, auditEntry{Actor: actor, Action: "operator.role_set", TargetType: "user", TargetID: userID.String(),
 				Details: map[string]any{"role": role}})
+		})
+		return nil
+	})
+}
+
+// OperatorProjects maps restricted operators to the projects they may enter.
+func (s *Service) OperatorProjects(ctx context.Context) (map[uuid.UUID][]uuid.UUID, error) {
+	rows, err := s.q.ListAllOperatorProjects(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("service: list operator projects: %w", err)
+	}
+	out := map[uuid.UUID][]uuid.UUID{}
+	for _, r := range rows {
+		out[r.UserID] = append(out[r.UserID], r.ProjectID)
+	}
+	return out, nil
+}
+
+// AdminSetOperatorProjects limits an operator to projects (ids or slugs),
+// or with nil lifts the limit (GAP-020). Owners can't be limited: someone
+// must always be able to manage the deployment.
+func (s *Service) AdminSetOperatorProjects(ctx context.Context, meta RequestMeta, actor Actor, userID uuid.UUID, refs []string) error {
+	var ids []uuid.UUID
+	for _, ref := range refs {
+		proj, err := s.ResolveProject(ctx, ref)
+		if err != nil {
+			return validationError(FieldError{Field: "projects", Message: fmt.Sprintf("No project %q.", truncate(ref, 64))})
+		}
+		if !slices.Contains(ids, proj.ID) {
+			ids = append(ids, proj.ID)
+		}
+	}
+	if refs != nil && len(ids) == 0 {
+		return validationError(FieldError{Field: "projects", Message: "List at least one project, or send null to lift the limit."})
+	}
+	return s.inTx(ctx, func(t *txScope) error {
+		user, err := t.q.GetUserForUpdate(ctx, dbgen.GetUserForUpdateParams{ID: userID, ProjectID: DefaultProjectID})
+		if notFound(err) || (err == nil && (user.DeletedAt != nil || user.AdminRole == nil)) {
+			return ErrNotFound
+		} else if err != nil {
+			return fmt.Errorf("service: load operator: %w", err)
+		}
+		if refs != nil && *user.AdminRole == OperatorOwner {
+			return newError(http.StatusConflict, "owner_unrestricted", "Owners work across the whole deployment. Change the role first.")
+		}
+		if err := t.q.ClearOperatorProjects(ctx, userID); err != nil {
+			return fmt.Errorf("service: clear operator projects: %w", err)
+		}
+		if len(ids) > 0 {
+			if err := t.q.AddOperatorProjects(ctx, dbgen.AddOperatorProjectsParams{UserID: userID, Projects: ids}); err != nil {
+				return fmt.Errorf("service: set operator projects: %w", err)
+			}
+		}
+		if err := t.q.SetOperatorRestricted(ctx, dbgen.SetOperatorRestrictedParams{ID: userID, Restricted: refs != nil, Now: s.now()}); err != nil {
+			return fmt.Errorf("service: set operator restriction: %w", err)
+		}
+		t.onCommit(func(ctx context.Context) {
+			s.audit(instanceScope(ctx), meta, auditEntry{Actor: actor, Action: "operator.projects_set", TargetType: "user", TargetID: userID.String(),
+				Details: map[string]any{"projects": ids, "restricted": refs != nil}})
 		})
 		return nil
 	})

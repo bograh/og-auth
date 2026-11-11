@@ -1812,10 +1812,13 @@ type OpenIDConfiguration struct {
 
 // Operator defines model for Operator.
 type Operator struct {
-	DisplayName *string            `json:"display_name,omitempty"`
-	Email       string             `json:"email"`
-	Role        OperatorRole       `json:"role"`
-	UserId      openapi_types.UUID `json:"user_id"`
+	DisplayName *string `json:"display_name,omitempty"`
+	Email       string  `json:"email"`
+
+	// Projects The projects this operator is limited to, or null for every project.
+	Projects *[]openapi_types.UUID `json:"projects,omitempty"`
+	Role     OperatorRole          `json:"role"`
+	UserId   openapi_types.UUID    `json:"user_id"`
 }
 
 // OperatorList defines model for OperatorList.
@@ -2644,6 +2647,11 @@ type AdminSetOIDCSettingsJSONBody struct {
 	PortalAppId *openapi_types.UUID `json:"portal_app_id,omitempty"`
 }
 
+// AdminSetOperatorProjectsJSONBody defines parameters for AdminSetOperatorProjects.
+type AdminSetOperatorProjectsJSONBody struct {
+	Projects *[]string `json:"projects"`
+}
+
 // AdminListOrgsParams defines parameters for AdminListOrgs.
 type AdminListOrgsParams struct {
 	Q     *string `form:"q,omitempty" json:"q,omitempty"`
@@ -2879,6 +2887,9 @@ type AdminSetOIDCSettingsJSONRequestBody AdminSetOIDCSettingsJSONBody
 
 // AdminSetOperatorRoleJSONRequestBody defines body for AdminSetOperatorRole for application/json ContentType.
 type AdminSetOperatorRoleJSONRequestBody = OperatorRoleRequest
+
+// AdminSetOperatorProjectsJSONRequestBody defines body for AdminSetOperatorProjects for application/json ContentType.
+type AdminSetOperatorProjectsJSONRequestBody AdminSetOperatorProjectsJSONBody
 
 // AdminCreateOrgJSONRequestBody defines body for AdminCreateOrg for application/json ContentType.
 type AdminCreateOrgJSONRequestBody = OrganizationInput
@@ -4015,6 +4026,9 @@ type ServerInterface interface {
 	// AdminSetOperatorRole Set a user's operator role
 	// (PUT /v1/admin/operators/{user_id})
 	AdminSetOperatorRole(w http.ResponseWriter, r *http.Request, userId UserId)
+	// AdminSetOperatorProjects Limit an operator to some projects
+	// (PUT /v1/admin/operators/{user_id}/projects)
+	AdminSetOperatorProjects(w http.ResponseWriter, r *http.Request, userId UserId)
 	// AdminListOrgs List organizations
 	// (GET /v1/admin/orgs)
 	AdminListOrgs(w http.ResponseWriter, r *http.Request, params AdminListOrgsParams)
@@ -4714,6 +4728,12 @@ func (_ Unimplemented) AdminListOperators(w http.ResponseWriter, r *http.Request
 // AdminSetOperatorRole Set a user's operator role
 // (PUT /v1/admin/operators/{user_id})
 func (_ Unimplemented) AdminSetOperatorRole(w http.ResponseWriter, r *http.Request, userId UserId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminSetOperatorProjects Limit an operator to some projects
+// (PUT /v1/admin/operators/{user_id}/projects)
+func (_ Unimplemented) AdminSetOperatorProjects(w http.ResponseWriter, r *http.Request, userId UserId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -6946,6 +6966,32 @@ func (siw *ServerInterfaceWrapper) AdminSetOperatorRole(w http.ResponseWriter, r
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AdminSetOperatorRole(w, r, userId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminSetOperatorProjects operation middleware
+func (siw *ServerInterfaceWrapper) AdminSetOperatorProjects(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "user_id" -------------
+	var userId UserId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "user_id", chi.URLParam(r, "user_id"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminSetOperatorProjects(w, r, userId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -10185,6 +10231,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/v1/admin/operators/{user_id}", wrapper.AdminSetOperatorRole)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/v1/admin/operators/{user_id}/projects", wrapper.AdminSetOperatorProjects)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/admin/orgs", wrapper.AdminListOrgs)

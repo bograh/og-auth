@@ -159,6 +159,11 @@ type OauthProvider struct {
 	Settings              []byte
 }
 
+type OperatorProject struct {
+	UserID    uuid.UUID
+	ProjectID uuid.UUID
+}
+
 type OrgInvitation struct {
 	ID         uuid.UUID
 	OrgID      uuid.UUID
@@ -341,24 +346,25 @@ type SigningKey struct {
 }
 
 type User struct {
-	ID               uuid.UUID
-	Email            string
-	EmailVerifiedAt  *time.Time
-	Phone            *string
-	DisplayName      *string
-	AvatarUrl        *string
-	Locale           *string
-	Status           string
-	PublicMetadata   []byte
-	PrivateMetadata  []byte
-	ServerMetadata   []byte
-	TokensValidAfter *time.Time
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
-	DeletedAt        *time.Time
-	AdminRole        *string
-	ProjectID        uuid.UUID
-	PhoneVerifiedAt  *time.Time
+	ID                 uuid.UUID
+	Email              string
+	EmailVerifiedAt    *time.Time
+	Phone              *string
+	DisplayName        *string
+	AvatarUrl          *string
+	Locale             *string
+	Status             string
+	PublicMetadata     []byte
+	PrivateMetadata    []byte
+	ServerMetadata     []byte
+	TokensValidAfter   *time.Time
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+	DeletedAt          *time.Time
+	AdminRole          *string
+	ProjectID          uuid.UUID
+	PhoneVerifiedAt    *time.Time
+	OperatorRestricted bool
 }
 
 type UserRole struct {

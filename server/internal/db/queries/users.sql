@@ -185,3 +185,18 @@ WHERE project_id = @project_id AND revoked_at IS NULL AND expires_at > @now AND 
 
 -- name: CountActiveUsersSince :one
 SELECT count(DISTINCT user_id) FROM sessions WHERE project_id = @project_id AND last_active_at >= @since;
+
+-- name: ListOperatorProjects :many
+SELECT project_id FROM operator_projects WHERE user_id = @user_id ORDER BY project_id;
+
+-- name: ListAllOperatorProjects :many
+SELECT user_id, project_id FROM operator_projects ORDER BY user_id, project_id;
+
+-- name: ClearOperatorProjects :exec
+DELETE FROM operator_projects WHERE user_id = @user_id;
+
+-- name: AddOperatorProjects :exec
+INSERT INTO operator_projects (user_id, project_id) SELECT @user_id, unnest(@projects::uuid[]);
+
+-- name: SetOperatorRestricted :exec
+UPDATE users SET operator_restricted = @restricted, updated_at = @now WHERE id = @id AND project_id = '00000000-0000-0000-0000-000000000001';

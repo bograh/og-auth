@@ -1994,6 +1994,41 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/Unprocessable" }
 
+  /v1/admin/operators/{user_id}/projects:
+    put:
+      tags: [admin-config]
+      operationId: adminSetOperatorProjects
+      summary: Limit an operator to some projects
+      description: |
+        `projects` lists project IDs or slugs the operator may enter, or is
+        `null` to let them work in every project. A limited operator keeps
+        their role within those projects but loses deployment-level powers:
+        managing projects and operators, rotating signing keys, and reading
+        the operator list and deployment-wide audit events. Owners can't be
+        limited. Scope `operators:write`.
+      security: *adminSecurity
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [projects]
+              properties:
+                projects:
+                  type: [array, "null"]
+                  maxItems: 100
+                  items: { type: string, maxLength: 64 }
+      responses:
+        "204": { description: Updated. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
   /v1/admin/orgs:
     get:
       tags: [admin-orgs]
@@ -4884,6 +4919,10 @@ components:
         email: { type: string }
         display_name: { type: [string, "null"] }
         role: { $ref: "#/components/schemas/OperatorRole" }
+        projects:
+          type: [array, "null"]
+          description: The projects this operator is limited to, or null for every project.
+          items: { type: string, format: uuid }
     OperatorList:
       type: object
       required: [data]

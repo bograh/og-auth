@@ -1651,6 +1651,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/operators/{user_id}/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Limit an operator to some projects
+         * @description `projects` lists project IDs or slugs the operator may enter, or is
+         *     `null` to let them work in every project. A limited operator keeps
+         *     their role within those projects but loses deployment-level powers:
+         *     managing projects and operators, rotating signing keys, and reading
+         *     the operator list and deployment-wide audit events. Owners can't be
+         *     limited. Scope `operators:write`.
+         */
+        put: operations["adminSetOperatorProjects"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/orgs": {
         parameters: {
             query?: never;
@@ -3592,6 +3617,8 @@ export interface components {
             email: string;
             display_name?: string | null;
             role: components["schemas"]["OperatorRole"];
+            /** @description The projects this operator is limited to, or null for every project. */
+            projects?: string[] | null;
         };
         OperatorList: {
             data: components["schemas"]["Operator"][];
@@ -6523,6 +6550,37 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["OperatorRoleRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    adminSetOperatorProjects: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: components["parameters"]["UserId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    projects: string[] | null;
+                };
             };
         };
         responses: {

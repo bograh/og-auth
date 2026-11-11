@@ -12,6 +12,20 @@ import (
 	"github.com/google/uuid"
 )
 
+const addOperatorProjects = `-- name: AddOperatorProjects :exec
+INSERT INTO operator_projects (user_id, project_id) SELECT $1, unnest($2::uuid[])
+`
+
+type AddOperatorProjectsParams struct {
+	UserID   uuid.UUID
+	Projects []uuid.UUID
+}
+
+func (q *Queries) AddOperatorProjects(ctx context.Context, arg AddOperatorProjectsParams) error {
+	_, err := q.db.Exec(ctx, addOperatorProjects, arg.UserID, arg.Projects)
+	return err
+}
+
 const analyticsDaily = `-- name: AnalyticsDaily :many
 WITH days AS (
     SELECT generate_series(date_trunc('day', $2::timestamptz), date_trunc('day', $3::timestamptz), interval '1 day') AS day
@@ -66,6 +80,15 @@ func (q *Queries) AnalyticsDaily(ctx context.Context, arg AnalyticsDailyParams) 
 		return nil, err
 	}
 	return items, nil
+}
+
+const clearOperatorProjects = `-- name: ClearOperatorProjects :exec
+DELETE FROM operator_projects WHERE user_id = $1
+`
+
+func (q *Queries) ClearOperatorProjects(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, clearOperatorProjects, userID)
+	return err
 }
 
 const countActiveSessions = `-- name: CountActiveSessions :one
@@ -173,7 +196,7 @@ INSERT INTO users (id, project_id, email, email_verified_at, phone, display_name
                    public_metadata, private_metadata, server_metadata, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
         $10, $11, $12, $13, $13)
-RETURNING id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id, phone_verified_at
+RETURNING id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id, phone_verified_at, operator_restricted
 `
 
 type CreateUserParams struct {
@@ -228,6 +251,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.AdminRole,
 		&i.ProjectID,
 		&i.PhoneVerifiedAt,
+		&i.OperatorRestricted,
 	)
 	return i, err
 }
@@ -350,7 +374,7 @@ func (q *Queries) GetIdentityByProviderSubject(ctx context.Context, arg GetIdent
 }
 
 const getLiveUserByEmail = `-- name: GetLiveUserByEmail :one
-SELECT id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id, phone_verified_at FROM users WHERE project_id = $1 AND email = $2 AND deleted_at IS NULL
+SELECT id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id, phone_verified_at, operator_restricted FROM users WHERE project_id = $1 AND email = $2 AND deleted_at IS NULL
 `
 
 type GetLiveUserByEmailParams struct {
@@ -380,6 +404,7 @@ func (q *Queries) GetLiveUserByEmail(ctx context.Context, arg GetLiveUserByEmail
 		&i.AdminRole,
 		&i.ProjectID,
 		&i.PhoneVerifiedAt,
+		&i.OperatorRestricted,
 	)
 	return i, err
 }
@@ -403,7 +428,7 @@ func (q *Queries) GetPasswordCredential(ctx context.Context, userID uuid.UUID) (
 }
 
 const getUser = `-- name: GetUser :one
-SELECT id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id, phone_verified_at FROM users WHERE id = $1 AND project_id = $2
+SELECT id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id, phone_verified_at, operator_restricted FROM users WHERE id = $1 AND project_id = $2
 `
 
 type GetUserParams struct {
@@ -433,12 +458,13 @@ func (q *Queries) GetUser(ctx context.Context, arg GetUserParams) (User, error) 
 		&i.AdminRole,
 		&i.ProjectID,
 		&i.PhoneVerifiedAt,
+		&i.OperatorRestricted,
 	)
 	return i, err
 }
 
 const getUserByVerifiedPhone = `-- name: GetUserByVerifiedPhone :one
-SELECT id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id, phone_verified_at FROM users
+SELECT id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id, phone_verified_at, operator_restricted FROM users
 WHERE project_id = $1 AND phone = $2 AND phone_verified_at IS NOT NULL AND deleted_at IS NULL
 `
 
@@ -469,12 +495,13 @@ func (q *Queries) GetUserByVerifiedPhone(ctx context.Context, arg GetUserByVerif
 		&i.AdminRole,
 		&i.ProjectID,
 		&i.PhoneVerifiedAt,
+		&i.OperatorRestricted,
 	)
 	return i, err
 }
 
 const getUserForUpdate = `-- name: GetUserForUpdate :one
-SELECT id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id, phone_verified_at FROM users WHERE id = $1 AND project_id = $2 FOR UPDATE
+SELECT id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id, phone_verified_at, operator_restricted FROM users WHERE id = $1 AND project_id = $2 FOR UPDATE
 `
 
 type GetUserForUpdateParams struct {
@@ -504,6 +531,7 @@ func (q *Queries) GetUserForUpdate(ctx context.Context, arg GetUserForUpdatePara
 		&i.AdminRole,
 		&i.ProjectID,
 		&i.PhoneVerifiedAt,
+		&i.OperatorRestricted,
 	)
 	return i, err
 }
@@ -547,8 +575,32 @@ func (q *Queries) ImportPasswordCredential(ctx context.Context, arg ImportPasswo
 	return err
 }
 
+const listAllOperatorProjects = `-- name: ListAllOperatorProjects :many
+SELECT user_id, project_id FROM operator_projects ORDER BY user_id, project_id
+`
+
+func (q *Queries) ListAllOperatorProjects(ctx context.Context) ([]OperatorProject, error) {
+	rows, err := q.db.Query(ctx, listAllOperatorProjects)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OperatorProject{}
+	for rows.Next() {
+		var i OperatorProject
+		if err := rows.Scan(&i.UserID, &i.ProjectID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAllUsersPage = `-- name: ListAllUsersPage :many
-SELECT id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id, phone_verified_at FROM users
+SELECT id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id, phone_verified_at, operator_restricted FROM users
 WHERE project_id = $1
   AND ($2::timestamptz IS NULL
        OR (created_at, id) > ($2, $3::uuid))
@@ -597,6 +649,7 @@ func (q *Queries) ListAllUsersPage(ctx context.Context, arg ListAllUsersPagePara
 			&i.AdminRole,
 			&i.ProjectID,
 			&i.PhoneVerifiedAt,
+			&i.OperatorRestricted,
 		); err != nil {
 			return nil, err
 		}
@@ -688,6 +741,30 @@ func (q *Queries) ListIdentitiesByUser(ctx context.Context, userID uuid.UUID) ([
 	return items, nil
 }
 
+const listOperatorProjects = `-- name: ListOperatorProjects :many
+SELECT project_id FROM operator_projects WHERE user_id = $1 ORDER BY project_id
+`
+
+func (q *Queries) ListOperatorProjects(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listOperatorProjects, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var project_id uuid.UUID
+		if err := rows.Scan(&project_id); err != nil {
+			return nil, err
+		}
+		items = append(items, project_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUserRevocationsSince = `-- name: ListUserRevocationsSince :many
 SELECT id, project_id, tokens_valid_after FROM users
 WHERE ($1::uuid IS NULL OR project_id = $1)
@@ -727,7 +804,7 @@ func (q *Queries) ListUserRevocationsSince(ctx context.Context, arg ListUserRevo
 }
 
 const listUsers = `-- name: ListUsers :many
-SELECT u.id, u.email, u.email_verified_at, u.phone, u.display_name, u.avatar_url, u.locale, u.status, u.public_metadata, u.private_metadata, u.server_metadata, u.tokens_valid_after, u.created_at, u.updated_at, u.deleted_at, u.admin_role, u.project_id, u.phone_verified_at FROM users u
+SELECT u.id, u.email, u.email_verified_at, u.phone, u.display_name, u.avatar_url, u.locale, u.status, u.public_metadata, u.private_metadata, u.server_metadata, u.tokens_valid_after, u.created_at, u.updated_at, u.deleted_at, u.admin_role, u.project_id, u.phone_verified_at, u.operator_restricted FROM users u
 WHERE u.project_id = $1
   AND (CASE WHEN $2::text IS NULL THEN u.deleted_at IS NULL ELSE u.status = $2 END)
   AND ($3::uuid IS NULL OR u.id = $3)
@@ -795,6 +872,7 @@ func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]User, e
 			&i.AdminRole,
 			&i.ProjectID,
 			&i.PhoneVerifiedAt,
+			&i.OperatorRestricted,
 		); err != nil {
 			return nil, err
 		}
@@ -812,7 +890,7 @@ UPDATE users SET
     status = CASE WHEN status = 'unverified' THEN 'active' ELSE status END,
     updated_at = $1
 WHERE id = $2 AND deleted_at IS NULL
-RETURNING id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id, phone_verified_at
+RETURNING id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id, phone_verified_at, operator_restricted
 `
 
 type MarkUserEmailVerifiedParams struct {
@@ -842,8 +920,24 @@ func (q *Queries) MarkUserEmailVerified(ctx context.Context, arg MarkUserEmailVe
 		&i.AdminRole,
 		&i.ProjectID,
 		&i.PhoneVerifiedAt,
+		&i.OperatorRestricted,
 	)
 	return i, err
+}
+
+const setOperatorRestricted = `-- name: SetOperatorRestricted :exec
+UPDATE users SET operator_restricted = $1, updated_at = $2 WHERE id = $3 AND project_id = '00000000-0000-0000-0000-000000000001'
+`
+
+type SetOperatorRestrictedParams struct {
+	Restricted bool
+	Now        time.Time
+	ID         uuid.UUID
+}
+
+func (q *Queries) SetOperatorRestricted(ctx context.Context, arg SetOperatorRestrictedParams) error {
+	_, err := q.db.Exec(ctx, setOperatorRestricted, arg.Restricted, arg.Now, arg.ID)
+	return err
 }
 
 const setUserAdminRole = `-- name: SetUserAdminRole :exec
@@ -878,7 +972,7 @@ func (q *Queries) SetUserTokensValidAfter(ctx context.Context, arg SetUserTokens
 const setUserVerifiedPhone = `-- name: SetUserVerifiedPhone :one
 UPDATE users SET phone = $1, phone_verified_at = $2, updated_at = $2
 WHERE id = $3 AND project_id = $4 AND deleted_at IS NULL
-RETURNING id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id, phone_verified_at
+RETURNING id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id, phone_verified_at, operator_restricted
 `
 
 type SetUserVerifiedPhoneParams struct {
@@ -915,6 +1009,7 @@ func (q *Queries) SetUserVerifiedPhone(ctx context.Context, arg SetUserVerifiedP
 		&i.AdminRole,
 		&i.ProjectID,
 		&i.PhoneVerifiedAt,
+		&i.OperatorRestricted,
 	)
 	return i, err
 }
@@ -954,7 +1049,7 @@ UPDATE users SET
     server_metadata   = CASE WHEN $19::bool THEN $20 ELSE server_metadata END,
     updated_at        = $21
 WHERE id = $22 AND project_id = $23 AND deleted_at IS NULL
-RETURNING id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id, phone_verified_at
+RETURNING id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id, phone_verified_at, operator_restricted
 `
 
 type UpdateUserParams struct {
@@ -1029,6 +1124,7 @@ func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) (User, e
 		&i.AdminRole,
 		&i.ProjectID,
 		&i.PhoneVerifiedAt,
+		&i.OperatorRestricted,
 	)
 	return i, err
 }

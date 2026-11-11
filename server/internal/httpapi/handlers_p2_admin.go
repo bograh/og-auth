@@ -347,7 +347,14 @@ func (s *Server) AdminRevokeSigningKey(w http.ResponseWriter, r *http.Request, k
 
 // AdminListOperators handles GET /v1/admin/operators.
 func (s *Server) AdminListOperators(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.admin(w, r, service.ScopeUsersRead); !ok {
+	a, ok := s.admin(w, r, service.ScopeUsersRead)
+	if !ok {
+		return
+	}
+	// Operators span the deployment; one limited to some projects must not
+	// see the others' staff.
+	if a.Restricted() {
+		s.fail(w, r, service.ErrForbidden)
 		return
 	}
 	ops, err := s.deps.Service.AdminListOperators(r.Context())
@@ -355,11 +362,49 @@ func (s *Server) AdminListOperators(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	limits, err := s.deps.Service.OperatorProjects(r.Context())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	out := api.OperatorList{Data: make([]api.Operator, len(ops))}
 	for i, u := range ops {
 		out.Data[i] = api.Operator{UserId: u.ID, Email: u.Email, DisplayName: u.DisplayName, Role: api.OperatorRole(*u.AdminRole)}
+		if u.OperatorRestricted {
+			projects := limits[u.ID]
+			if projects == nil {
+				projects = []uuid.UUID{}
+			}
+			out.Data[i].Projects = &projects
+		}
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// AdminSetOperatorProjects handles PUT /v1/admin/operators/{user_id}/projects.
+func (s *Server) AdminSetOperatorProjects(w http.ResponseWriter, r *http.Request, id api.UserId) {
+	a, ok := s.admin(w, r, service.ScopeOperators)
+	if !ok {
+		return
+	}
+	var req struct {
+		Projects *[]string `json:"projects"`
+	}
+	if !s.decode(w, r, &req) {
+		return
+	}
+	var refs []string
+	if req.Projects != nil {
+		refs = *req.Projects
+		if refs == nil {
+			refs = []string{}
+		}
+	}
+	if err := s.deps.Service.AdminSetOperatorProjects(r.Context(), s.meta(r), a.Actor, id, refs); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // AdminSetOperatorRole handles PUT /v1/admin/operators/{user_id}.

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -73,7 +74,7 @@ var (
 	projectSlugRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 
 	errProjectNotFound = newError(http.StatusNotFound, "project_not_found", "No project has that ID or slug.")
-	errProjectAccess   = newError(http.StatusForbidden, "project_forbidden", "This API key belongs to another project.")
+	errProjectAccess   = newError(http.StatusForbidden, "project_forbidden", "You can't act in this project.")
 )
 
 // ResolveProject finds a project by ID or slug.
@@ -106,6 +107,12 @@ func (s *Service) ScopeAdmin(ctx context.Context, p *AdminPrincipal, ref string)
 	if p.apiKey {
 		home = p.project
 	}
+	if p.restricted && !p.mayEnter(home) {
+		if len(p.projects) == 0 {
+			return ctx, errProjectAccess
+		}
+		home = p.projects[0]
+	}
 	if ref == "" {
 		return WithProject(ctx, home), nil
 	}
@@ -114,6 +121,9 @@ func (s *Service) ScopeAdmin(ctx context.Context, p *AdminPrincipal, ref string)
 		return ctx, err
 	}
 	if p.apiKey && proj.ID != home && (home != DefaultProjectID || !p.Can(ScopeProjectsManage)) {
+		return ctx, errProjectAccess
+	}
+	if !p.mayEnter(proj.ID) {
 		return ctx, errProjectAccess
 	}
 	return WithProject(ctx, proj.ID), nil
@@ -142,6 +152,9 @@ func (p *AdminPrincipal) canManageProjects() bool {
 	if p.apiKey {
 		return p.project == DefaultProjectID && p.Can(ScopeProjectsManage)
 	}
+	if p.restricted {
+		return false
+	}
 	return p.role == adminRoleOwner || p.role == "admin"
 }
 
@@ -165,7 +178,7 @@ func (s *Service) AdminListProjects(ctx context.Context, p *AdminPrincipal) ([]d
 	if err != nil {
 		return nil, fmt.Errorf("service: list projects: %w", err)
 	}
-	return out, nil
+	return slices.DeleteFunc(out, func(proj dbgen.Project) bool { return !p.mayEnter(proj.ID) }), nil
 }
 
 // AdminCreateProject creates an empty project.

@@ -1,6 +1,7 @@
 package testutil
 
 import (
+	"bytes"
 	"net"
 	"os"
 	"path/filepath"
@@ -32,12 +33,11 @@ func GeoDB(t *testing.T, networks map[string][2]string) string {
 		}
 	}
 	path := filepath.Join(t.TempDir(), "city.mmdb")
-	f, err := os.Create(path)
-	if err != nil {
+	var buf bytes.Buffer
+	if _, err := tree.WriteTo(&buf); err != nil {
 		t.Fatal(err)
 	}
-	defer f.Close()
-	if _, err := tree.WriteTo(f); err != nil {
+	if err := os.WriteFile(path, buf.Bytes(), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return path

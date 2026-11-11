@@ -89,8 +89,20 @@ type AdminPrincipal struct {
 	scopes []string
 	apiKey bool
 	role   string
-	// project is an API key's own project. Operators act in any project.
-	project uuid.UUID
+	// project is an API key's own project. Operators act in any project,
+	// unless restricted to projects (GAP-020).
+	project    uuid.UUID
+	restricted bool
+	projects   []uuid.UUID
+}
+
+// Restricted reports whether the caller is an operator limited to some
+// projects. Such operators have no deployment-level powers.
+func (a *AdminPrincipal) Restricted() bool { return a.restricted }
+
+// mayEnter reports whether a restricted operator may act in project.
+func (a *AdminPrincipal) mayEnter(project uuid.UUID) bool {
+	return !a.restricted || slices.Contains(a.projects, project)
 }
 
 // Can reports whether the caller holds scope.
@@ -149,7 +161,18 @@ func (s *Service) AuthenticateAdmin(ctx context.Context, bearer string) (*AdminP
 	if p.Session.ImpersonatorID != nil || p.Session.Scopes != nil {
 		return nil, ErrForbidden
 	}
-	return &AdminPrincipal{Actor: Actor{Type: "admin", ID: p.User.ID.String()}, scopes: scopes, role: *p.User.AdminRole}, nil
+	out := &AdminPrincipal{Actor: Actor{Type: "admin", ID: p.User.ID.String()}, scopes: scopes, role: *p.User.AdminRole}
+	if p.User.OperatorRestricted {
+		if out.projects, err = s.q.ListOperatorProjects(ctx, p.User.ID); err != nil {
+			return nil, fmt.Errorf("service: load operator projects: %w", err)
+		}
+		out.restricted = true
+		// Deployment-level powers would let them lift their own limit.
+		out.scopes = slices.DeleteFunc(out.scopes, func(sc string) bool {
+			return slices.Contains(instanceScopes, sc) || strings.HasPrefix(sc, "operators:")
+		})
+	}
+	return out, nil
 }
 
 type cursor struct {
