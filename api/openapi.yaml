@@ -2739,6 +2739,31 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /v1/oauth2/requests/{request_id}/silent-failure:
+    parameters:
+      - { name: request_id, in: path, required: true, schema: { type: string, maxLength: 512 } }
+    post:
+      tags: [oidc]
+      operationId: failSilentAuthorizationRequest
+      summary: End a silent request with no signed-in user (portal)
+      description: |
+        For a `prompt=none` request (the portal URL carries `og_prompt=none`)
+        when nobody is signed in to the portal: returns where to send the
+        browser, the client's redirect URI with `error=login_required`.
+        Needs no token; only silent requests can be ended this way.
+      responses:
+        "200":
+          description: Where to send the browser.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [redirect_to]
+                properties:
+                  redirect_to: { type: string }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
   /v1/me/connected-apps:
     get:
       tags: [me]

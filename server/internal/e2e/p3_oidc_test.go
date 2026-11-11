@@ -310,8 +310,8 @@ func TestOIDCPublicClientsAndRevocation(t *testing.T) {
 	if !strings.Contains(to, "error=access_denied") || !strings.HasPrefix(to, rpRedirect) {
 		t.Fatalf("deny: %s", to)
 	}
-	// prompt=none is not supported without a provider-side session.
-	if loc := o.authorize(t, url.Values{"prompt": {"none"}, "code_challenge": {p.challenge}, "code_challenge_method": {"S256"}}); loc.Query().Get("error") != "login_required" {
+	// prompt=none goes to the portal, marked silent (TestOIDCSilentSignIn).
+	if loc := o.authorize(t, url.Values{"prompt": {"none"}, "code_challenge": {p.challenge}, "code_challenge_method": {"S256"}}); loc.Query().Get("og_prompt") != "none" {
 		t.Fatalf("prompt=none: %s", loc)
 	}
 }

@@ -179,10 +179,11 @@ export class OgAuthClient {
     const action = url.searchParams.get("og_action");
     const token = url.searchParams.get("og_token");
     const error = url.searchParams.get("og_error");
+    const silent = url.searchParams.get("og_prompt") === "none";
     if (!action && !error) return null;
 
     // Tokens must not linger in the address bar, history or Referer headers.
-    for (const p of ["og_action", "og_token", "og_error"]) url.searchParams.delete(p);
+    for (const p of ["og_action", "og_token", "og_error", "og_prompt"]) url.searchParams.delete(p);
     window.history.replaceState(window.history.state, "", url.toString());
 
     if (error) {
@@ -201,7 +202,7 @@ export class OgAuthClient {
     if (action === "mfa" && token) return { type: "mfa", mfaToken: token };
     if (action === "mfa_enroll" && token) return { type: "mfa_enroll", mfaToken: token };
     if (action === "accept_invitation" && token) return { type: "accept_invitation", token };
-    if (action === "authorize" && token) return { type: "authorize", requestId: token };
+    if (action === "authorize" && token) return silent ? { type: "authorize", requestId: token, silent: true } : { type: "authorize", requestId: token };
     if (action === "identity_linked") return { type: "identity_linked" };
     if (action === "magic_link" && token) {
       try {
@@ -640,6 +641,15 @@ export class OgAuthClient {
       body: { approve },
       auth: true,
     });
+    return res.redirect_to;
+  }
+
+  /**
+   * Ends a silent (prompt=none) request when nobody is signed in, and
+   * returns where to send the browser: the app, with login_required.
+   */
+  async failSilentAuthorization(requestId: string): Promise<string> {
+    const res = await this.request<{ redirect_to: string }>(`/v1/oauth2/requests/${encodeURIComponent(requestId)}/silent-failure`, { body: {} });
     return res.redirect_to;
   }
 

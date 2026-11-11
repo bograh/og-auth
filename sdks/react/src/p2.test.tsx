@@ -128,6 +128,29 @@ test("OAuthConsent asks once, then sends the browser back to the app", async () 
   expect(server.decisions).toEqual([true]);
 });
 
+test("OAuthConsent with prompt=none: no page, just an answer", async () => {
+  // Signed out: login_required, without showing a sign-in form.
+  server.cookie = false;
+  window.history.replaceState(null, "", "/?og_action=authorize&og_token=req-1&og_prompt=none");
+  const navigate = vi.fn<(url: string) => void>();
+  const first = render(app(<OAuthConsent navigate={navigate}><p>Portal home</p></OAuthConsent>));
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith("https://rp.example.com/cb?error=login_required&state=s"));
+  expect(screen.queryByRole("heading", { name: "Sign in" })).toBeNull();
+  expect(server.silentFailures).toBe(1);
+  expect(window.location.search).toBe("");
+  first.unmount();
+});
+
+test("OAuthConsent with prompt=none, signed in: approved without a page", async () => {
+  // The server decides whether it can be (consent, re-authentication, MFA).
+  window.history.replaceState(null, "", "/?og_action=authorize&og_token=req-1&og_prompt=none");
+  const again = vi.fn<(url: string) => void>();
+  render(app(<OAuthConsent navigate={again}><p>Portal home</p></OAuthConsent>));
+  await waitFor(() => expect(again).toHaveBeenCalledWith("https://rp.example.com/cb?code=c-1&state=s"));
+  expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
+  expect(server.decisions).toEqual([true]);
+});
+
 test("OAuthConsent explains when the app requires two-step verification", async () => {
   server.authorization = { ...server.authorization, consent_required: false, new_scopes: [], mfa_required: true };
   window.history.replaceState(null, "", "/?og_action=authorize&og_token=req-1");

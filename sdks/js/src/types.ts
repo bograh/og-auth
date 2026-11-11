@@ -49,7 +49,7 @@ export type PendingAction =
   | { type: "identity_linked" }
   | { type: "accept_invitation"; token: string }
   /** A third-party app asked to sign the user in (OIDC provider portal). */
-  | { type: "authorize"; requestId: string }
+  | { type: "authorize"; requestId: string; silent?: boolean }
   | { type: "error"; code: string; message: string };
 
 export type SignInResult =

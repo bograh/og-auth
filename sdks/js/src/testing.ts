@@ -49,6 +49,7 @@ export class FakeOgAuth {
   codeSentTo = "";
   /** Decisions made on req-1, in order. */
   decisions: boolean[] = [];
+  silentFailures = 0;
   connectedApps: { app_id: string; name: string; scopes: string[]; granted_at: string }[] = [];
   otherSessions: Record<string, unknown>[] = [
     { id: "sess-2", current: false, device_label: "Safari on iOS", ip: "203.0.113.9", location: "Accra, GH", last_active_at: new Date(Date.now() - 3 * 3600_000).toISOString() },
@@ -221,6 +222,9 @@ export class FakeOgAuth {
       case "POST /v1/sso/start":
         if (!String(body?.["email"] ?? "").endsWith("@acme.example")) return problem(404, "sso_not_configured", "Single sign-on isn’t set up for this email domain.");
         return json(200, { authorization_url: "https://idp.acme.example/sso?SAMLRequest=x&RelayState=y" });
+      case "POST /v1/oauth2/requests/req-1/silent-failure":
+        this.silentFailures++;
+        return json(200, { redirect_to: "https://rp.example.com/cb?error=login_required&state=s" });
       case "GET /v1/oauth2/requests/req-1":
         return authed ? json(200, this.authorization) : problem(401, "unauthenticated", "");
       case "POST /v1/oauth2/requests/req-1/decision": {

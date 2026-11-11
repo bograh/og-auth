@@ -29,11 +29,15 @@ export function OAuthConsent({ appearance, navigate, children, signIn }: OAuthCo
   const { isLoaded, isSignedIn, signOut } = useSession();
   // Kept here once seen: <SignIn> may clear the pending action (e.g. on
   // "Forgot password"), and the request must survive that.
-  const [adopted, setAdopted] = useState<string | null>(null);
+  const [adoptedReq, setAdopted] = useState<{ id: string; silent: boolean } | null>(null);
+  const adopted = adoptedReq?.id ?? null;
+  const silentAdopted = adoptedReq?.silent ?? false;
   // Read straight from the pending action too, so the first render already
   // shows the sign-in for the request instead of the children (which would
   // remount the form as soon as the request is adopted).
   const requestId = adopted ?? (pendingAction?.type === "authorize" ? pendingAction.requestId : null);
+  // prompt=none: answer from the existing session without showing anything.
+  const silent = silentAdopted || (pendingAction?.type === "authorize" && pendingAction.silent === true);
   const [request, setRequest] = useState<Schemas["AuthorizationRequest"] | null>(null);
   const [error, setError] = useState<OgAuthError | null>(null);
   const [busy, setBusy] = useState(false);
@@ -42,8 +46,18 @@ export function OAuthConsent({ appearance, navigate, children, signIn }: OAuthCo
   useEffect(() => {
     // Adopting a request handed over by the provider's URL handling.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (pendingAction?.type === "authorize") setAdopted(pendingAction.requestId);
+    if (pendingAction?.type === "authorize") setAdopted({ id: pendingAction.requestId, silent: pendingAction.silent === true });
   }, [pendingAction]);
+
+  useEffect(() => {
+    if (!requestId || !silent || !isLoaded) return;
+    // Signed in: approve, and the server turns anything that would need the
+    // user (consent, a fresh sign-in, two-step) into an error for the app.
+    // Signed out: login_required.
+    const answer = isSignedIn ? client.decideAuthorization(requestId, true) : client.failSilentAuthorization(requestId);
+    answer.then(go, (err: unknown) => setError(err as OgAuthError));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per request
+  }, [client, requestId, silent, isLoaded]);
 
   const decide = async (approve: boolean) => {
     if (!requestId) return;
@@ -58,7 +72,7 @@ export function OAuthConsent({ appearance, navigate, children, signIn }: OAuthCo
   };
 
   useEffect(() => {
-    if (!requestId || !isSignedIn) return;
+    if (!requestId || !isSignedIn || silent) return;
     let cancelled = false;
     client
       .getAuthorizationRequest(requestId)
@@ -76,10 +90,11 @@ export function OAuthConsent({ appearance, navigate, children, signIn }: OAuthCo
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- go is stable enough; re-running on it would re-approve
-  }, [client, requestId, isSignedIn]);
+  }, [client, requestId, isSignedIn, silent]);
 
   if (!requestId) return <>{children}</>;
   if (!isLoaded) return null;
+  if (silent) return error ? <div {...rootProps(inherited, appearance)}><ErrorAlert error={error} /></div> : null;
   if (!isSignedIn) return <>{signIn ?? <SignIn {...(appearance ? { appearance } : {})} />}</>;
 
   const scopeText: Record<string, string> = {

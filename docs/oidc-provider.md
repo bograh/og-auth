@@ -51,13 +51,32 @@ Metadata, roles and organizations are never shared with relying parties.
 
 | Endpoint | Notes |
 |---|---|
-| `GET /oauth2/authorize` | Code flow only. PKCE with S256 is required for every client. Supports `prompt=login` and `max_age`. |
+| `GET /oauth2/authorize` | Code flow only. PKCE with S256 is required for every client. Supports `prompt=login`, `prompt=consent`, `prompt=none` and `max_age`. |
 | `POST /oauth2/token` | `authorization_code` and `refresh_token` grants. Client authentication is `client_secret_basic`, `client_secret_post`, or `none` for public clients. |
 | `GET` or `POST /oauth2/userinfo` | The claims the granted scopes allow |
 | `POST /oauth2/revoke` | RFC 7009. Ends the relying party's session. |
 
-Every project shares the same issuer and signing keys. A relying party
-belongs to one project, and only that project's users can sign in to it.
+By default every project shares the same issuer and signing keys; a
+project can have [its own](projects.md#a-projects-own-issuer). A relying
+party belongs to one project, and only that project's users can sign in to
+it.
+
+## Silent sign-in (prompt=none)
+
+With `prompt=none` the browser still goes to the portal, which answers
+without showing anything: a code when the user is signed in to the portal
+and has already approved every requested scope, otherwise an error:
+
+| Error | Why |
+|---|---|
+| `login_required` | Nobody is signed in to the portal, or `max_age` has passed. |
+| `consent_required` | The user hasn't approved these scopes for this app. |
+| `interaction_required` | The app's MFA policy needs two-step verification the session lacks. |
+
+`<OAuthConsent>` (and the hosted pages) handle this. A custom portal sees
+`og_prompt=none` in its URL, and either approves with the signed-in user or,
+with nobody signed in, calls
+`POST /v1/oauth2/requests/{id}/silent-failure`.
 
 ## Security properties
 

@@ -4540,6 +4540,9 @@ type ServerInterface interface {
 	// DecideAuthorizationRequest Approve or deny an authorization request (portal)
 	// (POST /v1/oauth2/requests/{request_id}/decision)
 	DecideAuthorizationRequest(w http.ResponseWriter, r *http.Request, requestId string)
+	// FailSilentAuthorizationRequest End a silent request with no signed-in user (portal)
+	// (POST /v1/oauth2/requests/{request_id}/silent-failure)
+	FailSilentAuthorizationRequest(w http.ResponseWriter, r *http.Request, requestId string)
 	// ForgotPassword Request a password reset email
 	// (POST /v1/password/forgot)
 	ForgotPassword(w http.ResponseWriter, r *http.Request)
@@ -5605,6 +5608,12 @@ func (_ Unimplemented) GetAuthorizationRequest(w http.ResponseWriter, r *http.Re
 // DecideAuthorizationRequest Approve or deny an authorization request (portal)
 // (POST /v1/oauth2/requests/{request_id}/decision)
 func (_ Unimplemented) DecideAuthorizationRequest(w http.ResponseWriter, r *http.Request, requestId string) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// FailSilentAuthorizationRequest End a silent request with no signed-in user (portal)
+// (POST /v1/oauth2/requests/{request_id}/silent-failure)
+func (_ Unimplemented) FailSilentAuthorizationRequest(w http.ResponseWriter, r *http.Request, requestId string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -9923,6 +9932,32 @@ func (siw *ServerInterfaceWrapper) DecideAuthorizationRequest(w http.ResponseWri
 	handler.ServeHTTP(w, r)
 }
 
+// FailSilentAuthorizationRequest operation middleware
+func (siw *ServerInterfaceWrapper) FailSilentAuthorizationRequest(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "request_id" -------------
+	var requestId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "request_id", chi.URLParam(r, "request_id"), &requestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "request_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.FailSilentAuthorizationRequest(w, r, requestId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ForgotPassword operation middleware
 func (siw *ServerInterfaceWrapper) ForgotPassword(w http.ResponseWriter, r *http.Request) {
 
@@ -10802,6 +10837,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/oauth2/requests/{request_id}/decision", wrapper.DecideAuthorizationRequest)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/oauth2/requests/{request_id}/silent-failure", wrapper.FailSilentAuthorizationRequest)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/me/connected-apps", wrapper.ListConnectedApps)

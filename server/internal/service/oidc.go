@@ -196,10 +196,9 @@ func (s *Service) Authorize(ctx context.Context, meta RequestMeta, p AuthorizePa
 		return fail("invalid_request", "state or nonce is too long.")
 	}
 	prompt := strings.Fields(p.Prompt)
-	if slices.Contains(prompt, "none") {
-		// Silent authentication needs a session on this domain, which the
-		// portal design does not keep (see docs/gaps.md).
-		return fail("login_required", "The user must sign in interactively.")
+	silent := slices.Contains(prompt, "none")
+	if silent && len(prompt) > 1 {
+		return fail("invalid_request", "prompt=none can't be combined with other prompt values.")
 	}
 	var maxAge *int
 	if p.MaxAge != "" {
@@ -223,7 +222,47 @@ func (s *Service) Authorize(ctx context.Context, meta RequestMeta, p AuthorizePa
 		s.Logger.ErrorContext(ctx, "authorization request could not be stored", "err", err)
 		return fail("temporarily_unavailable", "Try again shortly.")
 	}
-	return redirectWithParams(*portal.AppUrl, map[string]string{"og_action": "authorize", "og_token": id}), nil
+	params := map[string]string{"og_action": "authorize", "og_token": id}
+	if silent {
+		// Silent sign-in (prompt=none): the portal answers from its own
+		// session without showing anything, or returns an error.
+		params["og_prompt"] = "none"
+	}
+	return redirectWithParams(*portal.AppUrl, params), nil
+}
+
+// silent reports whether the client asked for no interaction.
+func (r authRequest) silent() bool { return slices.Contains(r.Prompt, "none") }
+
+// silentError ends a prompt=none request that would need interaction:
+// the client gets an error to start an interactive sign-in with.
+func (s *Service) silentError(ctx context.Context, id string, req authRequest, code string) (string, error) {
+	if n, err := s.Redis.Del(ctx, authRequestKey(id)).Result(); err != nil || n == 0 {
+		return "", errAuthRequestGone
+	}
+	return redirectWithParams(req.RedirectURI, map[string]string{"error": code, "state": req.State, "iss": s.issuer(WithProject(ctx, req.ProjectID))}), nil
+}
+
+// FailSilentAuthorization answers a prompt=none request for a portal page
+// that has no signed-in user: login_required. It needs no session (there
+// is none), only the unguessable request ID, and only works for silent
+// requests, so it can't be used to cancel someone's interactive sign-in.
+func (s *Service) FailSilentAuthorization(ctx context.Context, meta RequestMeta, id string) (string, error) {
+	if err := s.allowIP(ctx, "oauth2:silent", meta, 60); err != nil {
+		return "", err
+	}
+	if s.Redis == nil {
+		return "", errOIDCUnavailable
+	}
+	var req authRequest
+	if id == "" || len(id) > 512 {
+		return "", errAuthRequestGone
+	}
+	raw, err := s.Redis.Get(ctx, authRequestKey(id)).Bytes()
+	if err != nil || json.Unmarshal(raw, &req) != nil || !req.silent() {
+		return "", errAuthRequestGone
+	}
+	return s.silentError(ctx, id, req, "login_required")
 }
 
 // parseScopes splits and checks a scope parameter. Order is kept, duplicates
@@ -354,6 +393,21 @@ func (s *Service) DecideAuthorization(ctx context.Context, meta RequestMeta, p *
 	req, client, err := s.loadAuthRequest(ctx, p, id)
 	if err != nil {
 		return "", err
+	}
+	if approve && req.silent() {
+		// Nothing may be shown: anything that would need the user is an
+		// error for the client instead (OIDC Core §3.1.2.6).
+		if s.reauthNeeded(req, p) {
+			return s.silentError(ctx, id, req, "login_required")
+		}
+		if need, err := s.clientNeedsMFA(ctx, p, client); err != nil {
+			return "", err
+		} else if need {
+			return s.silentError(ctx, id, req, "interaction_required")
+		}
+		if c, err := s.q.GetOAuthConsent(ctx, dbgen.GetOAuthConsentParams{UserID: p.User.ID, AppID: client.ID}); err != nil || !subset(req.Scopes, c.Scopes) {
+			return s.silentError(ctx, id, req, "consent_required")
+		}
 	}
 	if approve && s.reauthNeeded(req, p) {
 		return "", ErrReauthRequired
@@ -900,4 +954,14 @@ func (s *Service) Discovery(ctx context.Context) (map[string]any, error) {
 		"claims_parameter_supported":                     false,
 		"request_parameter_supported":                    false,
 	}, nil
+}
+
+// subset reports whether every element of a is in b.
+func subset(a, b []string) bool {
+	for _, x := range a {
+		if !slices.Contains(b, x) {
+			return false
+		}
+	}
+	return true
 }

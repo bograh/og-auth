@@ -2178,6 +2178,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/oauth2/requests/{request_id}/silent-failure": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End a silent request with no signed-in user (portal)
+         * @description For a `prompt=none` request (the portal URL carries `og_prompt=none`)
+         *     when nobody is signed in to the portal: returns where to send the
+         *     browser, the client's redirect URI with `error=login_required`.
+         *     Needs no token; only silent requests can be ended this way.
+         */
+        post: operations["failSilentAuthorizationRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/connected-apps": {
         parameters: {
             query?: never;
@@ -7757,6 +7782,32 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    failSilentAuthorizationRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Where to send the browser. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        redirect_to: string;
+                    };
+                };
+            };
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     listConnectedApps: {

@@ -315,3 +315,13 @@ func (s *Server) AdminRotateClientSecret(w http.ResponseWriter, r *http.Request,
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]string{"client_secret": secret})
 }
+
+// FailSilentAuthorizationRequest handles POST /v1/oauth2/requests/{request_id}/silent-failure.
+func (s *Server) FailSilentAuthorizationRequest(w http.ResponseWriter, r *http.Request, id string) {
+	to, err := s.deps.Service.FailSilentAuthorization(r.Context(), s.meta(r), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"redirect_to": to})
+}
