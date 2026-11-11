@@ -251,6 +251,64 @@ interface Operator {
   email: string;
   display_name?: string | null;
   role: string;
+  /** Null: every project. */
+  projects?: string[] | null;
+}
+
+interface ProjectSummary {
+  id: string;
+  slug: string;
+  name: string;
+}
+
+/** Limits an operator to some projects, or lifts the limit. */
+function OperatorProjectsDialog({ op, projects, onClose }: { op: Operator; projects: ProjectSummary[]; onClose: () => void }) {
+  const api = adminApi(useOgAuth());
+  const qc = useQueryClient();
+  const [limited, setLimited] = useState(op.projects != null);
+  const [chosen, setChosen] = useState<string[]>(op.projects ?? []);
+  const save = useMutation({
+    mutationFn: () => api(`/operators/${op.user_id}/projects`, { method: "PUT", body: { projects: limited ? chosen : null } }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["operators"] });
+      onClose();
+    },
+  });
+  return (
+    <Dialog title={`Projects for ${op.email}`} open onClose={onClose}>
+      <div className="flex flex-col gap-3 text-sm">
+        <label className="flex items-center gap-2">
+          <input type="radio" checked={!limited} onChange={() => setLimited(false)} /> Every project
+        </label>
+        <label className="flex items-center gap-2">
+          <input type="radio" checked={limited} onChange={() => setLimited(true)} /> Only these projects
+        </label>
+        {limited && (
+          <fieldset className="ml-6 flex flex-col gap-1">
+            <legend className="sr-only">Projects</legend>
+            {projects.map((p) => (
+              <label key={p.id} className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={chosen.includes(p.id)}
+                  onChange={(e) => setChosen(e.target.checked ? [...chosen, p.id] : chosen.filter((x) => x !== p.id))}
+                />
+                {p.name} <span className="text-slate-500">({p.slug})</span>
+              </label>
+            ))}
+          </fieldset>
+        )}
+        <p className="text-slate-500">A limited operator keeps their role in those projects, but can’t manage projects, operators or signing keys.</p>
+        <ErrorNote>{save.isError && errorMessage(save.error)}</ErrorNote>
+        <div className="flex justify-end gap-2">
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" disabled={save.isPending || (limited && chosen.length === 0)} onClick={() => save.mutate()}>
+            Save
+          </Button>
+        </div>
+      </div>
+    </Dialog>
+  );
 }
 
 export function OperatorsPage() {
@@ -258,7 +316,10 @@ export function OperatorsPage() {
   const can = useCan();
   const qc = useQueryClient();
   const ops = useQuery({ queryKey: ["operators"], queryFn: () => api<{ data: Operator[] }>("/operators") });
+  const projects = useQuery({ queryKey: ["projects"], queryFn: () => api<{ data: ProjectSummary[] }>("/projects") });
   const [error, setError] = useState("");
+  const [editing, setEditing] = useState<Operator | null>(null);
+  const projectNames = (ids: string[]) => ids.map((id) => projects.data?.data.find((p) => p.id === id)?.name ?? "deleted project").join(", ") || "None";
   const setRole = (id: string, role: string | null) =>
     api(`/operators/${id}`, { method: "PUT", body: { role } })
       .then(() => qc.invalidateQueries({ queryKey: ["operators"] }))
@@ -271,7 +332,7 @@ export function OperatorsPage() {
         {!ops.data ? (
           <Empty>Loading…</Empty>
         ) : (
-          <Table label="Operators" head={["Operator", "Role", ""]}>
+          <Table label="Operators" head={["Operator", "Role", "Projects", ""]}>
             {ops.data.data.map((o) => (
               <tr key={o.user_id}>
                 <td className={cell}><a className="hover:underline" href={href("users", o.user_id)}>{o.email}</a></td>
@@ -280,6 +341,14 @@ export function OperatorsPage() {
                     className="rounded-md border border-slate-300 bg-white px-2 py-1 text-sm">
                     {["owner", "admin", "support", "viewer"].map((r) => <option key={r} value={r}>{r}</option>)}
                   </select>
+                </td>
+                <td className={cell}>
+                  {o.projects == null ? <span className="text-slate-500">All</span> : <Badge tone="amber">{projectNames(o.projects)}</Badge>}
+                  {can("operators:write") && o.role !== "owner" && (
+                    <button type="button" className="ml-2 text-sm text-slate-600 underline" onClick={() => setEditing(o)} aria-label={`Change projects for ${o.email}`}>
+                      Change
+                    </button>
+                  )}
                 </td>
                 <td className={`${cell} text-right`}>
                   {can("operators:write") && (
@@ -291,6 +360,7 @@ export function OperatorsPage() {
           </Table>
         )}
       </section>
+      {editing && <OperatorProjectsDialog op={editing} projects={projects.data?.data ?? []} onClose={() => setEditing(null)} />}
     </>
   );
 }
