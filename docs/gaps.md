@@ -81,16 +81,6 @@ Severity:
 - **Next steps:** Build a Docusaurus site from `docs/`, with the API
   reference rendered from `api/openapi.yaml`, and deploy it from CI.
 
-### GAP-017: No multi-arch images and no Terraform example
-
-- **Severity:** Medium
-- **PRD:** §10.3 deliverables.
-- **Status:** CI builds an amd64 image but publishes nothing. There is no
-  Terraform example for AWS.
-- **Next steps:** Add a release workflow (on tags) that publishes signed,
-  multi-arch (amd64/arm64) images with an SBOM. Add
-  `deploy/terraform/aws` (RDS, ElastiCache, EKS plus the Helm chart).
-
 ### GAP-018: Performance targets not measured
 
 - **Severity:** Medium
@@ -311,6 +301,15 @@ Severity:
   need per-project issuers (GAP-022).
 
 ## Closed
+
+### GAP-017: No multi-arch images and no Terraform example
+
+Closed in the Medium-gaps work, milestone 4. Version tags publish signed
+(cosign, keyless), multi-arch (amd64, arm64) images to GHCR with an SBOM
+and provenance. The Dockerfile cross-compiles, and CI builds both
+architectures on every push. `deploy/terraform/aws` (VPC, EKS, RDS,
+ElastiCache, Helm) is checked with `terraform validate` in CI. Not yet
+done: a first tagged release, and an apply against a real AWS account.
 
 ### GAP-007: No hosted sign-in pages
 

@@ -40,3 +40,23 @@ rate-limit bucket.
 
 CI installs the chart on a kind cluster on every change, then checks
 readiness, the JWKS, the dashboard and an upgrade.
+
+## Release images
+
+Pushing a version tag (`v1.2.3`) runs `.github/workflows/release.yml`. It
+publishes `ghcr.io/<owner>/og-auth:1.2.3` and `:1.2` for `linux/amd64` and
+`linux/arm64`, with an SBOM and SLSA provenance attached. Each image is
+signed with cosign using the workflow's GitHub OIDC identity, with no keys
+to manage. To check an image before deploying it:
+
+```sh
+cosign verify ghcr.io/<owner>/og-auth:1.2.3 \
+  --certificate-identity-regexp 'https://github.com/<owner>/og-auth/.github/workflows/release.yml@refs/tags/v.*' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+## AWS with Terraform
+
+`deploy/terraform/aws` sets up a VPC, EKS, RDS PostgreSQL and ElastiCache
+Redis, and installs this chart. See its
+[README](../deploy/terraform/aws/README.md).
