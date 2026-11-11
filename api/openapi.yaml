@@ -372,6 +372,11 @@ paths:
         Redirects to the provider. Og-Auth uses PKCE (S256), `state` and
         `nonce` with the provider. `redirect_uri` must exactly match one
         registered on the app.
+
+        Native apps (mobile, desktop, CLI; RFC 8252) also send their own
+        PKCE `code_challenge`. They get back `og_action=oauth_code` with a
+        single-use `og_token`, to exchange with the verifier at
+        `POST /v1/oauth/token`.
       parameters:
         - $ref: "#/components/parameters/Provider"
         - name: app_id
@@ -386,6 +391,13 @@ paths:
           in: query
           description: Opaque value echoed back to `redirect_uri`.
           schema: { type: string, maxLength: 512 }
+        - name: code_challenge
+          in: query
+          description: Native apps only, and required for them. BASE64URL(SHA-256(verifier)).
+          schema: { type: string, minLength: 43, maxLength: 43 }
+        - name: code_challenge_method
+          in: query
+          schema: { type: string, enum: [S256] }
       responses:
         "302":
           description: Redirect to the provider's authorization endpoint.
@@ -395,6 +407,28 @@ paths:
               schema: { type: string, format: uri }
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /v1/oauth/token:
+    post:
+      tags: [auth]
+      operationId: exchangeOAuthCode
+      summary: Finish social sign-in in a native app
+      description: |
+        Exchanges the `og_token` from the redirect, with the PKCE verifier
+        whose challenge started the sign-in, for the sign-in result: tokens
+        in the body, or an MFA step. The code is single use and expires
+        after two minutes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/OAuthCodeExchange" }
+      responses:
+        "200": { $ref: "#/components/responses/AuthResult" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
 
   /v1/oauth/{provider}/callback:
@@ -3825,6 +3859,13 @@ components:
         factors:
           type: array
           items: { $ref: "#/components/schemas/MfaFactorType" }
+    OAuthCodeExchange:
+      type: object
+      required: [app_id, code, code_verifier]
+      properties:
+        app_id: { type: string, format: uuid }
+        code: { type: string, maxLength: 512 }
+        code_verifier: { type: string, minLength: 43, maxLength: 128 }
     MfaEnrollmentRequired:
       type: object
       required: [status, mfa_token]

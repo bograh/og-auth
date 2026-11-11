@@ -846,6 +846,21 @@ func (e RevokeMySessionsParamsExcept) Valid() bool {
 	}
 }
 
+// Defines values for BeginOAuthParamsCodeChallengeMethod.
+const (
+	S256 BeginOAuthParamsCodeChallengeMethod = "S256"
+)
+
+// Valid indicates whether the value is a known member of the BeginOAuthParamsCodeChallengeMethod enum.
+func (e BeginOAuthParamsCodeChallengeMethod) Valid() bool {
+	switch e {
+	case S256:
+		return true
+	default:
+		return false
+	}
+}
+
 // Accepted defines model for Accepted.
 type Accepted struct {
 	Status AcceptedStatus `json:"status"`
@@ -1689,6 +1704,13 @@ type MyOrganization struct {
 // MyOrganizationList defines model for MyOrganizationList.
 type MyOrganizationList struct {
 	Data []MyOrganization `json:"data"`
+}
+
+// OAuthCodeExchange defines model for OAuthCodeExchange.
+type OAuthCodeExchange struct {
+	AppId        openapi_types.UUID `json:"app_id"`
+	Code         string             `json:"code"`
+	CodeVerifier string             `json:"code_verifier"`
 }
 
 // OAuthError defines model for OAuthError.
@@ -2707,7 +2729,14 @@ type BeginOAuthParams struct {
 
 	// State Opaque value echoed back to `redirect_uri`.
 	State *string `form:"state,omitempty" json:"state,omitempty"`
+
+	// CodeChallenge Native apps only, and required for them. BASE64URL(SHA-256(verifier)).
+	CodeChallenge       *string                              `form:"code_challenge,omitempty" json:"code_challenge,omitempty"`
+	CodeChallengeMethod *BeginOAuthParamsCodeChallengeMethod `form:"code_challenge_method,omitempty" json:"code_challenge_method,omitempty"`
 }
+
+// BeginOAuthParamsCodeChallengeMethod defines parameters for BeginOAuth.
+type BeginOAuthParamsCodeChallengeMethod string
 
 // CompleteOAuthParams defines parameters for CompleteOAuth.
 type CompleteOAuthParams struct {
@@ -2964,6 +2993,9 @@ type BeginRequiredMfaEnrollmentJSONRequestBody = RequiredMfaEnrollmentRequest
 
 // ConfirmRequiredMfaEnrollmentJSONRequestBody defines body for ConfirmRequiredMfaEnrollment for application/json ContentType.
 type ConfirmRequiredMfaEnrollmentJSONRequestBody = ConfirmRequiredMfaEnrollmentRequest
+
+// ExchangeOAuthCodeJSONRequestBody defines body for ExchangeOAuthCode for application/json ContentType.
+type ExchangeOAuthCodeJSONRequestBody = OAuthCodeExchange
 
 // CompleteOAuthFormPostFormdataRequestBody defines body for CompleteOAuthFormPost for application/x-www-form-urlencoded ContentType.
 type CompleteOAuthFormPostFormdataRequestBody CompleteOAuthFormPostFormdataBody
@@ -4268,6 +4300,9 @@ type ServerInterface interface {
 	// ConfirmRequiredMfaEnrollment Confirm required TOTP enrollment and finish signing in
 	// (POST /v1/mfa/enrollment/totp/confirm)
 	ConfirmRequiredMfaEnrollment(w http.ResponseWriter, r *http.Request)
+	// ExchangeOAuthCode Finish social sign-in in a native app
+	// (POST /v1/oauth/token)
+	ExchangeOAuthCode(w http.ResponseWriter, r *http.Request)
 	// BeginOAuth Begin social login
 	// (GET /v1/oauth/{provider}/authorize)
 	BeginOAuth(w http.ResponseWriter, r *http.Request, provider Provider, params BeginOAuthParams)
@@ -5249,6 +5284,12 @@ func (_ Unimplemented) BeginRequiredMfaEnrollment(w http.ResponseWriter, r *http
 // ConfirmRequiredMfaEnrollment Confirm required TOTP enrollment and finish signing in
 // (POST /v1/mfa/enrollment/totp/confirm)
 func (_ Unimplemented) ConfirmRequiredMfaEnrollment(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ExchangeOAuthCode Finish social sign-in in a native app
+// (POST /v1/oauth/token)
+func (_ Unimplemented) ExchangeOAuthCode(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -9149,6 +9190,20 @@ func (siw *ServerInterfaceWrapper) ConfirmRequiredMfaEnrollment(w http.ResponseW
 	handler.ServeHTTP(w, r)
 }
 
+// ExchangeOAuthCode operation middleware
+func (siw *ServerInterfaceWrapper) ExchangeOAuthCode(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ExchangeOAuthCode(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // BeginOAuth operation middleware
 func (siw *ServerInterfaceWrapper) BeginOAuth(w http.ResponseWriter, r *http.Request) {
 
@@ -9202,6 +9257,32 @@ func (siw *ServerInterfaceWrapper) BeginOAuth(w http.ResponseWriter, r *http.Req
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "state"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "state", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "code_challenge" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "code_challenge", r.URL.Query(), &params.CodeChallenge, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "code_challenge"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "code_challenge", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "code_challenge_method" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "code_challenge_method", r.URL.Query(), &params.CodeChallengeMethod, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "code_challenge_method"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "code_challenge_method", Err: err})
 		}
 		return
 	}
@@ -9855,6 +9936,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/oauth/{provider}/authorize", wrapper.BeginOAuth)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/oauth/token", wrapper.ExchangeOAuthCode)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/oauth/{provider}/callback", wrapper.CompleteOAuth)

@@ -249,7 +249,15 @@ func (s *Server) BeginOAuth(w http.ResponseWriter, r *http.Request, provider api
 	if params.State != nil {
 		state = *params.State
 	}
-	target, err := s.deps.Service.BeginOAuth(r.Context(), s.meta(r), provider, params.AppId, params.RedirectUri, state)
+	challenge := ""
+	if params.CodeChallenge != nil {
+		if params.CodeChallengeMethod == nil || *params.CodeChallengeMethod != "S256" {
+			writeProblem(w, r, http.StatusBadRequest, "invalid_request", "Only code_challenge_method=S256 is supported.")
+			return
+		}
+		challenge = *params.CodeChallenge
+	}
+	target, err := s.deps.Service.BeginOAuth(r.Context(), s.meta(r), provider, params.AppId, params.RedirectUri, state, challenge)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -295,4 +303,23 @@ func (s *Server) completeOAuth(w http.ResponseWriter, r *http.Request, provider,
 	}
 	// The registered redirect URI was validated when the flow began.
 	http.Redirect(w, r, res.RedirectURL, status) //nolint:gosec // target comes from the app's exact-match allowlist
+}
+
+// ExchangeOAuthCode handles POST /v1/oauth/token: a native app redeems its
+// social sign-in code with its PKCE verifier.
+func (s *Server) ExchangeOAuthCode(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		AppID        uuid.UUID `json:"app_id"`
+		Code         string    `json:"code"`
+		CodeVerifier string    `json:"code_verifier"`
+	}
+	if !s.decode(w, r, &req) {
+		return
+	}
+	res, err := s.deps.Service.ExchangeNativeCode(r.Context(), s.meta(r), req.AppID, req.Code, req.CodeVerifier)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.writeSignIn(w, res)
 }

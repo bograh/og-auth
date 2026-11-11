@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"sync"
@@ -59,6 +60,9 @@ type oauthState struct {
 	// LinkUserID is set when a signed-in user is adding this provider to
 	// their account rather than signing in.
 	LinkUserID *uuid.UUID `json:"l,omitempty"`
+	// NativeChallenge is a native app's own PKCE challenge (RFC 8252):
+	// the result is handed over as a code redeemable only with its verifier.
+	NativeChallenge string `json:"c,omitempty"`
 }
 
 func oauthStateKey(state string) string {
@@ -104,8 +108,10 @@ func (s *Service) oidcProvider(ctx context.Context, issuer string) (*oidc.Provid
 
 // BeginOAuth starts a social login and returns the provider URL to send
 // the browser to (AUTH-6). It uses PKCE (S256), state and nonce (SEC-10).
-func (s *Service) BeginOAuth(ctx context.Context, meta RequestMeta, providerType string, appID uuid.UUID, redirectURI, clientState string) (string, error) {
-	return s.beginOAuth(ctx, meta, providerType, appID, redirectURI, clientState, nil)
+//
+// Native apps pass their own S256 codeChallenge; browser apps pass "".
+func (s *Service) BeginOAuth(ctx context.Context, meta RequestMeta, providerType string, appID uuid.UUID, redirectURI, clientState, codeChallenge string) (string, error) {
+	return s.beginOAuth(ctx, meta, providerType, appID, redirectURI, clientState, codeChallenge, nil)
 }
 
 // BeginLinkIdentity starts adding a social provider to the signed-in
@@ -114,10 +120,12 @@ func (s *Service) BeginLinkIdentity(ctx context.Context, meta RequestMeta, p *Pr
 	if err := s.requireRecentAuth(p); err != nil {
 		return "", err
 	}
-	return s.beginOAuth(ctx, meta, providerType, p.Session.AppID, redirectURI, "", &p.User.ID)
+	return s.beginOAuth(ctx, meta, providerType, p.Session.AppID, redirectURI, "", "", &p.User.ID)
 }
 
-func (s *Service) beginOAuth(ctx context.Context, meta RequestMeta, providerType string, appID uuid.UUID, redirectURI, clientState string, linkUser *uuid.UUID) (string, error) {
+var challengeRE = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
+
+func (s *Service) beginOAuth(ctx context.Context, meta RequestMeta, providerType string, appID uuid.UUID, redirectURI, clientState, codeChallenge string, linkUser *uuid.UUID) (string, error) {
 	if err := s.allowIP(ctx, "oauth", meta, 30); err != nil {
 		return "", err
 	}
@@ -128,8 +136,14 @@ func (s *Service) beginOAuth(ctx context.Context, meta RequestMeta, providerType
 	if err != nil {
 		return "", err
 	}
-	if !cookieMode(app) {
-		return "", newError(http.StatusBadRequest, "unsupported_app_type", "Social sign-in is available for browser apps (spa, web) only.")
+	switch {
+	case cookieMode(app) && codeChallenge != "":
+		return "", newError(http.StatusBadRequest, "invalid_request", "code_challenge is for native apps; browser apps get a cookie.")
+	case cookieMode(app):
+	case app.Type != "native" || linkUser != nil:
+		return "", newError(http.StatusBadRequest, "unsupported_app_type", "Social sign-in is available for browser and native apps.")
+	case !challengeRE.MatchString(codeChallenge):
+		return "", newError(http.StatusBadRequest, "invalid_request", "Native apps must send an S256 code_challenge (RFC 7636).")
 	}
 	// SEC-9: exact match against the registered list; no prefixes, no wildcards.
 	if !slices.Contains(app.RedirectUris, redirectURI) {
@@ -148,7 +162,7 @@ func (s *Service) beginOAuth(ctx context.Context, meta RequestMeta, providerType
 	verifier := oauth2.GenerateVerifier()
 	raw, _ := json.Marshal(oauthState{
 		Provider: providerType, AppID: app.ID, RedirectURI: redirectURI, ClientState: clientState, Verifier: verifier, Nonce: nonce,
-		LinkUserID: linkUser,
+		LinkUserID: linkUser, NativeChallenge: codeChallenge,
 	})
 	if err := s.Redis.Set(ctx, oauthStateKey(state), raw, oauthStateTTL).Err(); err != nil {
 		s.Logger.ErrorContext(ctx, "oauth state could not be stored", slog.Any("err", err))
@@ -267,6 +281,18 @@ func (s *Service) CompleteOAuth(ctx context.Context, meta RequestMeta, providerT
 	}
 	if failure != "" {
 		return fail(failure)
+	}
+	if st.NativeChallenge != "" {
+		if err := s.refuseIfSSOEnforced(ctx, meta, user.ProjectID, user.Email); errors.Is(err, ErrSSORequired) {
+			return fail("sso_required")
+		} else if err != nil {
+			return nil, err
+		}
+		code, err := s.newNativeCode(ctx, nativeGrant{UserID: user.ID, AppID: app.ID, Challenge: st.NativeChallenge, AMR: []string{amrFederated}})
+		if err != nil {
+			return nil, err
+		}
+		return &OAuthResult{RedirectURL: redirectWith(st, map[string]string{"og_action": "oauth_code", "og_token": code})}, nil
 	}
 
 	res, err := s.completeFirstFactor(ctx, meta, user, app, []string{amrFederated})

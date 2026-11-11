@@ -281,10 +281,38 @@ export interface paths {
          * @description Redirects to the provider. Og-Auth uses PKCE (S256), `state` and
          *     `nonce` with the provider. `redirect_uri` must exactly match one
          *     registered on the app.
+         *
+         *     Native apps (mobile, desktop, CLI; RFC 8252) also send their own
+         *     PKCE `code_challenge`. They get back `og_action=oauth_code` with a
+         *     single-use `og_token`, to exchange with the verifier at
+         *     `POST /v1/oauth/token`.
          */
         get: operations["beginOAuth"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/oauth/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish social sign-in in a native app
+         * @description Exchanges the `og_token` from the redirect, with the PKCE verifier
+         *     whose challenge started the sign-in, for the sign-in result: tokens
+         *     in the body, or an MFA step. The code is single use and expires
+         *     after two minutes.
+         */
+        post: operations["exchangeOAuthCode"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2782,6 +2810,12 @@ export interface components {
             mfa_token: string;
             factors: components["schemas"]["MfaFactorType"][];
         };
+        OAuthCodeExchange: {
+            /** Format: uuid */
+            app_id: string;
+            code: string;
+            code_verifier: string;
+        };
         /**
          * @description An MFA policy applies to this user, who has no second factor yet.
          *     Enroll one with `/v1/mfa/enrollment/totp` to finish signing in.
@@ -4516,6 +4550,9 @@ export interface operations {
                 redirect_uri: string;
                 /** @description Opaque value echoed back to `redirect_uri`. */
                 state?: string;
+                /** @description Native apps only, and required for them. BASE64URL(SHA-256(verifier)). */
+                code_challenge?: string;
+                code_challenge_method?: "S256";
             };
             header?: never;
             path: {
@@ -4536,6 +4573,26 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    exchangeOAuthCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OAuthCodeExchange"];
+            };
+        };
+        responses: {
+            200: components["responses"]["AuthResult"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             429: components["responses"]["TooManyRequests"];
         };
     };

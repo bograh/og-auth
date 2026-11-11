@@ -35,9 +35,8 @@ type oidcFake struct {
 	appleKey *ecdsa.PublicKey
 	teamID   string
 
-	mu     sync.Mutex
-	codes  map[string]fakeGrant
-	issuer func(r *http.Request) string // the iss put in ID tokens
+	mu    sync.Mutex
+	codes map[string]fakeGrant
 }
 
 type fakeGrant struct {
@@ -125,7 +124,7 @@ func (f *oidcFake) validAppleSecret(secret, clientID, audience string) bool {
 		return false
 	}
 	return c.Issuer == f.teamID && c.Subject == clientID && c.Audience.Contains(audience) &&
-		c.Expiry != nil && c.Expiry.Time().Sub(time.Now()) <= 6*time.Minute
+		c.Expiry != nil && time.Until(c.Expiry.Time()) <= 6*time.Minute
 }
 
 // approve plays the user consenting; claims go into the ID token.
