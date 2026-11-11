@@ -262,7 +262,12 @@ func (s *Server) DisconnectApp(w http.ResponseWriter, r *http.Request, appID api
 
 func (s *Server) oidcSettings(st service.ProviderSettings) api.OIDCSettings {
 	iss := s.deps.Service.Config.Issuer()
-	return api.OIDCSettings{PortalAppId: st.PortalAppID, Issuer: iss, DiscoveryUrl: iss + "/.well-known/openid-configuration"}
+	out := api.OIDCSettings{PortalAppId: st.PortalAppID, Issuer: iss, DiscoveryUrl: iss + "/.well-known/openid-configuration", Hosted: &st.Hosted}
+	if st.Hosted && st.PortalAppID != nil {
+		u := iss + "/hosted/?app=" + st.PortalAppID.String()
+		out.HostedUrl = &u
+	}
+	return out
 }
 
 // AdminGetOIDCSettings handles GET /v1/admin/oidc.
@@ -288,7 +293,7 @@ func (s *Server) AdminSetOIDCSettings(w http.ResponseWriter, r *http.Request) {
 	if !s.decode(w, r, &req) {
 		return
 	}
-	st, err := s.deps.Service.AdminSetProviderSettings(r.Context(), s.meta(r), a.Actor, service.ProviderSettings{PortalAppID: req.PortalAppId})
+	st, err := s.deps.Service.AdminSetProviderSettings(r.Context(), s.meta(r), a.Actor, service.ProviderSettings{PortalAppID: req.PortalAppId, Hosted: req.Hosted != nil && *req.Hosted})
 	if err != nil {
 		s.fail(w, r, err)
 		return

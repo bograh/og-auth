@@ -60,6 +60,8 @@ type Deps struct {
 	TrustedProxies []netip.Prefix
 	// Dashboard serves the admin dashboard under /dashboard. May be nil.
 	Dashboard http.Handler
+	// Hosted serves the hosted sign-in pages under /hosted. May be nil.
+	Hosted http.Handler
 	// Shutdown is closed when the server starts shutting down, so
 	// long-lived streams end promptly. May be nil.
 	Shutdown <-chan struct{}
@@ -100,6 +102,10 @@ func NewHandler(deps Deps) http.Handler {
 	r.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "")
 	})
+	if deps.Hosted != nil {
+		r.Handle("/hosted", deps.Hosted)
+		r.Handle("/hosted/*", deps.Hosted)
+	}
 	if deps.Dashboard != nil {
 		r.Handle("/dashboard", deps.Dashboard)
 		r.Handle("/dashboard/*", deps.Dashboard)

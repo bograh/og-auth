@@ -5,6 +5,9 @@ dist/
 !/server/internal/dashboardui/dist/
 /server/internal/dashboardui/dist/*
 !/server/internal/dashboardui/dist/.gitkeep
+# And the hosted sign-in pages (/hosted).
+/server/internal/dashboardui/hosted/*
+!/server/internal/dashboardui/hosted/.gitkeep
 node_modules/
 coverage/
 *.tsbuildinfo

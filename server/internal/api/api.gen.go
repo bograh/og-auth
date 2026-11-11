@@ -1782,9 +1782,15 @@ type OAuthTokenResponseTokenType string
 
 // OIDCSettings defines model for OIDCSettings.
 type OIDCSettings struct {
-	DiscoveryUrl string              `json:"discovery_url"`
-	Issuer       string              `json:"issuer"`
-	PortalAppId  *openapi_types.UUID `json:"portal_app_id,omitempty"`
+	DiscoveryUrl string `json:"discovery_url"`
+
+	// Hosted The portal is Og-Auth's hosted sign-in pages.
+	Hosted *bool `json:"hosted,omitempty"`
+
+	// HostedUrl The hosted pages for this project, when hosted. People can also manage their account there.
+	HostedUrl   *string             `json:"hosted_url,omitempty"`
+	Issuer      string              `json:"issuer"`
+	PortalAppId *openapi_types.UUID `json:"portal_app_id,omitempty"`
 }
 
 // OIDCUserInfo defines model for OIDCUserInfo.
@@ -2644,6 +2650,8 @@ type AdminUpdateAuditSinkJSONBody struct {
 
 // AdminSetOIDCSettingsJSONBody defines parameters for AdminSetOIDCSettings.
 type AdminSetOIDCSettingsJSONBody struct {
+	// Hosted Use the hosted sign-in pages as the portal.
+	Hosted      *bool               `json:"hosted,omitempty"`
 	PortalAppId *openapi_types.UUID `json:"portal_app_id,omitempty"`
 }
 

@@ -256,7 +256,7 @@ func (a *App) Handler() http.Handler {
 		Redis:    httpapi.PingerFunc(func(ctx context.Context) error { return a.redis.Ping(ctx).Err() }),
 		Keys:     a.keys, Service: a.service, Hub: a.hub,
 		HSTS: a.cfg.IsProduction(), PublicURL: a.cfg.Issuer(), CookieSameSite: a.cfg.Security.CookieSameSite,
-		TrustedProxies: proxies, Shutdown: a.shutdown, Dashboard: dashboardui.Handler("/dashboard"),
+		TrustedProxies: proxies, Shutdown: a.shutdown, Dashboard: dashboardui.Handler("/dashboard"), Hosted: dashboardui.HostedHandler("/hosted"),
 	}))
 }
 

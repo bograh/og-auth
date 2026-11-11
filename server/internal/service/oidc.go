@@ -717,6 +717,49 @@ func (s *Service) DisconnectApp(ctx context.Context, meta RequestMeta, p *Princi
 // ProviderSettings is the project's OIDC provider configuration.
 type ProviderSettings struct {
 	PortalAppID *uuid.UUID
+	// Hosted means the portal is Og-Auth's own hosted pages (UI-3).
+	Hosted bool
+}
+
+// hostedPrefix is the start of the app URL of a hosted-pages portal.
+func (s *Service) hostedPrefix() string { return s.Config.Issuer() + "/hosted/?app=" }
+
+func (s *Service) isHosted(app dbgen.App) bool {
+	return app.AppUrl != nil && *app.AppUrl == s.hostedPrefix()+app.ID.String()
+}
+
+// enableHostedPages makes Og-Auth's hosted pages the project's portal,
+// creating the app behind them the first time.
+func (s *Service) enableHostedPages(ctx context.Context, meta RequestMeta, actor Actor, project uuid.UUID) (uuid.UUID, error) {
+	apps, err := s.q.ListApps(ctx, project)
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("service: list apps: %w", err)
+	}
+	for _, a := range apps {
+		if s.isHosted(a) {
+			return a.ID, nil
+		}
+	}
+	proj, err := s.q.GetProject(ctx, project)
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("service: load project: %w", err)
+	}
+	origin := s.Config.Issuer()
+	if u, err := url.Parse(origin); err == nil {
+		origin = u.Scheme + "://" + u.Host
+	}
+	id := newID()
+	appURL := s.hostedPrefix() + id.String()
+	app, err := s.q.CreateApp(ctx, dbgen.CreateAppParams{ProjectID: project,
+		ID: id, Name: proj.Name, Type: "spa", RedirectUris: []string{}, AllowedOrigins: []string{origin},
+		TokenSettings: []byte("{}"), AppUrl: &appURL, AllowedScopes: []string{}, Now: s.now(),
+	})
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("service: create hosted pages app: %w", err)
+	}
+	s.audit(ctx, meta, auditEntry{Actor: actor, Action: "app.created", TargetType: "app", TargetID: app.ID.String(),
+		Details: map[string]any{"hosted_pages": true}})
+	return app.ID, nil
 }
 
 // AdminGetProviderSettings returns the project's provider settings.
@@ -725,7 +768,13 @@ func (s *Service) AdminGetProviderSettings(ctx context.Context) (ProviderSetting
 	if err != nil {
 		return ProviderSettings{}, err
 	}
-	return ProviderSettings{PortalAppID: proj.PortalAppID}, nil
+	out := ProviderSettings{PortalAppID: proj.PortalAppID}
+	if proj.PortalAppID != nil {
+		if app, err := s.q.GetProjectApp(ctx, dbgen.GetProjectAppParams{ID: *proj.PortalAppID, ProjectID: proj.ID}); err == nil {
+			out.Hosted = s.isHosted(app)
+		}
+	}
+	return out, nil
 }
 
 // AdminSetProviderSettings picks the portal app. It must be a first-party
@@ -735,7 +784,13 @@ func (s *Service) AdminSetProviderSettings(ctx context.Context, meta RequestMeta
 	if err != nil {
 		return ProviderSettings{}, err
 	}
-	if in.PortalAppID != nil {
+	if in.Hosted {
+		id, err := s.enableHostedPages(ctx, meta, actor, project)
+		if err != nil {
+			return ProviderSettings{}, err
+		}
+		in.PortalAppID = &id
+	} else if in.PortalAppID != nil {
 		app, err := s.q.GetProjectApp(ctx, dbgen.GetProjectAppParams{ID: *in.PortalAppID, ProjectID: project})
 		if notFound(err) {
 			return ProviderSettings{}, validationError(FieldError{Field: "portal_app_id", Message: "No app with this ID in the project."})
@@ -751,7 +806,7 @@ func (s *Service) AdminSetProviderSettings(ctx context.Context, meta RequestMeta
 		return ProviderSettings{}, fmt.Errorf("service: set portal: %w", err)
 	}
 	s.audit(ctx, meta, auditEntry{Actor: actor, Action: "oidc.settings_updated", TargetType: "project", TargetID: project.String()})
-	return ProviderSettings{PortalAppID: proj.PortalAppID}, nil
+	return ProviderSettings{PortalAppID: proj.PortalAppID, Hosted: in.Hosted}, nil
 }
 
 // AdminRotateClientSecret issues a relying party a new client secret,

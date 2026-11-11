@@ -3,6 +3,8 @@
 **/node_modules
 **/dist
 !server/internal/dashboardui/dist/.gitkeep
+server/internal/dashboardui/hosted/*
+!server/internal/dashboardui/hosted/.gitkeep
 **/*_test.go
 .env
 .env.*

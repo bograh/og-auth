@@ -2526,7 +2526,11 @@ paths:
       tags: [admin-config]
       operationId: adminSetOIDCSettings
       summary: Set the project's portal app
-      description: The portal is a browser app (spa or web) of the project with an app URL. Scope `apps:write`.
+      description: |
+        The portal is a browser app (spa or web) of the project with an app
+        URL. Or send `hosted: true` to use Og-Auth's hosted sign-in pages
+        (`/hosted/`) as the portal, so the project needs no sign-in UI of its
+        own (UI-3). Scope `apps:write`.
       security: *adminSecurity
       requestBody:
         required: true
@@ -2536,6 +2540,7 @@ paths:
               type: object
               properties:
                 portal_app_id: { type: [string, "null"], format: uuid }
+                hosted: { type: boolean, description: Use the hosted sign-in pages as the portal. }
       responses:
         "200":
           description: Settings.
@@ -5264,6 +5269,12 @@ components:
       required: [issuer, discovery_url]
       properties:
         portal_app_id: { type: [string, "null"], format: uuid }
+        hosted:
+          type: boolean
+          description: The portal is Og-Auth's hosted sign-in pages.
+        hosted_url:
+          type: [string, "null"]
+          description: The hosted pages for this project, when hosted. People can also manage their account there.
         issuer: { type: string }
         discovery_url: { type: string }
     Project:

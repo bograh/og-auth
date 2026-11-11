@@ -1,5 +1,6 @@
-// Package dashboardui serves the admin dashboard, which is built from
-// /dashboard and embedded into the binary so a deployment is one file.
+// Package dashboardui serves the admin dashboard, built from /dashboard,
+// and the hosted sign-in pages, built from /hosted. Both are embedded into
+// the binary so a deployment is one file.
 package dashboardui
 
 import (
@@ -9,7 +10,7 @@ import (
 	"strings"
 )
 
-//go:embed all:dist
+//go:embed all:dist all:hosted
 var embedded embed.FS
 
 // contentSecurityPolicy for the dashboard (SEC-14). Scripts and network
@@ -24,6 +25,11 @@ const notBuilt = `<!doctype html><meta charset="utf-8"><title>Og-Auth</title>
 <h1>Dashboard not included in this build</h1>
 <p>This binary was built without the admin dashboard. Build it with <code>make build</code>, or use the published Docker image.</p>`
 
+const hostedNotBuilt = `<!doctype html><meta charset="utf-8"><title>Sign in</title>
+<body style="font-family:system-ui;max-width:40rem;margin:4rem auto;padding:0 1rem;line-height:1.5">
+<h1>Sign-in pages not included in this build</h1>
+<p>This binary was built without the hosted sign-in pages. Build it with <code>make build</code>, or use the published Docker image.</p>`
+
 // Handler serves the dashboard under prefix (for example "/dashboard").
 func Handler(prefix string) http.Handler {
 	dist, err := fs.Sub(embedded, "dist")
@@ -33,7 +39,18 @@ func Handler(prefix string) http.Handler {
 	return handler(prefix, dist)
 }
 
-func handler(prefix string, dist fs.FS) http.Handler {
+// HostedHandler serves the hosted sign-in pages under prefix ("/hosted").
+func HostedHandler(prefix string) http.Handler {
+	dist, err := fs.Sub(embedded, "hosted")
+	if err != nil {
+		panic(err)
+	}
+	return serve(prefix, dist, hostedNotBuilt)
+}
+
+func handler(prefix string, dist fs.FS) http.Handler { return serve(prefix, dist, notBuilt) }
+
+func serve(prefix string, dist fs.FS, notBuiltPage string) http.Handler {
 	files := http.StripPrefix(prefix, http.FileServerFS(dist))
 	_, statErr := fs.Stat(dist, "index.html")
 	built := statErr == nil
@@ -56,7 +73,7 @@ func handler(prefix string, dist fs.FS) http.Handler {
 			h.Set("Content-Type", "text/html; charset=utf-8")
 			h.Set("Cache-Control", "no-store")
 			w.WriteHeader(http.StatusNotFound)
-			_, _ = w.Write([]byte(notBuilt))
+			_, _ = w.Write([]byte(notBuiltPage))
 			return
 		}
 		if strings.HasPrefix(path, "/assets/") {

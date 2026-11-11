@@ -48,6 +48,9 @@ dashboard: ## Build the admin dashboard and stage it for embedding
 	pnpm --filter @og-auth/dashboard build
 	find server/internal/dashboardui/dist -mindepth 1 ! -name .gitkeep -delete
 	cp -R dashboard/dist/. server/internal/dashboardui/dist/
+	pnpm --filter @og-auth/hosted build
+	find server/internal/dashboardui/hosted -mindepth 1 ! -name .gitkeep -delete
+	cp -R hosted/dist/. server/internal/dashboardui/hosted/
 
 .PHONY: build
 build: dashboard ## Build the server binary, dashboard included, into ./bin

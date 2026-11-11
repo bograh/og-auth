@@ -2069,7 +2069,10 @@ export interface paths {
         get: operations["adminGetOIDCSettings"];
         /**
          * Set the project's portal app
-         * @description The portal is a browser app (spa or web) of the project with an app URL. Scope `apps:write`.
+         * @description The portal is a browser app (spa or web) of the project with an app
+         *     URL. Or send `hosted: true` to use Og-Auth's hosted sign-in pages
+         *     (`/hosted/`) as the portal, so the project needs no sign-in UI of its
+         *     own (UI-3). Scope `apps:write`.
          */
         put: operations["adminSetOIDCSettings"];
         post?: never;
@@ -3925,6 +3928,10 @@ export interface components {
         OIDCSettings: {
             /** Format: uuid */
             portal_app_id?: string | null;
+            /** @description The portal is Og-Auth's hosted sign-in pages. */
+            hosted?: boolean;
+            /** @description The hosted pages for this project, when hosted. People can also manage their account there. */
+            hosted_url?: string | null;
             issuer: string;
             discovery_url: string;
         };
@@ -7302,6 +7309,8 @@ export interface operations {
                 "application/json": {
                     /** Format: uuid */
                     portal_app_id?: string | null;
+                    /** @description Use the hosted sign-in pages as the portal. */
+                    hosted?: boolean;
                 };
             };
         };
