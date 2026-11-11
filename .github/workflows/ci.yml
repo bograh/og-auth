@@ -189,6 +189,21 @@ jobs:
           kind load docker-image og-auth:ci --name og-auth
           deploy/helm/test-install.sh og-auth:ci
 
+  terraform:
+    name: Terraform example (fmt, validate)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.9.8
+      - name: Validate deploy/terraform/aws
+        working-directory: deploy/terraform/aws
+        run: |
+          terraform fmt -check -recursive
+          terraform init -backend=false -input=false
+          terraform validate
+
   generated:
     name: Generated code is up to date
     runs-on: ubuntu-latest
@@ -212,7 +227,7 @@ jobs:
       - run: make check-generated
 
   image:
-    name: Docker image builds
+    name: Docker image builds (amd64, arm64)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -221,6 +236,8 @@ jobs:
         with:
           context: .
           file: server/Dockerfile
+          # As the release workflow builds it: cross-compiled, both arches.
+          platforms: linux/amd64,linux/arm64
           push: false
           cache-from: type=gha
           cache-to: type=gha,mode=max
