@@ -747,25 +747,53 @@ var errSessionLimit = newError(http.StatusConflict, "session_limit_reached",
 // refuses it (SES-10). Locking the user's row serialises their sign-ins, so
 // two at once cannot both slip under the limit.
 func (s *Service) enforceSessionLimit(ctx context.Context, t *txScope, meta RequestMeta, user dbgen.User, app dbgen.App) error {
-	if app.MaxSessions == nil {
+	// The app's own limit, then the project's across all its apps.
+	var projectLimit *projectConf
+	if pc := s.projectConf(ctx, app.ProjectID); pc != nil && pc.settings.MaxSessions != nil {
+		projectLimit = pc
+	}
+	if app.MaxSessions == nil && projectLimit == nil {
 		return nil
 	}
-	limit := int(*app.MaxSessions)
 	if _, err := t.q.GetUserForUpdate(ctx, dbgen.GetUserForUpdateParams{ID: user.ID, ProjectID: app.ProjectID}); err != nil {
 		return fmt.Errorf("service: lock user: %w", err)
 	}
-	live, err := t.q.ListLiveSessionsForLimit(ctx, dbgen.ListLiveSessionsForLimitParams{UserID: user.ID, AppID: app.ID, Now: s.now()})
-	if err != nil {
-		return fmt.Errorf("service: count sessions: %w", err)
+	if app.MaxSessions != nil {
+		live, err := t.q.ListLiveSessionsForLimit(ctx, dbgen.ListLiveSessionsForLimitParams{UserID: user.ID, AppID: app.ID, Now: s.now()})
+		if err != nil {
+			return fmt.Errorf("service: count sessions: %w", err)
+		}
+		if err := s.applySessionLimit(ctx, t, meta, user, app, live, int(*app.MaxSessions), app.SessionLimitPolicy, "app"); err != nil {
+			return err
+		}
 	}
+	if projectLimit != nil {
+		live, err := t.q.ListLiveProjectSessionsForLimit(ctx, dbgen.ListLiveProjectSessionsForLimitParams{UserID: user.ID, ProjectID: app.ProjectID, Now: s.now()})
+		if err != nil {
+			return fmt.Errorf("service: count sessions: %w", err)
+		}
+		policy := "evict_oldest"
+		if p := projectLimit.settings.SessionLimitPolicy; p != nil {
+			policy = *p
+		}
+		// Sessions this sign-in already evicted under the app's limit are
+		// gone from the list (revoked in this transaction).
+		return s.applySessionLimit(ctx, t, meta, user, app, live, *projectLimit.settings.MaxSessions, policy, "project")
+	}
+	return nil
+}
+
+// applySessionLimit makes room for one more session among live, or
+// refuses the sign-in, as policy says.
+func (s *Service) applySessionLimit(ctx context.Context, t *txScope, meta RequestMeta, user dbgen.User, app dbgen.App, live []uuid.UUID, limit int, policy, scope string) error {
 	if len(live) < limit {
 		return nil
 	}
-	if app.SessionLimitPolicy == "deny" {
+	if policy == "deny" {
 		// The sign-in rolls back; the refusal is still recorded.
 		t.onFinish(func(ctx context.Context) {
 			s.audit(ctx, meta, auditEntry{Actor: userActor(user.ID), Action: "session.limit_reached", TargetType: "user",
-				TargetID: user.ID.String(), Result: resultDenied, Details: map[string]any{"app_id": app.ID, "limit": limit}})
+				TargetID: user.ID.String(), Result: resultDenied, Details: map[string]any{"app_id": app.ID, "limit": limit, "scope": scope}})
 		})
 		return errSessionLimit
 	}
@@ -776,7 +804,7 @@ func (s *Service) enforceSessionLimit(ctx context.Context, t *txScope, meta Requ
 		evicted := sid
 		t.onCommit(func(ctx context.Context) {
 			s.audit(ctx, meta, auditEntry{Actor: systemActor, Action: "session.evicted", TargetType: "session", TargetID: evicted.String(),
-				Details: map[string]any{"reason": "session_limit", "app_id": app.ID, "limit": limit}})
+				Details: map[string]any{"reason": "session_limit", "app_id": app.ID, "limit": limit, "scope": scope}})
 		})
 	}
 	return nil

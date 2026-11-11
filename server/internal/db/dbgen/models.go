@@ -239,6 +239,8 @@ type ProjectHook struct {
 	Enabled         bool
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
+	AppID           *uuid.UUID
+	CacheSeconds    int32
 }
 
 type RefreshToken struct {

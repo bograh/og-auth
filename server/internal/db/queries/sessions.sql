@@ -181,3 +181,12 @@ WHERE id = @id;
 UPDATE sessions SET revoked_at = @now, revoked_reason = @reason
 WHERE user_id = @user_id AND project_id = @project_id AND revoked_at IS NULL AND amr[1] = 'fed'
 RETURNING id;
+
+-- name: ListLiveProjectSessionsForLimit :many
+-- Sessions that count towards a project's per-user limit (all its apps),
+-- oldest first, locked like ListLiveSessionsForLimit.
+SELECT id FROM sessions
+WHERE user_id = @user_id AND project_id = @project_id AND revoked_at IS NULL
+  AND expires_at > @now AND idle_expires_at > @now AND impersonator_id IS NULL
+ORDER BY created_at, id
+FOR UPDATE;

@@ -5541,9 +5541,11 @@ components:
         new_device_alerts: { type: boolean }
         auto_link_verified_email: { type: boolean }
         webauthn_rp_id: { type: string, maxLength: 253, description: "Passkey relying-party ID: the server's host or a parent domain." }
+        max_sessions: { type: integer, minimum: 1, maximum: 1000, description: "A user's live sessions across all of the project's apps, on top of any app's own limit." }
+        session_limit_policy: { type: string, enum: [evict_oldest, deny], description: What happens at the project limit. }
     EffectiveSettings:
       type: object
-      required: [email_from, password_min_length, access_ttl, refresh_ttl, session_absolute_ttl, session_idle_ttl, new_device_alerts, auto_link_verified_email, webauthn_rp_id]
+      required: [email_from, password_min_length, access_ttl, refresh_ttl, session_absolute_ttl, session_idle_ttl, new_device_alerts, auto_link_verified_email, webauthn_rp_id, max_sessions, session_limit_policy]
       properties:
         email_from: { type: string }
         password_min_length: { type: integer }
@@ -5554,6 +5556,8 @@ components:
         new_device_alerts: { type: boolean }
         auto_link_verified_email: { type: boolean }
         webauthn_rp_id: { type: string }
+        max_sessions: { type: [integer, "null"], description: No project-wide limit when null. }
+        session_limit_policy: { type: string, enum: [evict_oldest, deny] }
     ProjectSettingsView:
       type: object
       required: [overrides, effective, defaults]

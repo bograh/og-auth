@@ -375,6 +375,24 @@ func (e DeliveryStatus) Valid() bool {
 	}
 }
 
+// Defines values for EffectiveSettingsSessionLimitPolicy.
+const (
+	EffectiveSettingsSessionLimitPolicyDeny        EffectiveSettingsSessionLimitPolicy = "deny"
+	EffectiveSettingsSessionLimitPolicyEvictOldest EffectiveSettingsSessionLimitPolicy = "evict_oldest"
+)
+
+// Valid indicates whether the value is a known member of the EffectiveSettingsSessionLimitPolicy enum.
+func (e EffectiveSettingsSessionLimitPolicy) Valid() bool {
+	switch e {
+	case EffectiveSettingsSessionLimitPolicyDeny:
+		return true
+	case EffectiveSettingsSessionLimitPolicyEvictOldest:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for HealthStatus.
 const (
 	HealthStatusOk HealthStatus = "ok"
@@ -690,6 +708,24 @@ func (e OperatorRole) Valid() bool {
 	case OperatorRoleSupport:
 		return true
 	case OperatorRoleViewer:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ProjectSettingsSessionLimitPolicy.
+const (
+	ProjectSettingsSessionLimitPolicyDeny        ProjectSettingsSessionLimitPolicy = "deny"
+	ProjectSettingsSessionLimitPolicyEvictOldest ProjectSettingsSessionLimitPolicy = "evict_oldest"
+)
+
+// Valid indicates whether the value is a known member of the ProjectSettingsSessionLimitPolicy enum.
+func (e ProjectSettingsSessionLimitPolicy) Valid() bool {
+	switch e {
+	case ProjectSettingsSessionLimitPolicyDeny:
+		return true
+	case ProjectSettingsSessionLimitPolicyEvictOldest:
 		return true
 	default:
 		return false
@@ -1511,13 +1547,20 @@ type EffectiveSettings struct {
 	AccessTtl             int    `json:"access_ttl"`
 	AutoLinkVerifiedEmail bool   `json:"auto_link_verified_email"`
 	EmailFrom             string `json:"email_from"`
-	NewDeviceAlerts       bool   `json:"new_device_alerts"`
-	PasswordMinLength     int    `json:"password_min_length"`
-	RefreshTtl            int    `json:"refresh_ttl"`
-	SessionAbsoluteTtl    int    `json:"session_absolute_ttl"`
-	SessionIdleTtl        int    `json:"session_idle_ttl"`
-	WebauthnRpId          string `json:"webauthn_rp_id"`
+
+	// MaxSessions No project-wide limit when null.
+	MaxSessions        *int                                `json:"max_sessions"`
+	NewDeviceAlerts    bool                                `json:"new_device_alerts"`
+	PasswordMinLength  int                                 `json:"password_min_length"`
+	RefreshTtl         int                                 `json:"refresh_ttl"`
+	SessionAbsoluteTtl int                                 `json:"session_absolute_ttl"`
+	SessionIdleTtl     int                                 `json:"session_idle_ttl"`
+	SessionLimitPolicy EffectiveSettingsSessionLimitPolicy `json:"session_limit_policy"`
+	WebauthnRpId       string                              `json:"webauthn_rp_id"`
 }
+
+// EffectiveSettingsSessionLimitPolicy defines model for EffectiveSettings.SessionLimitPolicy.
+type EffectiveSettingsSessionLimitPolicy string
 
 // Email defines model for Email.
 type Email = openapi_types.Email
@@ -2190,16 +2233,25 @@ type ProjectSettings struct {
 	AutoLinkVerifiedEmail *bool `json:"auto_link_verified_email,omitempty"`
 
 	// EmailFrom Sender address for the project's email; the email provider must accept it.
-	EmailFrom          *string `json:"email_from,omitempty"`
-	NewDeviceAlerts    *bool   `json:"new_device_alerts,omitempty"`
-	PasswordMinLength  *int    `json:"password_min_length,omitempty"`
-	RefreshTtl         *int    `json:"refresh_ttl,omitempty"`
-	SessionAbsoluteTtl *int    `json:"session_absolute_ttl,omitempty"`
-	SessionIdleTtl     *int    `json:"session_idle_ttl,omitempty"`
+	EmailFrom *string `json:"email_from,omitempty"`
+
+	// MaxSessions A user's live sessions across all of the project's apps, on top of any app's own limit.
+	MaxSessions        *int  `json:"max_sessions,omitempty"`
+	NewDeviceAlerts    *bool `json:"new_device_alerts,omitempty"`
+	PasswordMinLength  *int  `json:"password_min_length,omitempty"`
+	RefreshTtl         *int  `json:"refresh_ttl,omitempty"`
+	SessionAbsoluteTtl *int  `json:"session_absolute_ttl,omitempty"`
+	SessionIdleTtl     *int  `json:"session_idle_ttl,omitempty"`
+
+	// SessionLimitPolicy What happens at the project limit.
+	SessionLimitPolicy *ProjectSettingsSessionLimitPolicy `json:"session_limit_policy,omitempty"`
 
 	// WebauthnRpId Passkey relying-party ID: the server's host or a parent domain.
 	WebauthnRpId *string `json:"webauthn_rp_id,omitempty"`
 }
+
+// ProjectSettingsSessionLimitPolicy What happens at the project limit.
+type ProjectSettingsSessionLimitPolicy string
 
 // ProjectSettingsView defines model for ProjectSettingsView.
 type ProjectSettingsView struct {

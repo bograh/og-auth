@@ -521,6 +521,42 @@ func (q *Queries) ListActiveSessionsByUser(ctx context.Context, arg ListActiveSe
 	return items, nil
 }
 
+const listLiveProjectSessionsForLimit = `-- name: ListLiveProjectSessionsForLimit :many
+SELECT id FROM sessions
+WHERE user_id = $1 AND project_id = $2 AND revoked_at IS NULL
+  AND expires_at > $3 AND idle_expires_at > $3 AND impersonator_id IS NULL
+ORDER BY created_at, id
+FOR UPDATE
+`
+
+type ListLiveProjectSessionsForLimitParams struct {
+	UserID    uuid.UUID
+	ProjectID uuid.UUID
+	Now       time.Time
+}
+
+// Sessions that count towards a project's per-user limit (all its apps),
+// oldest first, locked like ListLiveSessionsForLimit.
+func (q *Queries) ListLiveProjectSessionsForLimit(ctx context.Context, arg ListLiveProjectSessionsForLimitParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listLiveProjectSessionsForLimit, arg.UserID, arg.ProjectID, arg.Now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLiveSessionsForLimit = `-- name: ListLiveSessionsForLimit :many
 SELECT id FROM sessions
 WHERE user_id = $1 AND app_id = $2 AND revoked_at IS NULL

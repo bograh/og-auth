@@ -39,6 +39,11 @@ type ProjectSettings struct {
 	AutoLinkVerifiedEmail *bool `json:"auto_link_verified_email,omitempty"`
 	// WebAuthnRPID is the passkey relying-party ID for the project's apps.
 	WebAuthnRPID *string `json:"webauthn_rp_id,omitempty"`
+	// MaxSessions limits a user's live sessions across all of the
+	// project's apps (1 to 1000), on top of any app's own limit.
+	MaxSessions *int `json:"max_sessions,omitempty"`
+	// SessionLimitPolicy is evict_oldest (default) or deny.
+	SessionLimitPolicy *string `json:"session_limit_policy,omitempty"`
 }
 
 // EffectiveSettings are the values in force for a project.
@@ -52,6 +57,8 @@ type EffectiveSettings struct {
 	NewDeviceAlerts       bool   `json:"new_device_alerts"`
 	AutoLinkVerifiedEmail bool   `json:"auto_link_verified_email"`
 	WebAuthnRPID          string `json:"webauthn_rp_id"`
+	MaxSessions           *int   `json:"max_sessions"`
+	SessionLimitPolicy    string `json:"session_limit_policy"`
 }
 
 func (s *Service) deploymentSettings() EffectiveSettings {
@@ -61,7 +68,7 @@ func (s *Service) deploymentSettings() EffectiveSettings {
 		AccessTTL: int(t.AccessTTL.Seconds()), RefreshTTL: int(t.RefreshTTL.Seconds()),
 		SessionAbsoluteTTL: int(t.SessionAbsoluteTTL.Seconds()), SessionIdleTTL: int(t.SessionIdleTTL.Seconds()),
 		NewDeviceAlerts: s.Config.Security.NewDeviceAlerts, AutoLinkVerifiedEmail: s.Config.Security.AutoLinkVerifiedEmail,
-		WebAuthnRPID: s.Config.RPID(),
+		WebAuthnRPID: s.Config.RPID(), SessionLimitPolicy: "evict_oldest",
 	}
 }
 
@@ -88,6 +95,12 @@ func (e EffectiveSettings) overlay(p ProjectSettings) EffectiveSettings {
 	if p.WebAuthnRPID != nil {
 		e.WebAuthnRPID = *p.WebAuthnRPID
 	}
+	if p.MaxSessions != nil {
+		e.MaxSessions = p.MaxSessions
+	}
+	if p.SessionLimitPolicy != nil {
+		e.SessionLimitPolicy = *p.SessionLimitPolicy
+	}
 	return e
 }
 
@@ -100,6 +113,12 @@ func (p ProjectSettings) validate(hosts []string) *Error {
 		if a, err := mail.ParseAddress(*p.EmailFrom); err != nil || a.Address == "" || strings.ContainsAny(*p.EmailFrom, "\r\n") {
 			bad("email_from", "Use an address such as \"Acme <no-reply@acme.com>\".")
 		}
+	}
+	if v := p.MaxSessions; v != nil && (*v < 1 || *v > 1000) {
+		bad("max_sessions", "Use a limit from 1 to 1000.")
+	}
+	if v := p.SessionLimitPolicy; v != nil && *v != "evict_oldest" && *v != "deny" {
+		bad("session_limit_policy", "Must be evict_oldest or deny.")
 	}
 	if v := p.PasswordMinLength; v != nil && (*v < password.MinLength || *v > 128) {
 		bad("password_min_length", fmt.Sprintf("Use a length from %d to 128.", password.MinLength))

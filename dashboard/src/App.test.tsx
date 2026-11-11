@@ -59,7 +59,7 @@ class FakeAdmin extends FakeOgAuth {
     if (method === "GET" && path === "/apps") return json(200, { data: this.apps });
     if (path === "/project-settings") {
       if (method === "PUT") this.settings = JSON.parse(String(init.body)) as Record<string, unknown>;
-      const defaults = { email_from: "Og-Auth <no-reply@example.com>", password_min_length: 10, access_ttl: 600, refresh_ttl: 2592000, session_absolute_ttl: 7776000, session_idle_ttl: 1209600, new_device_alerts: true, auto_link_verified_email: true, webauthn_rp_id: "auth.example.com" };
+      const defaults = { email_from: "Og-Auth <no-reply@example.com>", password_min_length: 10, access_ttl: 600, refresh_ttl: 2592000, session_absolute_ttl: 7776000, session_idle_ttl: 1209600, new_device_alerts: true, auto_link_verified_email: true, webauthn_rp_id: "auth.example.com", max_sessions: null, session_limit_policy: "evict_oldest" };
       return json(200, { overrides: this.settings, effective: { ...defaults, ...this.settings }, defaults });
     }
     if (method === "POST" && path === "/user-imports") {

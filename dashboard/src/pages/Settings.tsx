@@ -16,6 +16,8 @@ type Effective = {
   new_device_alerts: boolean;
   auto_link_verified_email: boolean;
   webauthn_rp_id: string;
+  max_sessions: number | null;
+  session_limit_policy: "evict_oldest" | "deny";
 };
 type Overrides = Partial<Effective>;
 interface View {
@@ -24,7 +26,7 @@ interface View {
   defaults: Effective;
 }
 
-const numeric = ["password_min_length", "access_ttl", "refresh_ttl", "session_absolute_ttl", "session_idle_ttl"] as const;
+const numeric = ["password_min_length", "access_ttl", "refresh_ttl", "session_absolute_ttl", "session_idle_ttl", "max_sessions"] as const;
 const text = ["email_from", "webauthn_rp_id"] as const;
 const flags = ["new_device_alerts", "auto_link_verified_email"] as const;
 
@@ -38,6 +40,8 @@ const labels: Record<keyof Effective, string> = {
   new_device_alerts: "Email users about sign-ins from new devices",
   auto_link_verified_email: "Link social sign-ins to accounts with the same verified email",
   webauthn_rp_id: "Passkey domain (relying-party ID)",
+  max_sessions: "Sessions per user across all apps",
+  session_limit_policy: "At the session limit",
 };
 
 /**
@@ -128,7 +132,7 @@ function SettingsForm({ view }: { view: View }) {
   const qc = useQueryClient();
   const [form, setForm] = useState<Record<string, string>>(() => {
     const next: Record<string, string> = {};
-    for (const k of [...numeric, ...text, ...flags]) next[k] = view.overrides[k] === undefined ? "" : String(view.overrides[k]);
+    for (const k of [...numeric, ...text, ...flags, "session_limit_policy"] as const) next[k] = view.overrides[k] === undefined ? "" : String(view.overrides[k]);
     return next;
   });
   const save = useMutation({
@@ -137,6 +141,7 @@ function SettingsForm({ view }: { view: View }) {
       for (const k of numeric) if (form[k]) body[k] = Number(form[k]);
       for (const k of text) if (form[k]) body[k] = form[k];
       for (const k of flags) if (form[k]) body[k] = form[k] === "true";
+      if (form.session_limit_policy) body.session_limit_policy = form.session_limit_policy as Effective["session_limit_policy"];
       return api<View>("/project-settings", { method: "PUT", body });
     },
     onSuccess: (v) => qc.setQueryData(["project-settings"], v),
@@ -157,7 +162,7 @@ function SettingsForm({ view }: { view: View }) {
               key={k}
               label={labels[k]}
               type={numeric.includes(k as (typeof numeric)[number]) ? "number" : "text"}
-              placeholder={String(d[k])}
+              placeholder={d[k] === null ? "No limit" : String(d[k])}
               value={form[k] ?? ""}
               disabled={readOnly}
               onChange={(e) => setForm({ ...form, [k]: e.target.value })}
@@ -175,6 +180,15 @@ function SettingsForm({ view }: { view: View }) {
               </select>
             </div>
           ))}
+          <div className="flex flex-col gap-1 text-sm">
+            <label htmlFor="setting-session_limit_policy" className="font-medium text-slate-800">{labels.session_limit_policy}</label>
+            <select id="setting-session_limit_policy" disabled={readOnly} value={form.session_limit_policy ?? ""} onChange={(e) => setForm({ ...form, session_limit_policy: e.target.value })}
+              className="rounded-md border border-slate-300 bg-white px-3 py-2">
+              <option value="">Deployment default (end the oldest session)</option>
+              <option value="evict_oldest">End the oldest session</option>
+              <option value="deny">Refuse the new sign-in</option>
+            </select>
+          </div>
           <ErrorNote>{save.isError && errorMessage(save.error)}</ErrorNote>
           {save.isSuccess && <p role="status" className="text-sm text-green-700">Saved.</p>}
           {!readOnly && (
