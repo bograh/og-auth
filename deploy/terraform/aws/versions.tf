@@ -1,11 +1,25 @@
 terraform {
   required_version = ">= 1.9"
 
+  # One attribute per line: Dependabot's Terraform updater rewrites the
+  # version lines and can't edit the one-line form.
   required_providers {
-    aws        = { source = "hashicorp/aws", version = "~> 6.0" }
-    helm       = { source = "hashicorp/helm", version = "~> 3.0" }
-    kubernetes = { source = "hashicorp/kubernetes", version = "~> 2.38" }
-    random     = { source = "hashicorp/random", version = "~> 3.7" }
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 6.0"
+    }
+    helm = {
+      source  = "hashicorp/helm"
+      version = "~> 3.0"
+    }
+    kubernetes = {
+      source  = "hashicorp/kubernetes"
+      version = "~> 2.38"
+    }
+    random = {
+      source  = "hashicorp/random"
+      version = "~> 3.7"
+    }
   }
 
   # State holds the generated passwords and the master key. Keep it in an

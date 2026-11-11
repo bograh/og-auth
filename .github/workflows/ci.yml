@@ -152,7 +152,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # The binary with the dashboard embedded, exactly as it ships.
       - run: make build
-      - run: pnpm --filter @og-auth/dashboard exec playwright install --with-deps chromium
+      # GitHub's Ubuntu images already carry Chromium's libraries: when the
+      # apt mirrors are unreachable, the browser download alone is enough.
+      - run: |
+          pnpm --filter @og-auth/dashboard exec playwright install --with-deps chromium ||
+            pnpm --filter @og-auth/dashboard exec playwright install chromium
       - run: pnpm --filter @og-auth/dashboard e2e
 
   helm:
