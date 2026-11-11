@@ -638,6 +638,9 @@ func BenchmarkSignatureOnly(b *testing.B) {
 // The uncached path's allocations are a stable proxy for its overhead,
 // unlike timings on shared CI machines.
 func TestVerifyAllocations(t *testing.T) {
+	if raceEnabled {
+		t.Skip("the race detector adds allocations")
+	}
 	f := newFakeAuth(t)
 	v, err := NewVerifier(context.Background(), Config{Issuer: f.srv.URL, Audience: testAudience})
 	if err != nil {

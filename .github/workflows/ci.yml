@@ -67,6 +67,9 @@ jobs:
             (cd "$m" && go vet ./... && go test -race -count=1 ./... && go run "$GOVULNCHECK" ./...)
             echo "::endgroup::"
           done
+      # Allocation counts are only meaningful without the race detector.
+      - name: Verification overhead guard
+        run: go test -count=1 -run TestVerifyAllocations .
       - name: Example API builds against the SDK
         working-directory: examples/go-react/api
         run: go vet ./... && go build ./...
