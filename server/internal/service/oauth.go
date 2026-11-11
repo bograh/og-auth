@@ -422,7 +422,7 @@ func (s *Service) resolveSocialUser(ctx context.Context, meta RequestMeta, app d
 		}
 
 		now := s.now()
-		md, err := s.preSignUp(ctx, app, providerType, email, meta)
+		md, err := s.preSignUp(ctx, t, app, providerType, email, meta)
 		if err != nil {
 			var se *Error
 			if errors.As(err, &se) && se.Code == "sign_up_denied" {

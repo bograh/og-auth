@@ -186,6 +186,8 @@ type txScope struct {
 	err error
 	// project, when set by enter, scopes the post-commit callbacks.
 	project uuid.UUID
+	// finally runs once the transaction has ended, committed or not.
+	finally []func(ctx context.Context)
 }
 
 // enter scopes the rest of a transaction, and its post-commit callbacks, to
@@ -201,6 +203,13 @@ func (t *txScope) enter(ctx context.Context, project uuid.UUID) context.Context 
 // writing audit entries.
 func (t *txScope) onCommit(fn func(ctx context.Context)) { t.after = append(t.after, fn) }
 
+// onFinish runs fn once the transaction has ended, whether it committed or
+// rolled back: for records that must survive a rollback, such as the audit
+// entry of a refused sign-in. Code inside a transaction must never use the
+// pool (s.q, s.audit) directly: it already holds a connection, and under
+// load every connection can end up waiting for a second one.
+func (t *txScope) onFinish(fn func(ctx context.Context)) { t.finally = append(t.finally, fn) }
+
 // inTx runs fn in a transaction. If fn returns an error the transaction is
 // rolled back, unless the error is wrapped by commitAnyway.
 func (s *Service) inTx(ctx context.Context, fn func(t *txScope) error) error {
@@ -208,8 +217,18 @@ func (s *Service) inTx(ctx context.Context, fn func(t *txScope) error) error {
 	if err != nil {
 		return fmt.Errorf("service: begin transaction: %w", err)
 	}
-	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 	scope := &txScope{tx: tx, q: s.q.WithTx(tx), events: s.Events}
+	defer func() {
+		_ = tx.Rollback(context.WithoutCancel(ctx))
+		// After the connection is back in the pool: these may use it.
+		post := context.WithoutCancel(ctx)
+		if scope.project != uuid.Nil {
+			post = WithProject(post, scope.project)
+		}
+		for _, f := range scope.finally {
+			f(post)
+		}
+	}()
 
 	fnErr := fn(scope)
 	if fnErr == nil && scope.err != nil {

@@ -72,8 +72,10 @@ func (e *errHookFailed) Error() string { return "hook failed: " + e.reason }
 // callHook calls the project's hook of kind with payload and decodes the
 // answer into out. ran is false when no enabled hook is configured. A failed
 // hook returns *errHookFailed and its fail_open setting.
-func (s *Service) callHook(ctx context.Context, project uuid.UUID, kind string, payload map[string]any, out any) (ran, failOpen bool, err error) {
-	hook, err := s.q.GetProjectHook(ctx, dbgen.GetProjectHookParams{ProjectID: project, Kind: kind})
+//
+// q is the caller's: its transaction's when it has one.
+func (s *Service) callHook(ctx context.Context, q *dbgen.Queries, project uuid.UUID, kind string, payload map[string]any, out any) (ran, failOpen bool, err error) {
+	hook, err := q.GetProjectHook(ctx, dbgen.GetProjectHookParams{ProjectID: project, Kind: kind})
 	if notFound(err) || (err == nil && !hook.Enabled) {
 		return false, false, nil
 	} else if err != nil {
@@ -114,10 +116,14 @@ type signUpDecision struct {
 
 // preSignUp asks the pre_sign_up hook about a new account. It returns the
 // public metadata to start the account with ("{}" when none) or an *Error
-// refusing it.
-func (s *Service) preSignUp(ctx context.Context, app dbgen.App, method, email string, meta RequestMeta) ([]byte, error) {
+// refusing it. t is the caller's transaction, or nil.
+func (s *Service) preSignUp(ctx context.Context, t *txScope, app dbgen.App, method, email string, meta RequestMeta) ([]byte, error) {
 	var d signUpDecision
-	ran, failOpen, err := s.callHook(ctx, app.ProjectID, HookPreSignUp, map[string]any{
+	q := s.q
+	if t != nil {
+		q = t.q
+	}
+	ran, failOpen, err := s.callHook(ctx, q, app.ProjectID, HookPreSignUp, map[string]any{
 		"app_id": app.ID, "method": method, "email": email, "ip": meta.IP.String(),
 	}, &d)
 	switch {
@@ -141,8 +147,13 @@ func (s *Service) preSignUp(ctx context.Context, app dbgen.App, method, email st
 		if reason == "" || len(reason) > 200 {
 			reason = "Sign-up isn’t available for this address."
 		}
-		s.audit(ctx, meta, auditEntry{Actor: anonymous, Action: "user.signup", Result: resultDenied,
-			Details: map[string]any{"reason": "pre_sign_up_hook", "method": method, "app_id": app.ID}})
+		denied := auditEntry{Actor: anonymous, Action: "user.signup", Result: resultDenied,
+			Details: map[string]any{"reason": "pre_sign_up_hook", "method": method, "app_id": app.ID}}
+		if t != nil {
+			t.onFinish(func(ctx context.Context) { s.audit(ctx, meta, denied) })
+		} else {
+			s.audit(ctx, meta, denied)
+		}
 		return nil, newError(http.StatusForbidden, "sign_up_denied", reason)
 	}
 	md := []byte("{}")
@@ -164,11 +175,11 @@ type tokenClaims struct {
 
 // preTokenClaims asks the pre_token hook for extra claims. Reserved claim
 // names, and answers over 4 KiB, count as a failed hook.
-func (s *Service) preTokenClaims(ctx context.Context, user dbgen.User, app dbgen.App, session dbgen.Session, roles, perms []string) (map[string]any, error) {
+func (s *Service) preTokenClaims(ctx context.Context, q *dbgen.Queries, user dbgen.User, app dbgen.App, session dbgen.Session, roles, perms []string) (map[string]any, error) {
 	var pub map[string]any
 	_ = json.Unmarshal(user.PublicMetadata, &pub)
 	var ans tokenClaims
-	ran, failOpen, err := s.callHook(ctx, app.ProjectID, HookPreToken, map[string]any{
+	ran, failOpen, err := s.callHook(ctx, q, app.ProjectID, HookPreToken, map[string]any{
 		"app_id": app.ID, "session_id": session.ID, "org_id": session.OrgID, "roles": roles, "perms": perms,
 		"scopes": session.Scopes,
 		"user":   map[string]any{"id": user.ID, "email": user.Email, "email_verified": user.EmailVerifiedAt != nil, "public_metadata": pub},

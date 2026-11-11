@@ -56,8 +56,8 @@ func (u *webauthnUser) WebAuthnDisplayName() string {
 
 // relyingParty builds the WebAuthn verifier. Passkeys may be used from the
 // server's own pages and from any app's allowed origins.
-func (s *Service) relyingParty(ctx context.Context) (*webauthn.WebAuthn, error) {
-	origins, err := s.AllowedOrigins(ctx)
+func (s *Service) relyingParty(ctx context.Context, q *dbgen.Queries) (*webauthn.WebAuthn, error) {
+	origins, err := s.allowedOrigins(ctx, q)
 	if err != nil {
 		return nil, err
 	}
@@ -153,7 +153,7 @@ func (s *Service) BeginPasskeyRegistration(ctx context.Context, p *Principal, na
 	if len(name) > 100 {
 		return nil, validationError(FieldError{Field: "name", Message: "That name is too long."})
 	}
-	rp, err := s.relyingParty(ctx)
+	rp, err := s.relyingParty(ctx, s.q)
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +189,7 @@ func (s *Service) FinishPasskeyRegistration(ctx context.Context, meta RequestMet
 	if err != nil {
 		return dbgen.MfaFactor{}, nil, errPasskeyFailed
 	}
-	rp, err := s.relyingParty(ctx)
+	rp, err := s.relyingParty(ctx, s.q)
 	if err != nil {
 		return dbgen.MfaFactor{}, nil, err
 	}
@@ -249,7 +249,7 @@ func (s *Service) BeginPasskeySignIn(ctx context.Context, meta RequestMeta, appI
 	if err != nil {
 		return nil, err
 	}
-	rp, err := s.relyingParty(ctx)
+	rp, err := s.relyingParty(ctx, s.q)
 	if err != nil {
 		return nil, err
 	}
@@ -313,7 +313,7 @@ func (s *Service) FinishPasskeySignIn(ctx context.Context, meta RequestMeta, cha
 	if err != nil {
 		return nil, err
 	}
-	rp, err := s.relyingParty(ctx)
+	rp, err := s.relyingParty(ctx, s.q)
 	if err != nil {
 		return nil, err
 	}
@@ -389,7 +389,7 @@ func (s *Service) BeginPasskeyMFA(ctx context.Context, mfaToken string) (*Passke
 	if err != nil {
 		return nil, ErrInvalidMFA
 	}
-	rp, err := s.relyingParty(ctx)
+	rp, err := s.relyingParty(ctx, s.q)
 	if err != nil {
 		return nil, err
 	}
@@ -422,7 +422,7 @@ func (s *Service) checkPasskeyFactor(ctx context.Context, t *txScope, userID uui
 	if err != nil {
 		return false, nil //nolint:nilerr // malformed response is a wrong answer
 	}
-	rp, err := s.relyingParty(ctx)
+	rp, err := s.relyingParty(ctx, t.q)
 	if err != nil {
 		return false, err
 	}

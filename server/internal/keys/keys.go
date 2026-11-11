@@ -86,6 +86,8 @@ type Manager struct {
 	jwksAt   time.Time
 	signer   *SigningKey
 	signerAt time.Time
+	// refreshing is set while a background reload of the signer runs.
+	refreshing bool
 }
 
 // NewManager returns a Manager. Call Bootstrap before serving.
@@ -126,7 +128,7 @@ func (m *Manager) Bootstrap(ctx context.Context) error {
 		}
 		return nil
 	})
-	m.invalidate()
+	m.reload(ctx)
 	return err
 }
 
@@ -138,7 +140,7 @@ func (m *Manager) Rotate(ctx context.Context) (string, error) {
 		activeKID, err = m.rotateLocked(ctx, q)
 		return err
 	})
-	m.invalidate()
+	m.reload(ctx)
 	return activeKID, err
 }
 
@@ -193,7 +195,7 @@ func (m *Manager) RotateIfDue(ctx context.Context, interval time.Duration) (bool
 		_, err = m.rotateLocked(ctx, q)
 		return err
 	})
-	m.invalidate()
+	m.reload(ctx)
 	return rotated, err
 }
 
@@ -241,7 +243,7 @@ func (m *Manager) Revoke(ctx context.Context, kid string) error {
 		}
 		return nil
 	})
-	m.invalidate()
+	m.reload(ctx)
 	return err
 }
 
@@ -257,11 +259,15 @@ func (m *Manager) RevokedSince(ctx context.Context, since time.Time) ([]dbgen.Li
 // JWKS returns the public keys resource servers need to verify tokens.
 func (m *Manager) JWKS(ctx context.Context) (*jose.JSONWebKeySet, error) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	now := m.opts.Now()
 	if m.jwks != nil && now.Sub(m.jwksAt) < cacheTTL {
-		return m.jwks, nil
+		set := m.jwks
+		m.mu.Unlock()
+		return set, nil
 	}
+	// Not under the lock: Signer, called inside transactions, must never
+	// wait for a lock held across a database query.
+	m.mu.Unlock()
 
 	rows, err := m.q.ListPublishedSigningKeys(ctx, ptr(now.Add(-m.retiredWindow())))
 	if err != nil {
@@ -279,19 +285,51 @@ func (m *Manager) JWKS(ctx context.Context) (*jose.JSONWebKeySet, error) {
 		}
 		set.Keys = append(set.Keys, jwk)
 	}
+	m.mu.Lock()
 	m.jwks, m.jwksAt = set, now
+	m.mu.Unlock()
 	return set, nil
 }
 
 // Signer returns the active signing key.
+//
+// Tokens are signed inside database transactions, so Signer must not wait
+// for a pool connection while its caller holds one: under load every
+// connection would be held by a caller waiting here. A cached key is
+// returned at once; once it is older than cacheTTL it is still used while
+// one background reload runs, for up to 2*cacheTTL. Only a cold or very
+// stale cache loads synchronously, and never while holding the lock.
 func (m *Manager) Signer(ctx context.Context) (*SigningKey, error) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	now := m.opts.Now()
-	if m.signer != nil && now.Sub(m.signerAt) < cacheTTL {
-		return m.signer, nil
+	signer, age := m.signer, m.opts.Now().Sub(m.signerAt)
+	switch {
+	case signer != nil && age < cacheTTL:
+		m.mu.Unlock()
+		return signer, nil
+	case signer != nil && age < 2*cacheTTL:
+		if !m.refreshing {
+			m.refreshing = true
+			go m.refreshSigner(context.WithoutCancel(ctx))
+		}
+		m.mu.Unlock()
+		return signer, nil
 	}
+	m.mu.Unlock()
+	return m.loadSigner(ctx)
+}
 
+func (m *Manager) refreshSigner(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	_, _ = m.loadSigner(ctx) // on failure the next call after 2*cacheTTL retries synchronously
+	m.mu.Lock()
+	m.refreshing = false
+	m.mu.Unlock()
+}
+
+// loadSigner reads the active key from the database and caches it.
+func (m *Manager) loadSigner(ctx context.Context) (*SigningKey, error) {
+	now := m.opts.Now()
 	row, err := m.q.GetSigningKeyByStatus(ctx, statusActive)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNoActiveKey
@@ -311,8 +349,11 @@ func (m *Manager) Signer(ctx context.Context) (*SigningKey, error) {
 	if !ok {
 		return nil, fmt.Errorf("keys: signing key %s has unsupported type", row.Kid)
 	}
-	m.signer, m.signerAt = &SigningKey{KID: row.Kid, Alg: row.Alg, Signer: signer}, now
-	return m.signer, nil
+	key := &SigningKey{KID: row.Kid, Alg: row.Alg, Signer: signer}
+	m.mu.Lock()
+	m.signer, m.signerAt = key, now
+	m.mu.Unlock()
+	return key, nil
 }
 
 // retiredWindow is how long a retired key stays published: the lifetime of
@@ -320,6 +361,13 @@ func (m *Manager) Signer(ctx context.Context) (*SigningKey, error) {
 // for cacheTTL after rotation), plus clock skew.
 func (m *Manager) retiredWindow() time.Duration {
 	return m.opts.AccessTokenTTL + cacheTTL + clockSkew
+}
+
+// reload drops the caches after a key change and loads the new signer at
+// once, outside any request's transaction, so token issuance never has to.
+func (m *Manager) reload(ctx context.Context) {
+	m.invalidate()
+	_, _ = m.loadSigner(ctx)
 }
 
 func (m *Manager) invalidate() {

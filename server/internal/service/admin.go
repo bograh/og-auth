@@ -1226,7 +1226,11 @@ func (s *Service) EnsureDashboardApp(ctx context.Context) error {
 
 // AllowedOrigins returns every origin any app allows for CORS (SEC-9).
 func (s *Service) AllowedOrigins(ctx context.Context) ([]string, error) {
-	origins, err := s.q.ListAllowedOrigins(ctx)
+	return s.allowedOrigins(ctx, s.q)
+}
+
+func (s *Service) allowedOrigins(ctx context.Context, q *dbgen.Queries) ([]string, error) {
+	origins, err := q.ListAllowedOrigins(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("service: list allowed origins: %w", err)
 	}

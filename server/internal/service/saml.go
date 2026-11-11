@@ -385,7 +385,7 @@ func (s *Service) resolveSAMLUser(ctx context.Context, meta RequestMeta, app dbg
 					}
 				}
 			case notFound(err):
-				md, err := s.preSignUp(ctx, app, "saml", email, meta)
+				md, err := s.preSignUp(ctx, t, app, "saml", email, meta)
 				if err != nil {
 					var se *Error
 					if errors.As(err, &se) && se.Code == "sign_up_denied" {

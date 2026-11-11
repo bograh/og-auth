@@ -132,7 +132,7 @@ func (s *Service) SignUp(ctx context.Context, meta RequestMeta, in SignUpInput) 
 	}
 	// EVT-5. Asked for every well-formed sign-up, existing address or not,
 	// so a refusal reveals nothing about which addresses have accounts.
-	publicMetadata, err := s.preSignUp(ctx, app, "password", email, meta)
+	publicMetadata, err := s.preSignUp(ctx, nil, app, "password", email, meta)
 	if err != nil {
 		return err
 	}
@@ -616,7 +616,8 @@ func (s *Service) UpdateProfile(ctx context.Context, meta RequestMeta, p *Princi
 
 // verifyCurrentPassword re-checks the caller's password for a sensitive
 // change, with the same throttling as sign-in.
-func (s *Service) verifyCurrentPassword(ctx context.Context, p *Principal, pw string) error {
+// q is the caller's: its transaction's when it has one.
+func (s *Service) verifyCurrentPassword(ctx context.Context, q *dbgen.Queries, p *Principal, pw string) error {
 	if err := forbidImpersonation(p); err != nil {
 		return err
 	}
@@ -624,7 +625,7 @@ func (s *Service) verifyCurrentPassword(ctx context.Context, p *Principal, pw st
 		return err
 	}
 	wrong := validationError(FieldError{Field: "current_password", Message: "That password is incorrect."})
-	cred, err := s.q.GetPasswordCredential(ctx, p.User.ID)
+	cred, err := q.GetPasswordCredential(ctx, p.User.ID)
 	if notFound(err) {
 		s.Hasher.VerifyDummy(ctx, pw)
 		return wrong
@@ -644,7 +645,7 @@ func (s *Service) verifyCurrentPassword(ctx context.Context, p *Principal, pw st
 // ChangePassword changes the caller's password and signs out their other
 // devices (USR-6, REV-3).
 func (s *Service) ChangePassword(ctx context.Context, meta RequestMeta, p *Principal, current, next string) error {
-	if err := s.verifyCurrentPassword(ctx, p, current); err != nil {
+	if err := s.verifyCurrentPassword(ctx, s.q, p, current); err != nil {
 		return err
 	}
 	if verr := s.checkNewPassword(ctx, "new_password", next); verr != nil {
@@ -678,7 +679,7 @@ func (s *Service) ChangeEmail(ctx context.Context, meta RequestMeta, p *Principa
 	if !ok {
 		return validationError(FieldError{Field: "new_email", Message: "Enter a valid email address."})
 	}
-	if err := s.verifyCurrentPassword(ctx, p, currentPassword); err != nil {
+	if err := s.verifyCurrentPassword(ctx, s.q, p, currentPassword); err != nil {
 		return err
 	}
 	if sameEmail(email, p.User.Email) {

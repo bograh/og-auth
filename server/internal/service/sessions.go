@@ -178,7 +178,7 @@ func (s *Service) signAccess(ctx context.Context, t *txScope, user dbgen.User, a
 		acr = "aal2"
 	}
 	// SES-9: the customer's pre_token hook may add claims.
-	custom, err := s.preTokenClaims(ctx, user, app, session, roles, perms)
+	custom, err := s.preTokenClaims(ctx, t.q, user, app, session, roles, perms)
 	if err != nil {
 		return "", 0, err
 	}
@@ -761,8 +761,10 @@ func (s *Service) enforceSessionLimit(ctx context.Context, t *txScope, meta Requ
 	}
 	if app.SessionLimitPolicy == "deny" {
 		// The sign-in rolls back; the refusal is still recorded.
-		s.audit(ctx, meta, auditEntry{Actor: userActor(user.ID), Action: "session.limit_reached", TargetType: "user",
-			TargetID: user.ID.String(), Result: resultDenied, Details: map[string]any{"app_id": app.ID, "limit": limit}})
+		t.onFinish(func(ctx context.Context) {
+			s.audit(ctx, meta, auditEntry{Actor: userActor(user.ID), Action: "session.limit_reached", TargetType: "user",
+				TargetID: user.ID.String(), Result: resultDenied, Details: map[string]any{"app_id": app.ID, "limit": limit}})
+		})
 		return errSessionLimit
 	}
 	for _, sid := range live[:len(live)-limit+1] {

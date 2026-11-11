@@ -140,7 +140,7 @@ func (s *Service) Reauthenticate(ctx context.Context, meta RequestMeta, p *Princ
 	err := s.inTx(ctx, func(t *txScope) error {
 		switch in.Method {
 		case stepUpPassword:
-			if err := s.verifyCurrentPassword(ctx, p, in.Password); err != nil {
+			if err := s.verifyCurrentPassword(ctx, t.q, p, in.Password); err != nil {
 				var se *Error
 				if asError(err, &se) && se.Status == http.StatusUnprocessableEntity {
 					return errReauthFailed
@@ -266,7 +266,7 @@ func (s *Service) signInByEmailProof(ctx context.Context, t *txScope, meta Reque
 		case !notFound(err):
 			return dbgen.User{}, fmt.Errorf("service: look up user: %w", err)
 		default:
-			md, err := s.preSignUp(ctx, app, method, email, meta)
+			md, err := s.preSignUp(ctx, t, app, method, email, meta)
 			if err != nil {
 				return dbgen.User{}, err
 			}
