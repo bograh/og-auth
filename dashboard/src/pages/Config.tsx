@@ -6,6 +6,7 @@ import { adminApi, ALL_SCOPES, DASHBOARD_APP_ID, errorMessage, formatDate, type 
 import { Badge, Button, Card, cell, ConfirmButton, Copyable, Dialog, Empty, ErrorNote, PageHeader, Table, TextArea, TextField } from "../ui";
 
 import { AppearanceButton } from "./Appearance";
+import { OidcClientButton } from "./OidcClient";
 
 const lines = (s: string) => s.split("\n").map((l) => l.trim()).filter(Boolean);
 
@@ -251,6 +252,7 @@ export function AppsPage() {
                 <Badge>{appTypes[a.type] ?? a.type}</Badge>
                 {(a.type === "oidc" || a.type === "m2m") && <ClientSecretButton app={a} />}
                 {(a.type === "spa" || a.type === "web") && <AppearanceButton app={a} />}
+                {a.type === "oidc" && <OidcClientButton app={a} />}
                 <Button onClick={() => setEditing(a)}>Edit</Button>
                 {a.id !== DASHBOARD_APP_ID && (
                   <ConfirmButton

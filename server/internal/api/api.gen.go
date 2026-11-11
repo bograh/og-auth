@@ -642,6 +642,24 @@ func (e OAuthTokenResponseTokenType) Valid() bool {
 	}
 }
 
+// Defines values for OIDCClientOptionsSubjectType.
+const (
+	OIDCClientOptionsSubjectTypePairwise OIDCClientOptionsSubjectType = "pairwise"
+	OIDCClientOptionsSubjectTypePublic   OIDCClientOptionsSubjectType = "public"
+)
+
+// Valid indicates whether the value is a known member of the OIDCClientOptionsSubjectType enum.
+func (e OIDCClientOptionsSubjectType) Valid() bool {
+	switch e {
+	case OIDCClientOptionsSubjectTypePairwise:
+		return true
+	case OIDCClientOptionsSubjectTypePublic:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for OperatorRole.
 const (
 	OperatorRoleAdmin   OperatorRole = "admin"
@@ -849,6 +867,45 @@ func (e UserStatus) Valid() bool {
 	case UserStatusLocked:
 		return true
 	case UserStatusUnverified:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for Oauth2RegisterClientJSONBodySubjectType.
+const (
+	Oauth2RegisterClientJSONBodySubjectTypePairwise Oauth2RegisterClientJSONBodySubjectType = "pairwise"
+	Oauth2RegisterClientJSONBodySubjectTypePublic   Oauth2RegisterClientJSONBodySubjectType = "public"
+)
+
+// Valid indicates whether the value is a known member of the Oauth2RegisterClientJSONBodySubjectType enum.
+func (e Oauth2RegisterClientJSONBodySubjectType) Valid() bool {
+	switch e {
+	case Oauth2RegisterClientJSONBodySubjectTypePairwise:
+		return true
+	case Oauth2RegisterClientJSONBodySubjectTypePublic:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for Oauth2RegisterClientJSONBodyTokenEndpointAuthMethod.
+const (
+	ClientSecretBasic Oauth2RegisterClientJSONBodyTokenEndpointAuthMethod = "client_secret_basic"
+	ClientSecretPost  Oauth2RegisterClientJSONBodyTokenEndpointAuthMethod = "client_secret_post"
+	None              Oauth2RegisterClientJSONBodyTokenEndpointAuthMethod = "none"
+)
+
+// Valid indicates whether the value is a known member of the Oauth2RegisterClientJSONBodyTokenEndpointAuthMethod enum.
+func (e Oauth2RegisterClientJSONBodyTokenEndpointAuthMethod) Valid() bool {
+	switch e {
+	case ClientSecretBasic:
+		return true
+	case ClientSecretPost:
+		return true
+	case None:
 		return true
 	default:
 		return false
@@ -1858,6 +1915,19 @@ type OAuthTokenResponse struct {
 // OAuthTokenResponseTokenType defines model for OAuthTokenResponse.TokenType.
 type OAuthTokenResponseTokenType string
 
+// OIDCClientOptions defines model for OIDCClientOptions.
+type OIDCClientOptions struct {
+	// BackchannelLogoutUri Receives a logout token (POST, form field logout_token) when one of the client's sessions ends.
+	BackchannelLogoutUri   *string   `json:"backchannel_logout_uri,omitempty"`
+	PostLogoutRedirectUris *[]string `json:"post_logout_redirect_uris,omitempty"`
+
+	// SubjectType pairwise gives this client its own stable ID for each user, instead of the user ID.
+	SubjectType *OIDCClientOptionsSubjectType `json:"subject_type,omitempty"`
+}
+
+// OIDCClientOptionsSubjectType pairwise gives this client its own stable ID for each user, instead of the user ID.
+type OIDCClientOptionsSubjectType string
+
 // OIDCSettings defines model for OIDCSettings.
 type OIDCSettings struct {
 	DiscoveryUrl string `json:"discovery_url"`
@@ -2718,9 +2788,14 @@ type Unprocessable = Problem
 
 // Oauth2AuthorizeParams defines parameters for Oauth2Authorize.
 type Oauth2AuthorizeParams struct {
-	ResponseType        *string `form:"response_type,omitempty" json:"response_type,omitempty"`
-	ClientId            string  `form:"client_id" json:"client_id"`
-	RedirectUri         string  `form:"redirect_uri" json:"redirect_uri"`
+	ResponseType *string `form:"response_type,omitempty" json:"response_type,omitempty"`
+	ClientId     string  `form:"client_id" json:"client_id"`
+
+	// RedirectUri Required unless request_uri is given.
+	RedirectUri *string `form:"redirect_uri,omitempty" json:"redirect_uri,omitempty"`
+
+	// RequestUri A pushed request's request_uri (RFC 9126); the other parameters then come from it.
+	RequestUri          *string `form:"request_uri,omitempty" json:"request_uri,omitempty"`
 	Scope               *string `form:"scope,omitempty" json:"scope,omitempty"`
 	State               *string `form:"state,omitempty" json:"state,omitempty"`
 	Nonce               *string `form:"nonce,omitempty" json:"nonce,omitempty"`
@@ -2728,6 +2803,65 @@ type Oauth2AuthorizeParams struct {
 	CodeChallengeMethod *string `form:"code_challenge_method,omitempty" json:"code_challenge_method,omitempty"`
 	Prompt              *string `form:"prompt,omitempty" json:"prompt,omitempty"`
 	MaxAge              *string `form:"max_age,omitempty" json:"max_age,omitempty"`
+}
+
+// Oauth2IntrospectFormdataBody defines parameters for Oauth2Introspect.
+type Oauth2IntrospectFormdataBody struct {
+	ClientId      *string `form:"client_id,omitempty" json:"client_id,omitempty"`
+	ClientSecret  *string `form:"client_secret,omitempty" json:"client_secret,omitempty"`
+	Token         string  `form:"token" json:"token"`
+	TokenTypeHint *string `form:"token_type_hint,omitempty" json:"token_type_hint,omitempty"`
+}
+
+// Oauth2LogoutParams defines parameters for Oauth2Logout.
+type Oauth2LogoutParams struct {
+	IdTokenHint           string  `form:"id_token_hint" json:"id_token_hint"`
+	ClientId              *string `form:"client_id,omitempty" json:"client_id,omitempty"`
+	PostLogoutRedirectUri *string `form:"post_logout_redirect_uri,omitempty" json:"post_logout_redirect_uri,omitempty"`
+	State                 *string `form:"state,omitempty" json:"state,omitempty"`
+}
+
+// Oauth2PushAuthorizationRequestFormdataBody defines parameters for Oauth2PushAuthorizationRequest.
+type Oauth2PushAuthorizationRequestFormdataBody struct {
+	ClientId            *string `form:"client_id,omitempty" json:"client_id,omitempty"`
+	ClientSecret        *string `form:"client_secret,omitempty" json:"client_secret,omitempty"`
+	CodeChallenge       string  `form:"code_challenge" json:"code_challenge"`
+	CodeChallengeMethod string  `form:"code_challenge_method" json:"code_challenge_method"`
+	MaxAge              *string `form:"max_age,omitempty" json:"max_age,omitempty"`
+	Nonce               *string `form:"nonce,omitempty" json:"nonce,omitempty"`
+	Prompt              *string `form:"prompt,omitempty" json:"prompt,omitempty"`
+	RedirectUri         string  `form:"redirect_uri" json:"redirect_uri"`
+	ResponseType        string  `form:"response_type" json:"response_type"`
+	Scope               string  `form:"scope" json:"scope"`
+	State               *string `form:"state,omitempty" json:"state,omitempty"`
+}
+
+// Oauth2RegisterClientJSONBody defines parameters for Oauth2RegisterClient.
+type Oauth2RegisterClientJSONBody struct {
+	BackchannelLogoutUri    *string                                              `json:"backchannel_logout_uri,omitempty"`
+	ClientName              *string                                              `json:"client_name,omitempty"`
+	GrantTypes              *[]string                                            `json:"grant_types,omitempty"`
+	PostLogoutRedirectUris  *[]string                                            `json:"post_logout_redirect_uris,omitempty"`
+	RedirectUris            []string                                             `json:"redirect_uris"`
+	ResponseTypes           *[]string                                            `json:"response_types,omitempty"`
+	SubjectType             *Oauth2RegisterClientJSONBodySubjectType             `json:"subject_type,omitempty"`
+	TokenEndpointAuthMethod *Oauth2RegisterClientJSONBodyTokenEndpointAuthMethod `json:"token_endpoint_auth_method,omitempty"`
+}
+
+// Oauth2RegisterClientJSONBodySubjectType defines parameters for Oauth2RegisterClient.
+type Oauth2RegisterClientJSONBodySubjectType string
+
+// Oauth2RegisterClientJSONBodyTokenEndpointAuthMethod defines parameters for Oauth2RegisterClient.
+type Oauth2RegisterClientJSONBodyTokenEndpointAuthMethod string
+
+// Oauth2RegisterClient201JSONResponseBody defines parameters for Oauth2RegisterClient.
+type Oauth2RegisterClient201JSONResponseBody struct {
+	ClientId              string                 `json:"client_id"`
+	ClientIdIssuedAt      int                    `json:"client_id_issued_at"`
+	ClientSecret          *string                `json:"client_secret,omitempty"`
+	ClientSecretExpiresAt *int                   `json:"client_secret_expires_at,omitempty"`
+	RedirectUris          []string               `json:"redirect_uris"`
+	AdditionalProperties  map[string]interface{} `json:"-"`
 }
 
 // SamlACSFormdataBody defines parameters for SamlACS.
@@ -2976,6 +3110,15 @@ type RefreshTokenParams struct {
 	XCSRFToken *CsrfToken `json:"X-CSRF-Token,omitempty"`
 }
 
+// Oauth2IntrospectFormdataRequestBody defines body for Oauth2Introspect for application/x-www-form-urlencoded ContentType.
+type Oauth2IntrospectFormdataRequestBody Oauth2IntrospectFormdataBody
+
+// Oauth2PushAuthorizationRequestFormdataRequestBody defines body for Oauth2PushAuthorizationRequest for application/x-www-form-urlencoded ContentType.
+type Oauth2PushAuthorizationRequestFormdataRequestBody Oauth2PushAuthorizationRequestFormdataBody
+
+// Oauth2RegisterClientJSONRequestBody defines body for Oauth2RegisterClient for application/json ContentType.
+type Oauth2RegisterClientJSONRequestBody Oauth2RegisterClientJSONBody
+
 // Oauth2RevokeFormdataRequestBody defines body for Oauth2Revoke for application/x-www-form-urlencoded ContentType.
 type Oauth2RevokeFormdataRequestBody = OAuthRevokeRequest
 
@@ -3032,6 +3175,9 @@ type AdminUpdateAppJSONRequestBody = AppUpdate
 
 // AdminSetAppAppearanceJSONRequestBody defines body for AdminSetAppAppearance for application/json ContentType.
 type AdminSetAppAppearanceJSONRequestBody = Appearance
+
+// AdminSetOIDCClientOptionsJSONRequestBody defines body for AdminSetOIDCClientOptions for application/json ContentType.
+type AdminSetOIDCClientOptionsJSONRequestBody = OIDCClientOptions
 
 // AdminCreateAuditSinkJSONRequestBody defines body for AdminCreateAuditSink for application/json ContentType.
 type AdminCreateAuditSinkJSONRequestBody = AuditSinkInput
@@ -3897,6 +4043,130 @@ func (a ScimUser) MarshalJSON() ([]byte, error) {
 	return json.Marshal(object)
 }
 
+// Getter for additional properties for Oauth2RegisterClient201JSONResponseBody. Returns the specified
+// element and whether it was found
+func (a Oauth2RegisterClient201JSONResponseBody) Get(fieldName string) (value interface{}, found bool) {
+	if a.AdditionalProperties != nil {
+		value, found = a.AdditionalProperties[fieldName]
+	}
+	return
+}
+
+// Setter for additional properties for Oauth2RegisterClient201JSONResponseBody
+func (a *Oauth2RegisterClient201JSONResponseBody) Set(fieldName string, value interface{}) {
+	if a.AdditionalProperties == nil {
+		a.AdditionalProperties = make(map[string]interface{})
+	}
+	a.AdditionalProperties[fieldName] = value
+}
+
+// Override default JSON handling for Oauth2RegisterClient201JSONResponseBody to handle AdditionalProperties
+func (a *Oauth2RegisterClient201JSONResponseBody) UnmarshalJSON(b []byte) error {
+	object := make(map[string]json.RawMessage)
+	err := json.Unmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["client_id"]; found {
+		err = json.Unmarshal(raw, &a.ClientId)
+		if err != nil {
+			return fmt.Errorf("error reading 'client_id': %w", err)
+		}
+		delete(object, "client_id")
+	}
+
+	if raw, found := object["client_id_issued_at"]; found {
+		err = json.Unmarshal(raw, &a.ClientIdIssuedAt)
+		if err != nil {
+			return fmt.Errorf("error reading 'client_id_issued_at': %w", err)
+		}
+		delete(object, "client_id_issued_at")
+	}
+
+	if raw, found := object["client_secret"]; found {
+		err = json.Unmarshal(raw, &a.ClientSecret)
+		if err != nil {
+			return fmt.Errorf("error reading 'client_secret': %w", err)
+		}
+		delete(object, "client_secret")
+	}
+
+	if raw, found := object["client_secret_expires_at"]; found {
+		err = json.Unmarshal(raw, &a.ClientSecretExpiresAt)
+		if err != nil {
+			return fmt.Errorf("error reading 'client_secret_expires_at': %w", err)
+		}
+		delete(object, "client_secret_expires_at")
+	}
+
+	if raw, found := object["redirect_uris"]; found {
+		err = json.Unmarshal(raw, &a.RedirectUris)
+		if err != nil {
+			return fmt.Errorf("error reading 'redirect_uris': %w", err)
+		}
+		delete(object, "redirect_uris")
+	}
+
+	if len(object) != 0 {
+		a.AdditionalProperties = make(map[string]interface{})
+		for fieldName, fieldBuf := range object {
+			var fieldVal interface{}
+			err := json.Unmarshal(fieldBuf, &fieldVal)
+			if err != nil {
+				return fmt.Errorf("error unmarshaling field %s: %w", fieldName, err)
+			}
+			a.AdditionalProperties[fieldName] = fieldVal
+		}
+	}
+	return nil
+}
+
+// Override default JSON handling for Oauth2RegisterClient201JSONResponseBody to handle AdditionalProperties
+func (a Oauth2RegisterClient201JSONResponseBody) MarshalJSON() ([]byte, error) {
+	var err error
+	object := make(map[string]json.RawMessage)
+
+	object["client_id"], err = json.Marshal(a.ClientId)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'client_id': %w", err)
+	}
+
+	object["client_id_issued_at"], err = json.Marshal(a.ClientIdIssuedAt)
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling 'client_id_issued_at': %w", err)
+	}
+
+	if a.ClientSecret != nil {
+		object["client_secret"], err = json.Marshal(a.ClientSecret)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'client_secret': %w", err)
+		}
+	}
+
+	if a.ClientSecretExpiresAt != nil {
+		object["client_secret_expires_at"], err = json.Marshal(a.ClientSecretExpiresAt)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'client_secret_expires_at': %w", err)
+		}
+	}
+
+	if a.RedirectUris != nil {
+		object["redirect_uris"], err = json.Marshal(a.RedirectUris)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'redirect_uris': %w", err)
+		}
+	}
+
+	for fieldName, field := range a.AdditionalProperties {
+		object[fieldName], err = json.Marshal(field)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling '%s': %w", fieldName, err)
+		}
+	}
+	return json.Marshal(object)
+}
+
 // AsAuthTokens returns the union data inside the AuthResult as a AuthTokens
 func (t AuthResult) AsAuthTokens() (AuthTokens, error) {
 	var body AuthTokens
@@ -4048,6 +4318,18 @@ type ServerInterface interface {
 	// Oauth2Authorize Start an authorization request
 	// (GET /oauth2/authorize)
 	Oauth2Authorize(w http.ResponseWriter, r *http.Request, params Oauth2AuthorizeParams)
+	// Oauth2Introspect Introspect a token (RFC 7662)
+	// (POST /oauth2/introspect)
+	Oauth2Introspect(w http.ResponseWriter, r *http.Request)
+	// Oauth2Logout RP-initiated logout
+	// (GET /oauth2/logout)
+	Oauth2Logout(w http.ResponseWriter, r *http.Request, params Oauth2LogoutParams)
+	// Oauth2PushAuthorizationRequest Push an authorization request (RFC 9126)
+	// (POST /oauth2/par)
+	Oauth2PushAuthorizationRequest(w http.ResponseWriter, r *http.Request)
+	// Oauth2RegisterClient Register a relying party (RFC 7591)
+	// (POST /oauth2/register)
+	Oauth2RegisterClient(w http.ResponseWriter, r *http.Request)
 	// Oauth2Revoke Revoke a token (RFC 7009)
 	// (POST /oauth2/revoke)
 	Oauth2Revoke(w http.ResponseWriter, r *http.Request)
@@ -4159,6 +4441,12 @@ type ServerInterface interface {
 	// AdminRotateClientSecret Issue a relying party a new client secret
 	// (POST /v1/admin/apps/{app_id}/client-secret)
 	AdminRotateClientSecret(w http.ResponseWriter, r *http.Request, appId AppId)
+	// AdminGetOIDCClientOptions Get a relying party's protocol options
+	// (GET /v1/admin/apps/{app_id}/oidc-client)
+	AdminGetOIDCClientOptions(w http.ResponseWriter, r *http.Request, appId AppId)
+	// AdminSetOIDCClientOptions Set a relying party's protocol options
+	// (PUT /v1/admin/apps/{app_id}/oidc-client)
+	AdminSetOIDCClientOptions(w http.ResponseWriter, r *http.Request, appId AppId)
 	// AdminListAuditEvents Query the audit log
 	// (GET /v1/admin/audit-events)
 	AdminListAuditEvents(w http.ResponseWriter, r *http.Request, params AdminListAuditEventsParams)
@@ -4627,6 +4915,30 @@ func (_ Unimplemented) Oauth2Authorize(w http.ResponseWriter, r *http.Request, p
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// Oauth2Introspect Introspect a token (RFC 7662)
+// (POST /oauth2/introspect)
+func (_ Unimplemented) Oauth2Introspect(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Oauth2Logout RP-initiated logout
+// (GET /oauth2/logout)
+func (_ Unimplemented) Oauth2Logout(w http.ResponseWriter, r *http.Request, params Oauth2LogoutParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Oauth2PushAuthorizationRequest Push an authorization request (RFC 9126)
+// (POST /oauth2/par)
+func (_ Unimplemented) Oauth2PushAuthorizationRequest(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Oauth2RegisterClient Register a relying party (RFC 7591)
+// (POST /oauth2/register)
+func (_ Unimplemented) Oauth2RegisterClient(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // Oauth2Revoke Revoke a token (RFC 7009)
 // (POST /oauth2/revoke)
 func (_ Unimplemented) Oauth2Revoke(w http.ResponseWriter, r *http.Request) {
@@ -4846,6 +5158,18 @@ func (_ Unimplemented) AdminSetAppAppearance(w http.ResponseWriter, r *http.Requ
 // AdminRotateClientSecret Issue a relying party a new client secret
 // (POST /v1/admin/apps/{app_id}/client-secret)
 func (_ Unimplemented) AdminRotateClientSecret(w http.ResponseWriter, r *http.Request, appId AppId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminGetOIDCClientOptions Get a relying party's protocol options
+// (GET /v1/admin/apps/{app_id}/oidc-client)
+func (_ Unimplemented) AdminGetOIDCClientOptions(w http.ResponseWriter, r *http.Request, appId AppId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminSetOIDCClientOptions Set a relying party's protocol options
+// (PUT /v1/admin/apps/{app_id}/oidc-client)
+func (_ Unimplemented) AdminSetOIDCClientOptions(w http.ResponseWriter, r *http.Request, appId AppId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -5811,15 +6135,28 @@ func (siw *ServerInterfaceWrapper) Oauth2Authorize(w http.ResponseWriter, r *htt
 		return
 	}
 
-	// ------------- Required query parameter "redirect_uri" -------------
+	// ------------- Optional query parameter "redirect_uri" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", true, true, "redirect_uri", r.URL.Query(), &params.RedirectUri, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "redirect_uri", r.URL.Query(), &params.RedirectUri, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "redirect_uri"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "redirect_uri", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "request_uri" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "request_uri", r.URL.Query(), &params.RequestUri, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "request_uri"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "request_uri", Err: err})
 		}
 		return
 	}
@@ -5917,6 +6254,120 @@ func (siw *ServerInterfaceWrapper) Oauth2Authorize(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.Oauth2Authorize(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// Oauth2Introspect operation middleware
+func (siw *ServerInterfaceWrapper) Oauth2Introspect(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.Oauth2Introspect(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// Oauth2Logout operation middleware
+func (siw *ServerInterfaceWrapper) Oauth2Logout(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params Oauth2LogoutParams
+
+	// ------------- Required query parameter "id_token_hint" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "id_token_hint", r.URL.Query(), &params.IdTokenHint, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "id_token_hint"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id_token_hint", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "client_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "client_id", r.URL.Query(), &params.ClientId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "client_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "client_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "post_logout_redirect_uri" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "post_logout_redirect_uri", r.URL.Query(), &params.PostLogoutRedirectUri, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "post_logout_redirect_uri"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "post_logout_redirect_uri", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "state" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "state", r.URL.Query(), &params.State, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "state"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "state", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.Oauth2Logout(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// Oauth2PushAuthorizationRequest operation middleware
+func (siw *ServerInterfaceWrapper) Oauth2PushAuthorizationRequest(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.Oauth2PushAuthorizationRequest(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// Oauth2RegisterClient operation middleware
+func (siw *ServerInterfaceWrapper) Oauth2RegisterClient(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.Oauth2RegisterClient(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -6827,6 +7278,58 @@ func (siw *ServerInterfaceWrapper) AdminRotateClientSecret(w http.ResponseWriter
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AdminRotateClientSecret(w, r, appId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminGetOIDCClientOptions operation middleware
+func (siw *ServerInterfaceWrapper) AdminGetOIDCClientOptions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "app_id" -------------
+	var appId AppId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "app_id", chi.URLParam(r, "app_id"), &appId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "app_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminGetOIDCClientOptions(w, r, appId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminSetOIDCClientOptions operation middleware
+func (siw *ServerInterfaceWrapper) AdminSetOIDCClientOptions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "app_id" -------------
+	var appId AppId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "app_id", chi.URLParam(r, "app_id"), &appId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "app_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminSetOIDCClientOptions(w, r, appId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -10831,6 +11334,24 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/oauth2/revoke", wrapper.Oauth2Revoke)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/oauth2/par", wrapper.Oauth2PushAuthorizationRequest)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/oauth2/register", wrapper.Oauth2RegisterClient)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/oauth2/introspect", wrapper.Oauth2Introspect)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/oauth2/logout", wrapper.Oauth2Logout)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/admin/apps/{app_id}/oidc-client", wrapper.AdminGetOIDCClientOptions)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/v1/admin/apps/{app_id}/oidc-client", wrapper.AdminSetOIDCClientOptions)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/oauth2/requests/{request_id}", wrapper.GetAuthorizationRequest)

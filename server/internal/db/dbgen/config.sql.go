@@ -201,7 +201,7 @@ INSERT INTO apps (id, project_id, name, type, redirect_uris, allowed_origins, to
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
         $9, COALESCE($10, 'evict_oldest'),
         COALESCE($11, 'optional'), $12, $13, $14, $14)
-RETURNING id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id, max_sessions, session_limit_policy, mfa_policy, audience, allowed_scopes, appearance
+RETURNING id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id, max_sessions, session_limit_policy, mfa_policy, audience, allowed_scopes, appearance, subject_type, post_logout_redirect_uris, backchannel_logout_uri
 `
 
 type CreateAppParams struct {
@@ -257,6 +257,9 @@ func (q *Queries) CreateApp(ctx context.Context, arg CreateAppParams) (App, erro
 		&i.Audience,
 		&i.AllowedScopes,
 		&i.Appearance,
+		&i.SubjectType,
+		&i.PostLogoutRedirectUris,
+		&i.BackchannelLogoutUri,
 	)
 	return i, err
 }
@@ -637,7 +640,7 @@ func (q *Queries) GetApiKeyByPrefix(ctx context.Context, prefix string) (ApiKey,
 }
 
 const getApp = `-- name: GetApp :one
-SELECT id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id, max_sessions, session_limit_policy, mfa_policy, audience, allowed_scopes, appearance FROM apps WHERE id = $1
+SELECT id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id, max_sessions, session_limit_policy, mfa_policy, audience, allowed_scopes, appearance, subject_type, post_logout_redirect_uris, backchannel_logout_uri FROM apps WHERE id = $1
 `
 
 // Public flows start from an app ID, and the app decides the project. Admin
@@ -663,6 +666,9 @@ func (q *Queries) GetApp(ctx context.Context, id uuid.UUID) (App, error) {
 		&i.Audience,
 		&i.AllowedScopes,
 		&i.Appearance,
+		&i.SubjectType,
+		&i.PostLogoutRedirectUris,
+		&i.BackchannelLogoutUri,
 	)
 	return i, err
 }
@@ -834,7 +840,7 @@ func (q *Queries) GetProject(ctx context.Context, id uuid.UUID) (Project, error)
 }
 
 const getProjectApp = `-- name: GetProjectApp :one
-SELECT id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id, max_sessions, session_limit_policy, mfa_policy, audience, allowed_scopes, appearance FROM apps WHERE id = $1 AND project_id = $2
+SELECT id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id, max_sessions, session_limit_policy, mfa_policy, audience, allowed_scopes, appearance, subject_type, post_logout_redirect_uris, backchannel_logout_uri FROM apps WHERE id = $1 AND project_id = $2
 `
 
 type GetProjectAppParams struct {
@@ -863,6 +869,9 @@ func (q *Queries) GetProjectApp(ctx context.Context, arg GetProjectAppParams) (A
 		&i.Audience,
 		&i.AllowedScopes,
 		&i.Appearance,
+		&i.SubjectType,
+		&i.PostLogoutRedirectUris,
+		&i.BackchannelLogoutUri,
 	)
 	return i, err
 }
@@ -1117,7 +1126,7 @@ func (q *Queries) ListApiKeys(ctx context.Context, projectID uuid.UUID) ([]ApiKe
 }
 
 const listApps = `-- name: ListApps :many
-SELECT id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id, max_sessions, session_limit_policy, mfa_policy, audience, allowed_scopes, appearance FROM apps WHERE project_id = $1 ORDER BY created_at
+SELECT id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id, max_sessions, session_limit_policy, mfa_policy, audience, allowed_scopes, appearance, subject_type, post_logout_redirect_uris, backchannel_logout_uri FROM apps WHERE project_id = $1 ORDER BY created_at
 `
 
 func (q *Queries) ListApps(ctx context.Context, projectID uuid.UUID) ([]App, error) {
@@ -1147,6 +1156,9 @@ func (q *Queries) ListApps(ctx context.Context, projectID uuid.UUID) ([]App, err
 			&i.Audience,
 			&i.AllowedScopes,
 			&i.Appearance,
+			&i.SubjectType,
+			&i.PostLogoutRedirectUris,
+			&i.BackchannelLogoutUri,
 		); err != nil {
 			return nil, err
 		}
@@ -1637,7 +1649,7 @@ func (q *Queries) SSOEnforcedForDomain(ctx context.Context, arg SSOEnforcedForDo
 }
 
 const setAppAppearance = `-- name: SetAppAppearance :one
-UPDATE apps SET appearance = $1, updated_at = $2 WHERE id = $3 AND project_id = $4 RETURNING id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id, max_sessions, session_limit_policy, mfa_policy, audience, allowed_scopes, appearance
+UPDATE apps SET appearance = $1, updated_at = $2 WHERE id = $3 AND project_id = $4 RETURNING id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id, max_sessions, session_limit_policy, mfa_policy, audience, allowed_scopes, appearance, subject_type, post_logout_redirect_uris, backchannel_logout_uri
 `
 
 type SetAppAppearanceParams struct {
@@ -1673,6 +1685,9 @@ func (q *Queries) SetAppAppearance(ctx context.Context, arg SetAppAppearancePara
 		&i.Audience,
 		&i.AllowedScopes,
 		&i.Appearance,
+		&i.SubjectType,
+		&i.PostLogoutRedirectUris,
+		&i.BackchannelLogoutUri,
 	)
 	return i, err
 }
@@ -1757,6 +1772,57 @@ func (q *Queries) SetAuditSinkEnabled(ctx context.Context, arg SetAuditSinkEnabl
 		&i.LastError,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const setOIDCClientOptions = `-- name: SetOIDCClientOptions :one
+UPDATE apps SET subject_type = $1, post_logout_redirect_uris = $2,
+    backchannel_logout_uri = $3, updated_at = $4
+WHERE id = $5 AND project_id = $6 AND type = 'oidc'
+RETURNING id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id, max_sessions, session_limit_policy, mfa_policy, audience, allowed_scopes, appearance, subject_type, post_logout_redirect_uris, backchannel_logout_uri
+`
+
+type SetOIDCClientOptionsParams struct {
+	SubjectType            string
+	PostLogoutRedirectUris []string
+	BackchannelLogoutUri   *string
+	Now                    time.Time
+	ID                     uuid.UUID
+	ProjectID              uuid.UUID
+}
+
+func (q *Queries) SetOIDCClientOptions(ctx context.Context, arg SetOIDCClientOptionsParams) (App, error) {
+	row := q.db.QueryRow(ctx, setOIDCClientOptions,
+		arg.SubjectType,
+		arg.PostLogoutRedirectUris,
+		arg.BackchannelLogoutUri,
+		arg.Now,
+		arg.ID,
+		arg.ProjectID,
+	)
+	var i App
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Type,
+		&i.RedirectUris,
+		&i.AllowedOrigins,
+		&i.TokenSettings,
+		&i.ClientSecretHash,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AppUrl,
+		&i.ProjectID,
+		&i.MaxSessions,
+		&i.SessionLimitPolicy,
+		&i.MfaPolicy,
+		&i.Audience,
+		&i.AllowedScopes,
+		&i.Appearance,
+		&i.SubjectType,
+		&i.PostLogoutRedirectUris,
+		&i.BackchannelLogoutUri,
 	)
 	return i, err
 }
@@ -1920,7 +1986,7 @@ UPDATE apps SET
     allowed_scopes  = COALESCE($13::text[], allowed_scopes),
     updated_at      = $14
 WHERE id = $15 AND project_id = $16
-RETURNING id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id, max_sessions, session_limit_policy, mfa_policy, audience, allowed_scopes, appearance
+RETURNING id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id, max_sessions, session_limit_policy, mfa_policy, audience, allowed_scopes, appearance, subject_type, post_logout_redirect_uris, backchannel_logout_uri
 `
 
 type UpdateAppParams struct {
@@ -1980,6 +2046,9 @@ func (q *Queries) UpdateApp(ctx context.Context, arg UpdateAppParams) (App, erro
 		&i.Audience,
 		&i.AllowedScopes,
 		&i.Appearance,
+		&i.SubjectType,
+		&i.PostLogoutRedirectUris,
+		&i.BackchannelLogoutUri,
 	)
 	return i, err
 }
@@ -2143,7 +2212,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)
 ON CONFLICT (id) DO UPDATE
 SET redirect_uris = EXCLUDED.redirect_uris, allowed_origins = EXCLUDED.allowed_origins,
     app_url = EXCLUDED.app_url, updated_at = EXCLUDED.updated_at
-RETURNING id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id, max_sessions, session_limit_policy, mfa_policy, audience, allowed_scopes, appearance
+RETURNING id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id, max_sessions, session_limit_policy, mfa_policy, audience, allowed_scopes, appearance, subject_type, post_logout_redirect_uris, backchannel_logout_uri
 `
 
 type UpsertAppParams struct {
@@ -2190,6 +2259,9 @@ func (q *Queries) UpsertApp(ctx context.Context, arg UpsertAppParams) (App, erro
 		&i.Audience,
 		&i.AllowedScopes,
 		&i.Appearance,
+		&i.SubjectType,
+		&i.PostLogoutRedirectUris,
+		&i.BackchannelLogoutUri,
 	)
 	return i, err
 }

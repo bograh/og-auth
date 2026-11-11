@@ -2137,6 +2137,120 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/oauth2/par": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Push an authorization request (RFC 9126)
+         * @description The authorization request's parameters, posted by the client with
+         *     its credentials (as at the token endpoint). The answer's
+         *     `request_uri` goes to `/oauth2/authorize` with `client_id`; it works
+         *     once, within `expires_in` seconds.
+         */
+        post: operations["oauth2PushAuthorizationRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth2/register": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Register a relying party (RFC 7591)
+         * @description Dynamic client registration with an initial access token: an Admin
+         *     API key with `apps:write`, sent as a bearer token. The client is
+         *     created in the key's project. Manage it afterwards through the Admin
+         *     API.
+         */
+        post: operations["oauth2RegisterClient"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth2/introspect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Introspect a token (RFC 7662)
+         * @description For confidential relying parties, authenticated like the token
+         *     endpoint. Only the client's own live access and refresh tokens are
+         *     active; every other token answers `{"active": false}`.
+         */
+        post: operations["oauth2Introspect"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth2/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * RP-initiated logout
+         * @description OpenID Connect RP-Initiated Logout 1.0. `id_token_hint` (required)
+         *     names the session to end; the browser then goes to
+         *     `post_logout_redirect_uri` if it is registered for the client
+         *     (with `state`), or sees a signed-out page.
+         */
+        get: operations["oauth2Logout"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/apps/{app_id}/oidc-client": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                app_id: components["parameters"]["AppId"];
+            };
+            cookie?: never;
+        };
+        /** Get a relying party's protocol options */
+        get: operations["adminGetOIDCClientOptions"];
+        /**
+         * Set a relying party's protocol options
+         * @description For apps of type `oidc`. Scope `apps:write`.
+         */
+        put: operations["adminSetOIDCClientOptions"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/oauth2/requests/{request_id}": {
         parameters: {
             query?: never;
@@ -3764,6 +3878,16 @@ export interface components {
                 email?: string;
                 message: string;
             }[];
+        };
+        OIDCClientOptions: {
+            /**
+             * @description pairwise gives this client its own stable ID for each user, instead of the user ID.
+             * @enum {string}
+             */
+            subject_type?: "public" | "pairwise";
+            post_logout_redirect_uris?: string[];
+            /** @description Receives a logout token (POST, form field logout_token) when one of the client's sessions ends. */
+            backchannel_logout_uri?: string | null;
         };
         ProjectIssuer: {
             own_issuer: boolean;
@@ -7569,7 +7693,10 @@ export interface operations {
             query: {
                 response_type?: string;
                 client_id: string;
-                redirect_uri: string;
+                /** @description Required unless request_uri is given. */
+                redirect_uri?: string;
+                /** @description A pushed request's request_uri (RFC 9126); the other parameters then come from it. */
+                request_uri?: string;
                 scope?: string;
                 state?: string;
                 nonce?: string;
@@ -7725,6 +7852,262 @@ export interface operations {
                     "application/json": components["schemas"]["OAuthError"];
                 };
             };
+        };
+    };
+    oauth2PushAuthorizationRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    client_id?: string;
+                    client_secret?: string;
+                    response_type: string;
+                    redirect_uri: string;
+                    scope: string;
+                    state?: string;
+                    nonce?: string;
+                    code_challenge: string;
+                    code_challenge_method: string;
+                    prompt?: string;
+                    max_age?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The request is stored. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        request_uri: string;
+                        expires_in: number;
+                    };
+                };
+            };
+            /** @description The request is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthError"];
+                };
+            };
+            /** @description Client authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthError"];
+                };
+            };
+        };
+    };
+    oauth2RegisterClient: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    redirect_uris: string[];
+                    client_name?: string;
+                    /** @enum {string} */
+                    token_endpoint_auth_method?: "client_secret_basic" | "client_secret_post" | "none";
+                    grant_types?: string[];
+                    response_types?: string[];
+                    /** @enum {string} */
+                    subject_type?: "public" | "pairwise";
+                    post_logout_redirect_uris?: string[];
+                    backchannel_logout_uri?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The registered client. The secret is shown once. */
+            201: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        client_id: string;
+                        client_secret?: string;
+                        client_id_issued_at: number;
+                        client_secret_expires_at?: number;
+                        redirect_uris: string[];
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Invalid metadata. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthError"];
+                };
+            };
+            /** @description No valid initial access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthError"];
+                };
+            };
+        };
+    };
+    oauth2Introspect: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    token: string;
+                    token_type_hint?: string;
+                    client_id?: string;
+                    client_secret?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The token's state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        active: boolean;
+                        scope?: string;
+                        client_id?: string;
+                        sub?: string;
+                        token_type?: string;
+                        exp?: number;
+                        iat?: number;
+                        iss?: string;
+                        aud?: string;
+                        sid?: string;
+                    };
+                };
+            };
+            /** @description Client authentication failed. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthError"];
+                };
+            };
+        };
+    };
+    oauth2Logout: {
+        parameters: {
+            query: {
+                id_token_hint: string;
+                client_id?: string;
+                post_logout_redirect_uri?: string;
+                state?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Signed out (an HTML page). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description To the relying party. */
+            303: {
+                headers: {
+                    Location: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    adminGetOIDCClientOptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                app_id: components["parameters"]["AppId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Options. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OIDCClientOptions"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    adminSetOIDCClientOptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                app_id: components["parameters"]["AppId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OIDCClientOptions"];
+            };
+        };
+        responses: {
+            /** @description Options. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OIDCClientOptions"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Unprocessable"];
         };
     };
     getAuthorizationRequest: {

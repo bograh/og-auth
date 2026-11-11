@@ -67,32 +67,6 @@ Severity:
   2. Swift (ASWebAuthenticationSession, Keychain) needs macOS runners,
      which cost 10x the Linux rate on private repositories.
 
-### GAP-025: OIDC provider gaps
-
-- **Severity:** Low
-- **PRD:** AUTH-13.
-- **Status:** The core profile is done: code plus PKCE, discovery, JWKS,
-  userinfo and revocation. The following are not supported:
-  - **`prompt=none` (silent sign-in).** It returns `login_required`. The
-    provider keeps no browser session of its own, because the portal holds
-    it.
-  - **Logout.** There is no RP-initiated, front-channel or back-channel
-    logout. Relying parties can revoke their own tokens, and users can
-    disconnect an app.
-  - **Pairwise subject identifiers.** `sub` is the user ID, the same for
-    every relying party.
-  - **Advanced requests.** Dynamic client registration, request objects
-    (JAR), pushed authorization requests (PAR) and the `claims`
-    parameter.
-  - **Token introspection for relying parties.** Admin API introspection
-    works, but it isn't an RFC 7662 endpoint for relying parties.
-- **Next steps:**
-  1. Silent sign-in: have the portal answer a hidden-iframe or
-     top-level `prompt=none` round trip from its own session.
-  2. Add `end_session_endpoint`, and back-channel logout tokens sent
-     through the webhook delivery client.
-  3. Offer pairwise `sub` as a per-client setting.
-
 ### GAP-026: SAML service provider gaps
 
 - **Severity:** Low
@@ -173,6 +147,20 @@ Severity:
   session-bound enrollment endpoint).
 
 ## Closed
+
+### GAP-025: OIDC provider gaps
+
+Closed in the Low-gaps work. Added: `prompt=none` through the portal
+(`login_required`, `consent_required`, `interaction_required`); RP-
+initiated logout (`/oauth2/logout`) and back-channel logout tokens for
+every way a relying party's session ends; pairwise subject identifiers per
+client; RFC 7662 introspection for confidential clients; pushed
+authorization requests (RFC 9126); and dynamic registration (RFC 7591) with
+an API key as the initial access token. Per-project issuers came with
+GAP-022. Deliberately not supported, and stated in discovery: request
+objects (JAR) and the `claims` parameter, since PAR and scopes cover them;
+RFC 7592 client management (the Admin API does it). See [oidc-
+provider.md](oidc-provider.md).
 
 ### GAP-031: Hosted pages are not brandable
 

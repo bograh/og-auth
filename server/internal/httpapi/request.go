@@ -452,7 +452,7 @@ func publicCORS(path string) bool {
 	switch {
 	case strings.HasSuffix(path, "/.well-known/jwks.json"), strings.HasSuffix(path, "/.well-known/openid-configuration"):
 		return true
-	case path == "/oauth2/token", path == "/oauth2/userinfo", path == "/oauth2/revoke":
+	case path == "/oauth2/token", path == "/oauth2/userinfo", path == "/oauth2/revoke", path == "/oauth2/introspect", path == "/oauth2/par":
 		return true
 	}
 	return false

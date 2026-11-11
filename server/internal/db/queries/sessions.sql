@@ -159,3 +159,18 @@ FOR UPDATE;
 -- after a session was last used.
 UPDATE sessions SET ip = NULL, geo = NULL
 WHERE last_active_at < @before AND (ip IS NOT NULL OR geo IS NOT NULL);
+
+-- name: ListPendingBackchannelLogouts :many
+-- Revoked relying-party sessions whose app wants back-channel logout and
+-- hasn't been told yet. Recent revocations only: older ones are moot.
+SELECT s.id, s.user_id, s.project_id, s.app_id, s.logout_attempts, a.backchannel_logout_uri, a.subject_type
+FROM sessions s JOIN apps a ON a.id = s.app_id
+WHERE s.scopes IS NOT NULL AND s.revoked_at IS NOT NULL AND s.logout_notified_at IS NULL
+  AND s.revoked_at > @since AND a.backchannel_logout_uri IS NOT NULL
+ORDER BY s.revoked_at
+LIMIT @lim;
+
+-- name: MarkBackchannelLogout :exec
+UPDATE sessions SET logout_attempts = logout_attempts + 1,
+    logout_notified_at = CASE WHEN @done::bool THEN @now::timestamptz ELSE NULL END
+WHERE id = @id;

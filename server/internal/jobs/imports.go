@@ -61,3 +61,30 @@ func (w *importWorker) Work(ctx context.Context, job *river.Job[ImportArgs]) err
 	}
 	return err
 }
+
+// LogoutArgs is the periodic back-channel logout run (OIDC Back-Channel
+// Logout): relying parties hear about their ended sessions within seconds.
+type LogoutArgs struct{}
+
+// Kind implements river.JobArgs.
+func (LogoutArgs) Kind() string { return "backchannel_logout" }
+
+const logoutInterval = 3 * time.Second
+
+// BackchannelLogouts sends logout tokens; the service implements it.
+type BackchannelLogouts interface {
+	RunBackchannelLogouts(ctx context.Context) (int, error)
+}
+
+type logoutWorker struct {
+	river.WorkerDefaults[LogoutArgs]
+	deps Deps
+}
+
+func (w *logoutWorker) Work(ctx context.Context, _ *river.Job[LogoutArgs]) error {
+	if w.deps.Logouts == nil {
+		return nil
+	}
+	_, err := w.deps.Logouts.RunBackchannelLogouts(ctx)
+	return err
+}

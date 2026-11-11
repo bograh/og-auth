@@ -315,3 +315,9 @@ WHERE id = @id AND project_id = @project_id;
 
 -- name: SetAppAppearance :one
 UPDATE apps SET appearance = @appearance, updated_at = @now WHERE id = @id AND project_id = @project_id RETURNING *;
+
+-- name: SetOIDCClientOptions :one
+UPDATE apps SET subject_type = @subject_type, post_logout_redirect_uris = @post_logout_redirect_uris,
+    backchannel_logout_uri = sqlc.narg('backchannel_logout_uri'), updated_at = @now
+WHERE id = @id AND project_id = @project_id AND type = 'oidc'
+RETURNING *;

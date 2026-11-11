@@ -369,3 +369,84 @@ func (s *Service) SigningAlg(ctx context.Context, project uuid.UUID) (string, er
 	}
 	return key.Alg, nil
 }
+
+// IDTokenHint is what an ID token tells the logout endpoint.
+type IDTokenHint struct {
+	Subject   string
+	Audience  uuid.UUID
+	SessionID uuid.UUID
+	ProjectID uuid.UUID
+}
+
+// maxHintAge bounds how old an id_token_hint may be. Expired hints are
+// accepted (logout often comes long after sign-in), ancient ones are not.
+const maxHintAge = 90 * 24 * time.Hour
+
+// VerifyIDTokenHint checks an ID token this server issued, for
+// RP-initiated logout: signature, type, issuer and age. Its expiry is not
+// checked: OpenID Connect RP-Initiated Logout allows expired hints.
+func (s *Service) VerifyIDTokenHint(ctx context.Context, token string) (*IDTokenHint, error) {
+	parsed, err := jwt.ParseSigned(token, allowedAlgs)
+	if err != nil || len(parsed.Headers) != 1 {
+		return nil, ErrInvalid
+	}
+	header := parsed.Headers[0]
+	if typ, _ := header.ExtraHeaders[jose.HeaderType].(string); typ != "JWT" || header.KeyID == "" {
+		return nil, ErrInvalid
+	}
+	jwk, ring, found, err := s.keys.Lookup(ctx, header.KeyID)
+	if err != nil {
+		return nil, fmt.Errorf("accesstoken: load keys: %w", err)
+	}
+	if !found || jwk.Algorithm != header.Algorithm {
+		return nil, ErrInvalid
+	}
+	var c struct {
+		jwt.Claims
+		SessionID string `json:"sid"`
+	}
+	if err := parsed.Claims(jwk.Key, &c); err != nil {
+		return nil, ErrInvalid
+	}
+	if !slices.Contains(s.ringIssuers(ctx, ring), c.Issuer) || c.IssuedAt == nil || s.now().Sub(c.IssuedAt.Time()) > maxHintAge || len(c.Audience) != 1 {
+		return nil, ErrInvalid
+	}
+	aud, err1 := uuid.Parse(c.Audience[0])
+	sid, err2 := uuid.Parse(c.SessionID)
+	if err1 != nil || err2 != nil {
+		return nil, ErrInvalid
+	}
+	out := &IDTokenHint{Subject: c.Subject, Audience: aud, SessionID: sid}
+	if ring != keys.Shared {
+		out.ProjectID = ring
+	}
+	return out, nil
+}
+
+// LogoutToken is an OpenID Connect Back-Channel Logout token.
+type LogoutToken struct {
+	Subject   string
+	Audience  uuid.UUID
+	SessionID uuid.UUID
+	ProjectID uuid.UUID
+}
+
+// IssueLogoutToken signs a logout token (OIDC Back-Channel Logout §2.4):
+// typ logout+jwt, the back-channel logout event, and no nonce.
+func (s *Service) IssueLogoutToken(ctx context.Context, t LogoutToken) (string, error) {
+	signer, issuer, err := s.newSigner(ctx, t.ProjectID, "logout+jwt")
+	if err != nil {
+		return "", err
+	}
+	now := s.now()
+	claims := map[string]any{
+		"iss": issuer, "sub": t.Subject, "aud": t.Audience.String(), "iat": now.Unix(), "exp": now.Add(2 * time.Minute).Unix(),
+		"jti": uuid.NewString(), "sid": t.SessionID.String(),
+		"events": map[string]any{"http://schemas.openid.net/event/backchannel-logout": map[string]any{}},
+	}
+	token, err := jwt.Signed(signer).Claims(claims).Serialize()
+	if err != nil {
+		return "", fmt.Errorf("accesstoken: sign logout token: %w", err)
+	}
+	return token, nil
+}

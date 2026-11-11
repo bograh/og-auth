@@ -82,6 +82,8 @@ type Deps struct {
 	StreamInterval, StreamLag time.Duration
 	// Importer runs background user imports.
 	Importer Importer
+	// Logouts announces ended sessions to relying parties.
+	Logouts BackchannelLogouts
 }
 
 // Runner owns the River client.
@@ -112,6 +114,7 @@ func New(deps Deps, work bool) (*Runner, error) {
 	river.AddWorker(workers, &dispatchWorker{deps: deps})
 	river.AddWorker(workers, &deliverWorker{deps: deps, client: webhook.NewClient(deps.AllowPrivateWebhooks, deliveryTimeout)})
 	river.AddWorker(workers, &importWorker{deps: deps})
+	river.AddWorker(workers, &logoutWorker{deps: deps})
 	river.AddWorker(workers, &streamWorker{deps: deps, client: webhook.NewClient(deps.AllowPrivateWebhooks, deliveryTimeout)})
 
 	cfg := &river.Config{Workers: workers, Logger: deps.Logger, JobTimeout: time.Minute}
@@ -126,6 +129,8 @@ func New(deps Deps, work bool) (*Runner, error) {
 				&river.PeriodicJobOpts{RunOnStart: true}),
 			river.NewPeriodicJob(river.PeriodicInterval(max(deps.StreamInterval, time.Second)),
 				func() (river.JobArgs, *river.InsertOpts) { return StreamArgs{}, nil }, nil),
+			river.NewPeriodicJob(river.PeriodicInterval(logoutInterval),
+				func() (river.JobArgs, *river.InsertOpts) { return LogoutArgs{}, nil }, nil),
 		}
 	}
 	client, err := river.NewClient(riverpgxv5.New(deps.Pool), cfg)

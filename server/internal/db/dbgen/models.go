@@ -25,23 +25,26 @@ type ApiKey struct {
 }
 
 type App struct {
-	ID                 uuid.UUID
-	Name               string
-	Type               string
-	RedirectUris       []string
-	AllowedOrigins     []string
-	TokenSettings      []byte
-	ClientSecretHash   []byte
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
-	AppUrl             *string
-	ProjectID          uuid.UUID
-	MaxSessions        *int32
-	SessionLimitPolicy string
-	MfaPolicy          string
-	Audience           *string
-	AllowedScopes      []string
-	Appearance         []byte
+	ID                     uuid.UUID
+	Name                   string
+	Type                   string
+	RedirectUris           []string
+	AllowedOrigins         []string
+	TokenSettings          []byte
+	ClientSecretHash       []byte
+	CreatedAt              time.Time
+	UpdatedAt              time.Time
+	AppUrl                 *string
+	ProjectID              uuid.UUID
+	MaxSessions            *int32
+	SessionLimitPolicy     string
+	MfaPolicy              string
+	Audience               *string
+	AllowedScopes          []string
+	Appearance             []byte
+	SubjectType            string
+	PostLogoutRedirectUris []string
+	BackchannelLogoutUri   *string
 }
 
 type AuditEvent struct {
@@ -316,25 +319,27 @@ type ScimGroupMember struct {
 }
 
 type Session struct {
-	ID             uuid.UUID
-	UserID         uuid.UUID
-	AppID          uuid.UUID
-	OrgID          *uuid.UUID
-	Amr            []string
-	Ip             *netip.Addr
-	UserAgent      *string
-	DeviceLabel    *string
-	Geo            []byte
-	CreatedAt      time.Time
-	LastActiveAt   time.Time
-	ExpiresAt      time.Time
-	IdleExpiresAt  time.Time
-	RevokedAt      *time.Time
-	RevokedReason  *string
-	AuthTime       time.Time
-	ImpersonatorID *uuid.UUID
-	ProjectID      uuid.UUID
-	Scopes         []string
+	ID               uuid.UUID
+	UserID           uuid.UUID
+	AppID            uuid.UUID
+	OrgID            *uuid.UUID
+	Amr              []string
+	Ip               *netip.Addr
+	UserAgent        *string
+	DeviceLabel      *string
+	Geo              []byte
+	CreatedAt        time.Time
+	LastActiveAt     time.Time
+	ExpiresAt        time.Time
+	IdleExpiresAt    time.Time
+	RevokedAt        *time.Time
+	RevokedReason    *string
+	AuthTime         time.Time
+	ImpersonatorID   *uuid.UUID
+	ProjectID        uuid.UUID
+	Scopes           []string
+	LogoutNotifiedAt *time.Time
+	LogoutAttempts   int32
 }
 
 type SigningKey struct {

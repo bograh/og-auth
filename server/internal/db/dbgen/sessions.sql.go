@@ -128,7 +128,7 @@ INSERT INTO sessions (id, project_id, user_id, app_id, org_id, amr, ip, user_age
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
         $11, $11, COALESCE($12::timestamptz, $11), $13, $14, $15,
         $16::text[])
-RETURNING id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id, project_id, scopes
+RETURNING id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id, project_id, scopes, logout_notified_at, logout_attempts
 `
 
 type CreateSessionParams struct {
@@ -190,6 +190,8 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) (S
 		&i.ImpersonatorID,
 		&i.ProjectID,
 		&i.Scopes,
+		&i.LogoutNotifiedAt,
+		&i.LogoutAttempts,
 	)
 	return i, err
 }
@@ -264,7 +266,7 @@ func (q *Queries) ForgetSessionIPs(ctx context.Context, before time.Time) (int64
 }
 
 const getProjectSession = `-- name: GetProjectSession :one
-SELECT id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id, project_id, scopes FROM sessions WHERE id = $1 AND project_id = $2
+SELECT id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id, project_id, scopes, logout_notified_at, logout_attempts FROM sessions WHERE id = $1 AND project_id = $2
 `
 
 type GetProjectSessionParams struct {
@@ -295,6 +297,8 @@ func (q *Queries) GetProjectSession(ctx context.Context, arg GetProjectSessionPa
 		&i.ImpersonatorID,
 		&i.ProjectID,
 		&i.Scopes,
+		&i.LogoutNotifiedAt,
+		&i.LogoutAttempts,
 	)
 	return i, err
 }
@@ -340,7 +344,7 @@ func (q *Queries) GetRefreshTokenForUpdate(ctx context.Context, id uuid.UUID) (R
 }
 
 const getSession = `-- name: GetSession :one
-SELECT id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id, project_id, scopes FROM sessions WHERE id = $1
+SELECT id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id, project_id, scopes, logout_notified_at, logout_attempts FROM sessions WHERE id = $1
 `
 
 // Internal: the ID comes from a verified token or refresh token. Admin
@@ -368,12 +372,14 @@ func (q *Queries) GetSession(ctx context.Context, id uuid.UUID) (Session, error)
 		&i.ImpersonatorID,
 		&i.ProjectID,
 		&i.Scopes,
+		&i.LogoutNotifiedAt,
+		&i.LogoutAttempts,
 	)
 	return i, err
 }
 
 const getSessionForUpdate = `-- name: GetSessionForUpdate :one
-SELECT id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id, project_id, scopes FROM sessions WHERE id = $1 FOR UPDATE
+SELECT id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id, project_id, scopes, logout_notified_at, logout_attempts FROM sessions WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetSessionForUpdate(ctx context.Context, id uuid.UUID) (Session, error) {
@@ -399,6 +405,8 @@ func (q *Queries) GetSessionForUpdate(ctx context.Context, id uuid.UUID) (Sessio
 		&i.ImpersonatorID,
 		&i.ProjectID,
 		&i.Scopes,
+		&i.LogoutNotifiedAt,
+		&i.LogoutAttempts,
 	)
 	return i, err
 }
@@ -461,7 +469,7 @@ func (q *Queries) LatestRevocationEpoch(ctx context.Context, projectID uuid.UUID
 }
 
 const listActiveSessionsByUser = `-- name: ListActiveSessionsByUser :many
-SELECT id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id, project_id, scopes FROM sessions
+SELECT id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id, project_id, scopes, logout_notified_at, logout_attempts FROM sessions
 WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > $2 AND idle_expires_at > $2
 ORDER BY last_active_at DESC
 `
@@ -500,6 +508,8 @@ func (q *Queries) ListActiveSessionsByUser(ctx context.Context, arg ListActiveSe
 			&i.ImpersonatorID,
 			&i.ProjectID,
 			&i.Scopes,
+			&i.LogoutNotifiedAt,
+			&i.LogoutAttempts,
 		); err != nil {
 			return nil, err
 		}
@@ -594,6 +604,60 @@ func (q *Queries) ListOperators(ctx context.Context) ([]User, error) {
 	return items, nil
 }
 
+const listPendingBackchannelLogouts = `-- name: ListPendingBackchannelLogouts :many
+SELECT s.id, s.user_id, s.project_id, s.app_id, s.logout_attempts, a.backchannel_logout_uri, a.subject_type
+FROM sessions s JOIN apps a ON a.id = s.app_id
+WHERE s.scopes IS NOT NULL AND s.revoked_at IS NOT NULL AND s.logout_notified_at IS NULL
+  AND s.revoked_at > $1 AND a.backchannel_logout_uri IS NOT NULL
+ORDER BY s.revoked_at
+LIMIT $2
+`
+
+type ListPendingBackchannelLogoutsParams struct {
+	Since *time.Time
+	Lim   int32
+}
+
+type ListPendingBackchannelLogoutsRow struct {
+	ID                   uuid.UUID
+	UserID               uuid.UUID
+	ProjectID            uuid.UUID
+	AppID                uuid.UUID
+	LogoutAttempts       int32
+	BackchannelLogoutUri *string
+	SubjectType          string
+}
+
+// Revoked relying-party sessions whose app wants back-channel logout and
+// hasn't been told yet. Recent revocations only: older ones are moot.
+func (q *Queries) ListPendingBackchannelLogouts(ctx context.Context, arg ListPendingBackchannelLogoutsParams) ([]ListPendingBackchannelLogoutsRow, error) {
+	rows, err := q.db.Query(ctx, listPendingBackchannelLogouts, arg.Since, arg.Lim)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPendingBackchannelLogoutsRow{}
+	for rows.Next() {
+		var i ListPendingBackchannelLogoutsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.ProjectID,
+			&i.AppID,
+			&i.LogoutAttempts,
+			&i.BackchannelLogoutUri,
+			&i.SubjectType,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRevocationEpochsSince = `-- name: ListRevocationEpochsSince :many
 SELECT project_id, valid_after FROM revocation_epochs WHERE valid_after >= $1 ORDER BY id
 `
@@ -669,7 +733,7 @@ func (q *Queries) ListSessionRevocationsSince(ctx context.Context, arg ListSessi
 }
 
 const listSessionsByUser = `-- name: ListSessionsByUser :many
-SELECT id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id, project_id, scopes FROM sessions WHERE user_id = $1 ORDER BY created_at DESC LIMIT 500
+SELECT id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id, project_id, scopes, logout_notified_at, logout_attempts FROM sessions WHERE user_id = $1 ORDER BY created_at DESC LIMIT 500
 `
 
 func (q *Queries) ListSessionsByUser(ctx context.Context, userID uuid.UUID) ([]Session, error) {
@@ -701,6 +765,8 @@ func (q *Queries) ListSessionsByUser(ctx context.Context, userID uuid.UUID) ([]S
 			&i.ImpersonatorID,
 			&i.ProjectID,
 			&i.Scopes,
+			&i.LogoutNotifiedAt,
+			&i.LogoutAttempts,
 		); err != nil {
 			return nil, err
 		}
@@ -710,6 +776,23 @@ func (q *Queries) ListSessionsByUser(ctx context.Context, userID uuid.UUID) ([]S
 		return nil, err
 	}
 	return items, nil
+}
+
+const markBackchannelLogout = `-- name: MarkBackchannelLogout :exec
+UPDATE sessions SET logout_attempts = logout_attempts + 1,
+    logout_notified_at = CASE WHEN $1::bool THEN $2::timestamptz ELSE NULL END
+WHERE id = $3
+`
+
+type MarkBackchannelLogoutParams struct {
+	Done bool
+	Now  time.Time
+	ID   uuid.UUID
+}
+
+func (q *Queries) MarkBackchannelLogout(ctx context.Context, arg MarkBackchannelLogoutParams) error {
+	_, err := q.db.Exec(ctx, markBackchannelLogout, arg.Done, arg.Now, arg.ID)
+	return err
 }
 
 const markRefreshTokenRotated = `-- name: MarkRefreshTokenRotated :exec
@@ -848,7 +931,7 @@ func (q *Queries) RevokeOrgSessions(ctx context.Context, arg RevokeOrgSessionsPa
 const revokeSession = `-- name: RevokeSession :one
 UPDATE sessions SET revoked_at = $1, revoked_reason = $2
 WHERE id = $3 AND project_id = $4 AND revoked_at IS NULL
-RETURNING id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id, project_id, scopes
+RETURNING id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id, project_id, scopes, logout_notified_at, logout_attempts
 `
 
 type RevokeSessionParams struct {
@@ -886,6 +969,8 @@ func (q *Queries) RevokeSession(ctx context.Context, arg RevokeSessionParams) (S
 		&i.ImpersonatorID,
 		&i.ProjectID,
 		&i.Scopes,
+		&i.LogoutNotifiedAt,
+		&i.LogoutAttempts,
 	)
 	return i, err
 }
@@ -945,7 +1030,7 @@ func (q *Queries) SetSessionAmr(ctx context.Context, arg SetSessionAmrParams) er
 
 const setSessionOrg = `-- name: SetSessionOrg :one
 UPDATE sessions SET org_id = $1 WHERE id = $2
-RETURNING id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id, project_id, scopes
+RETURNING id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id, project_id, scopes, logout_notified_at, logout_attempts
 `
 
 type SetSessionOrgParams struct {
@@ -976,13 +1061,15 @@ func (q *Queries) SetSessionOrg(ctx context.Context, arg SetSessionOrgParams) (S
 		&i.ImpersonatorID,
 		&i.ProjectID,
 		&i.Scopes,
+		&i.LogoutNotifiedAt,
+		&i.LogoutAttempts,
 	)
 	return i, err
 }
 
 const stepUpSession = `-- name: StepUpSession :one
 UPDATE sessions SET auth_time = $1, amr = $2 WHERE id = $3
-RETURNING id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id, project_id, scopes
+RETURNING id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id, project_id, scopes, logout_notified_at, logout_attempts
 `
 
 type StepUpSessionParams struct {
@@ -1015,6 +1102,8 @@ func (q *Queries) StepUpSession(ctx context.Context, arg StepUpSessionParams) (S
 		&i.ImpersonatorID,
 		&i.ProjectID,
 		&i.Scopes,
+		&i.LogoutNotifiedAt,
+		&i.LogoutAttempts,
 	)
 	return i, err
 }

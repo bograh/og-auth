@@ -191,8 +191,8 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger, opts Opti
 	templates := mail.NewTemplates(cfg.Email.TemplatesDir).WithStore(service.NewTemplateStore(dbgen.New(pool)))
 	importer := &lazyImporter{}
 	a.jobs, err = jobs.New(jobs.Deps{
-		Importer: importer,
-		Pool:     pool, Logger: logger, Sealer: sealer, Sender: sender, Templates: templates,
+		Importer: importer, Logouts: importer,
+		Pool: pool, Logger: logger, Sealer: sealer, Sender: sender, Templates: templates,
 		Keys: a.keys, KeyInterval: cfg.Tokens.KeyRotationInterval, Retention: dataRetention, JobMiddleware: tracing.JobMiddleware(), IPRetention: cfg.Geo.IPRetention,
 		AuditRetention: cfg.Audit.Retention, AllowPrivateWebhooks: cfg.Security.WebhookAllowPrivate,
 		StreamInterval: cfg.Audit.StreamInterval, StreamLag: cfg.Audit.StreamLag,
@@ -244,6 +244,10 @@ type lazyImporter struct{ svc *service.Service }
 
 func (l *lazyImporter) RunUserImport(ctx context.Context, id uuid.UUID) error {
 	return l.svc.RunUserImport(ctx, id)
+}
+
+func (l *lazyImporter) RunBackchannelLogouts(ctx context.Context) (int, error) {
+	return l.svc.RunBackchannelLogouts(ctx)
 }
 
 func (l *lazyImporter) FailUserImport(ctx context.Context, id uuid.UUID) error {

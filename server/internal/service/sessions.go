@@ -185,7 +185,7 @@ func (s *Service) signAccess(ctx context.Context, t *txScope, user dbgen.User, a
 		return "", 0, err
 	}
 	access, err := s.Tokens.Issue(ctx, accesstoken.Claims{
-		Subject: user.ID, Audience: app.ID, SessionID: session.ID,
+		Subject: s.subjectFor(app, session, user.ID), Audience: app.ID, SessionID: session.ID,
 		IssuedAt: issuedAt, ExpiresAt: accessExpires, AuthTime: session.AuthTime, AMR: session.Amr,
 		ACR: acr, OrgID: session.OrgID, Roles: roles, Permissions: perms, ActorID: session.ImpersonatorID,
 		ProjectID: session.ProjectID, Scope: strings.Join(session.Scopes, " "), Custom: custom,
@@ -494,7 +494,7 @@ func (s *Service) Authenticate(ctx context.Context, bearer string) (*Principal, 
 		return nil, fmt.Errorf("service: load session: %w", err)
 	}
 	now := s.now()
-	if !sessionLive(session, now) || session.UserID != claims.Subject || session.AppID != claims.Audience {
+	if !sessionLive(session, now) || !s.subjectMatches(session, claims.Subject) || session.AppID != claims.Audience {
 		return nil, ErrUnauthenticated
 	}
 	if claims.ProjectID != uuid.Nil && claims.ProjectID != session.ProjectID {

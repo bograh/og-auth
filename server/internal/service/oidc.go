@@ -102,6 +102,9 @@ var (
 type AuthorizeParams struct {
 	ResponseType, ClientID, RedirectURI, Scope, State, Nonce string
 	CodeChallenge, CodeChallengeMethod, Prompt, MaxAge       string
+	// RequestURI refers to a pushed authorization request (RFC 9126);
+	// its parameters replace the others.
+	RequestURI string `json:"-"`
 }
 
 // authRequest is a validated authorization request waiting for the user.
@@ -159,6 +162,13 @@ func (s *Service) Authorize(ctx context.Context, meta RequestMeta, p AuthorizePa
 	if s.Redis == nil {
 		return "", errOIDCUnavailable
 	}
+	if p.RequestURI != "" {
+		pushed, err := s.takePushedRequest(ctx, p.RequestURI)
+		if err != nil || pushed.ClientID != p.ClientID {
+			return "", errBadPushedRequest
+		}
+		p = *pushed
+	}
 	clientID, err := uuid.Parse(p.ClientID)
 	if err != nil {
 		return "", errUnknownClient
@@ -179,35 +189,11 @@ func (s *Service) Authorize(ctx context.Context, meta RequestMeta, p AuthorizePa
 		}), nil
 	}
 
-	if p.ResponseType != "code" {
-		return fail("unsupported_response_type", "Only the authorization code flow (response_type=code) is supported.")
+	scopes, prompt, maxAge, code, desc := checkAuthorizeParams(p)
+	if code != "" {
+		return fail(code, desc)
 	}
-	scopes, ok := parseScopes(p.Scope)
-	if !ok {
-		return fail("invalid_scope", "Supported scopes: "+strings.Join(SupportedScopes, ", ")+".")
-	}
-	if !slices.Contains(scopes, ScopeOpenID) {
-		return fail("invalid_scope", "The openid scope is required.")
-	}
-	if p.CodeChallengeMethod != "S256" || !challengRE.MatchString(p.CodeChallenge) {
-		return fail("invalid_request", "PKCE is required: send code_challenge with code_challenge_method=S256.")
-	}
-	if len(p.State) > 1024 || len(p.Nonce) > 256 {
-		return fail("invalid_request", "state or nonce is too long.")
-	}
-	prompt := strings.Fields(p.Prompt)
 	silent := slices.Contains(prompt, "none")
-	if silent && len(prompt) > 1 {
-		return fail("invalid_request", "prompt=none can't be combined with other prompt values.")
-	}
-	var maxAge *int
-	if p.MaxAge != "" {
-		n, err := strconv.Atoi(p.MaxAge)
-		if err != nil || n < 0 {
-			return fail("invalid_request", "max_age must be a non-negative number of seconds.")
-		}
-		maxAge = &n
-	}
 	portal, err := s.portalApp(ctx, client.ProjectID)
 	if err != nil {
 		return fail("temporarily_unavailable", "This service has no sign-in page configured for other apps.")
@@ -608,7 +594,7 @@ func (s *Service) idToken(ctx context.Context, user dbgen.User, client dbgen.App
 		acr = "aal2"
 	}
 	return s.Tokens.IssueIDToken(ctx, accesstoken.IDToken{
-		Subject: user.ID, Audience: client.ID, SessionID: session.ID, IssuedAt: now,
+		Subject: s.subjectFor(client, session, user.ID), Audience: client.ID, SessionID: session.ID, IssuedAt: now,
 		ExpiresAt: now.Add(time.Duration(ttl) * time.Second), AuthTime: session.AuthTime, Nonce: nonce,
 		AMR: session.Amr, ACR: acr, ProjectID: client.ProjectID, Extra: userClaims(user, session.Scopes),
 	})
@@ -687,6 +673,9 @@ func (s *Service) UserInfo(ctx context.Context, bearer string) (map[string]any, 
 	}
 	claims := userClaims(p.User, p.Session.Scopes)
 	claims["sub"] = p.User.ID.String()
+	if client, err := s.q.GetApp(ctx, p.Session.AppID); err == nil {
+		claims["sub"] = s.subjectFor(client, p.Session, p.User.ID).String()
+	}
 	return claims, nil
 }
 
@@ -933,21 +922,30 @@ func (s *Service) Discovery(ctx context.Context) (map[string]any, error) {
 	}
 	iss := s.issuer(ctx)
 	return map[string]any{
-		"issuer":                                     iss,
-		"authorization_endpoint":                     iss + "/oauth2/authorize",
-		"token_endpoint":                             iss + "/oauth2/token",
-		"userinfo_endpoint":                          iss + "/oauth2/userinfo",
-		"revocation_endpoint":                        iss + "/oauth2/revoke",
-		"jwks_uri":                                   iss + "/.well-known/jwks.json",
-		"scopes_supported":                           SupportedScopes,
-		"response_types_supported":                   []string{"code"},
-		"response_modes_supported":                   []string{"query"},
-		"grant_types_supported":                      []string{"authorization_code", "refresh_token", "client_credentials"},
-		"subject_types_supported":                    []string{"public"},
-		"id_token_signing_alg_values_supported":      []string{alg},
-		"token_endpoint_auth_methods_supported":      []string{"client_secret_basic", "client_secret_post", "none"},
-		"revocation_endpoint_auth_methods_supported": []string{"client_secret_basic", "client_secret_post", "none"},
-		"code_challenge_methods_supported":           []string{"S256"},
+		"issuer":                                        iss,
+		"authorization_endpoint":                        iss + "/oauth2/authorize",
+		"token_endpoint":                                iss + "/oauth2/token",
+		"userinfo_endpoint":                             iss + "/oauth2/userinfo",
+		"revocation_endpoint":                           iss + "/oauth2/revoke",
+		"introspection_endpoint":                        iss + "/oauth2/introspect",
+		"registration_endpoint":                         iss + "/oauth2/register",
+		"pushed_authorization_request_endpoint":         iss + "/oauth2/par",
+		"require_pushed_authorization_requests":         false,
+		"end_session_endpoint":                          iss + "/oauth2/logout",
+		"jwks_uri":                                      iss + "/.well-known/jwks.json",
+		"scopes_supported":                              SupportedScopes,
+		"response_types_supported":                      []string{"code"},
+		"response_modes_supported":                      []string{"query"},
+		"grant_types_supported":                         []string{"authorization_code", "refresh_token", "client_credentials"},
+		"subject_types_supported":                       []string{"public", "pairwise"},
+		"prompt_values_supported":                       []string{"none", "login", "consent"},
+		"backchannel_logout_supported":                  true,
+		"backchannel_logout_session_supported":          true,
+		"introspection_endpoint_auth_methods_supported": []string{"client_secret_basic", "client_secret_post"},
+		"id_token_signing_alg_values_supported":         []string{alg},
+		"token_endpoint_auth_methods_supported":         []string{"client_secret_basic", "client_secret_post", "none"},
+		"revocation_endpoint_auth_methods_supported":    []string{"client_secret_basic", "client_secret_post", "none"},
+		"code_challenge_methods_supported":              []string{"S256"},
 		"claims_supported": []string{"sub", "iss", "aud", "exp", "iat", "auth_time", "nonce", "amr", "acr", "sid",
 			"email", "email_verified", "name", "picture", "locale", "updated_at"},
 		"authorization_response_iss_parameter_supported": true,
@@ -964,4 +962,102 @@ func subset(a, b []string) bool {
 		}
 	}
 	return true
+}
+
+// checkAuthorizeParams validates an authorization request's parameters,
+// returning an OAuth error code and description on failure.
+func checkAuthorizeParams(p AuthorizeParams) (scopes, prompt []string, maxAge *int, code, desc string) {
+	if p.ResponseType != "code" {
+		return nil, nil, nil, "unsupported_response_type", "Only the authorization code flow (response_type=code) is supported."
+	}
+	scopes, ok := parseScopes(p.Scope)
+	if !ok {
+		return nil, nil, nil, "invalid_scope", "Supported scopes: " + strings.Join(SupportedScopes, ", ") + "."
+	}
+	if !slices.Contains(scopes, ScopeOpenID) {
+		return nil, nil, nil, "invalid_scope", "The openid scope is required."
+	}
+	if p.CodeChallengeMethod != "S256" || !challengRE.MatchString(p.CodeChallenge) {
+		return nil, nil, nil, "invalid_request", "PKCE is required: send code_challenge with code_challenge_method=S256."
+	}
+	if len(p.State) > 1024 || len(p.Nonce) > 256 {
+		return nil, nil, nil, "invalid_request", "state or nonce is too long."
+	}
+	prompt = strings.Fields(p.Prompt)
+	if slices.Contains(prompt, "none") && len(prompt) > 1 {
+		return nil, nil, nil, "invalid_request", "prompt=none can't be combined with other prompt values."
+	}
+	if p.MaxAge != "" {
+		n, err := strconv.Atoi(p.MaxAge)
+		if err != nil || n < 0 {
+			return nil, nil, nil, "invalid_request", "max_age must be a non-negative number of seconds."
+		}
+		maxAge = &n
+	}
+	return scopes, prompt, maxAge, "", ""
+}
+
+// Pushed authorization requests (RFC 9126): the client posts the request
+// to the server, authenticated, and sends the browser only a reference.
+// Parameters can't be read or altered in the browser, and the request is
+// checked before the user sees anything.
+
+const (
+	parPrefix = "urn:ietf:params:oauth:request_uri:"
+	parTTL    = 90 * time.Second
+)
+
+var errBadPushedRequest = newError(http.StatusBadRequest, "invalid_request_uri",
+	"This sign-in link has expired or was already used. Go back to the app and start again.")
+
+func parKey(id string) string {
+	return "oidc:par:" + base64.RawURLEncoding.EncodeToString(secrettoken.Hash(id))
+}
+
+// PushAuthorizationRequest validates and stores an authorization request
+// and returns its request_uri and lifetime in seconds.
+func (s *Service) PushAuthorizationRequest(ctx context.Context, meta RequestMeta, clientID, secret string, p AuthorizeParams) (string, int, error) {
+	if err := s.allowIP(ctx, "oauth2:par", meta, 60); err != nil {
+		return "", 0, err
+	}
+	if s.Redis == nil {
+		return "", 0, errOIDCUnavailable
+	}
+	client, err := s.authenticateClient(ctx, clientID, secret)
+	if err != nil {
+		return "", 0, err
+	}
+	if p.ClientID != "" && p.ClientID != client.ID.String() {
+		return "", 0, oauthErr(http.StatusBadRequest, "invalid_request", "client_id doesn't match the authenticated client.")
+	}
+	p.ClientID = client.ID.String()
+	if !slices.Contains(client.RedirectUris, p.RedirectURI) {
+		return "", 0, oauthErr(http.StatusBadRequest, "invalid_request", "redirect_uri is not registered for this client.")
+	}
+	if _, _, _, code, desc := checkAuthorizeParams(p); code != "" {
+		return "", 0, oauthErr(http.StatusBadRequest, code, desc)
+	}
+	id, _ := secrettoken.NewOpaque()
+	raw, _ := json.Marshal(p)
+	if err := s.Redis.Set(ctx, parKey(id), raw, parTTL).Err(); err != nil {
+		return "", 0, errOIDCUnavailable
+	}
+	return parPrefix + id, int(parTTL.Seconds()), nil
+}
+
+// takePushedRequest uses a request_uri once.
+func (s *Service) takePushedRequest(ctx context.Context, uri string) (*AuthorizeParams, error) {
+	id, ok := strings.CutPrefix(uri, parPrefix)
+	if !ok || id == "" || len(id) > 512 {
+		return nil, errBadPushedRequest
+	}
+	raw, err := s.Redis.GetDel(ctx, parKey(id)).Bytes()
+	if err != nil {
+		return nil, errBadPushedRequest
+	}
+	var p AuthorizeParams
+	if json.Unmarshal(raw, &p) != nil {
+		return nil, errBadPushedRequest
+	}
+	return &p, nil
 }
