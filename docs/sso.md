@@ -14,7 +14,8 @@ SAML 2.0 IdP.
      and signing certificate.
 
    Optionally, choose an organization and a default role, and everyone who
-   signs in through the connection joins it.
+   signs in through the connection joins it. To give people different roles,
+   map their IdP groups to roles (see [Groups and roles](#groups-and-roles)).
 2. **Configure the IdP.** Give the company's IT team the connection's
    entity ID, ACS URL and metadata URL. The IdP should send the user's
    email as the NameID or in an attribute; set "Email attribute" if it's an
@@ -27,6 +28,47 @@ SAML 2.0 IdP.
 
    or `client.signInWithSSO("ama@acme.com")`. The browser goes to the IdP
    and comes back to the app signed in, like social sign-in.
+
+## Requiring single sign-on
+
+Turn on **Require single sign-on** (`"enforce": true`) and people in the
+connection's domains can sign in only through it. Everything else is
+refused with `403 sso_required`:
+
+- passwords, and password sign-ups;
+- magic links and one-time codes;
+- social sign-in and passkeys.
+
+`<SignIn sso />` shows the message and offers "Use single sign-on".
+Sessions that already exist continue until they end; revoke them from the
+dashboard if you need them gone at once. Disabling the connection lifts
+enforcement too.
+
+The check depends only on the email's domain, so it reveals nothing about
+which addresses have accounts. A password sign-in with a wrong password
+still fails as a wrong password.
+
+## Groups and roles
+
+To set people's role in the connection's organization from their IdP
+groups:
+
+1. Set **Groups attribute** to the SAML attribute listing them (`groups` in
+   Okta, `http://schemas.microsoft.com/ws/2008/06/identity/claims/groups` in
+   Entra ID).
+2. Add **group mappings**, in priority order, e.g. `Engineering Leads =
+   admin`, then `Engineering = member`.
+
+At every sign-in the role follows the groups. The first mapped group the
+user is in wins; otherwise they get the default role; with no default role
+they leave the organization. Without mappings, people join once with the
+default role, and changes you make in Og-Auth stay.
+
+With SCIM, groups pushed by the IdP (below) take precedence over the
+groups in the assertion, and roles change as soon as membership changes,
+not at the next sign-in.
+
+The name the IdP sends replaces the user's display name at each sign-in.
 
 ## How accounts are matched
 
@@ -69,8 +111,15 @@ their first sign-in, renames them, and deactivates them when they leave.
 
 Supported:
 
-- **Users:** create, read, list with `filter=userName eq "..."`,
-  replace (PUT), update (PATCH), and delete.
+- **Users:** create, read, list, replace (PUT), update (PATCH) and
+  delete. Filters: `userName eq "..."`, `externalId eq "..."`, and
+  `emails eq "..."` (also `emails.value` and `emails[type eq
+  "work"].value`).
+- **Groups:** create, read, list (filter by `displayName` or
+  `externalId`, `excludedAttributes=members`), replace, PATCH (add or
+  remove members, including `members[value eq "..."]`, rename) and delete.
+  Members must be users of this connection. With group mappings, members'
+  roles follow their groups immediately.
 - **Attributes:** `userName` (the email), `name.givenName`,
   `name.familyName`, `displayName`, `externalId` and `active`. Other
   attributes are accepted and ignored.

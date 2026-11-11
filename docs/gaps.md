@@ -284,41 +284,35 @@ Severity:
 
 ### GAP-026: SAML service provider gaps
 
-- **Severity:** Medium
+- **Severity:** Low
 - **PRD:** AUTH-14.
-- **Status:** SP-initiated sign-in with signed assertions is done. Not
-  supported:
+- **Status:** SP-initiated sign-in with signed assertions, SSO
+  enforcement, group-to-role mapping and profile updates are done (see
+  [sso.md](sso.md)). Not supported:
   - **IdP-initiated sign-in.** It's refused on purpose (no
-    `InResponseTo`), but some customers use IdP dashboards to launch
-    apps.
+    `InResponseTo`), but some customers launch apps from IdP dashboards.
   - **Single logout (SLO).**
   - **Signed AuthnRequests and encrypted assertions.**
-  - **SSO enforcement.** A domain with a connection can still use
-    passwords and magic links.
-  - **Profile updates.** Attributes only set the name when the account is
-    created.
-  - **Group mapping.** There's no mapping from IdP groups to roles.
+  - **Editing a connection keeps the certificate.** The dashboard can't
+    show the current certificate, so editing means pasting it again (the
+    API needs it on every PUT).
 - **Next steps:**
-  1. Add `enforce` on connections: refuse password, magic-link and social
-     sign-in for their domains.
-  2. Map a groups attribute to roles.
-  3. Offer optional IdP-initiated sign-in behind a per-connection switch,
+  1. Offer optional IdP-initiated sign-in behind a per-connection switch,
      with a short assertion-ID replay cache.
-  4. Add SP signing keys for signed requests and encrypted assertions.
+  2. Add SP signing keys for signed requests and encrypted assertions.
+  3. Return certificate fingerprints, and accept PUT without certificates
+     to keep the current ones.
 
 ### GAP-027: SCIM gaps
 
-- **Severity:** Medium
+- **Severity:** Low
 - **PRD:** §11 Phase 3 (SCIM).
-- **Status:** User provisioning is done. Not supported:
-  - **The Groups resource,** so IdP group pushes can't map to
-    organizations or roles.
-  - **Other filters.** Only `userName eq "..."` works; `externalId eq`
-    and `emails` filters don't.
-  - **Bulk operations, ETags and sorting.**
-- **Next steps:** Add `/Groups`, mapped to roles in the connection's
-  organization, with membership changes through PATCH. That should be
-  designed with the SAML group-to-role mapping from GAP-026.
+- **Status:** Users and Groups, with the filters IdPs use, are done.
+  Groups drive roles through the connection's group mappings. Not
+  supported: bulk operations, ETags, sorting, and filters beyond `eq` on
+  the attributes listed in [sso.md](sso.md).
+- **Next steps:** Add ETags (`meta.version`) if an IdP needs them; none of
+  Okta, Entra ID or OneLogin requires them.
 
 ### GAP-028: Milestone 3 follow-ups (hooks, limits, codes, analytics, streaming)
 
