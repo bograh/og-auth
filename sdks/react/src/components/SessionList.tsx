@@ -32,6 +32,7 @@ export function SessionList({ appearance }: { appearance?: Appearance }) {
                 <br />
                 <span className="ogauth-hint">
                   {s.current ? t.thisDevice : t.activeAgo(timeAgo(s.last_active_at, t))}
+                  {s.location ? ` · ${s.location}` : ""}
                   {s.ip ? ` · ${s.ip}` : ""}
                 </span>
               </span>

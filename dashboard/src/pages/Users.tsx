@@ -391,14 +391,17 @@ export function UserDetailPage({ id }: { id: string }) {
           ) : sessions.data.data.length === 0 ? (
             <Empty>Not signed in on any device.</Empty>
           ) : (
-            <Table label="Active sessions" head={["Device", "IP address", "Last active", "Signed in", ""]}>
+            <Table label="Active sessions" head={["Device", "Location", "Last active", "Signed in", ""]}>
               {sessions.data.data.map((s) => (
                 <tr key={s.id}>
                   <td className={cell}>
                     <span className="font-medium">{s.device_label ?? "Unknown device"}</span>
                     {s.amr.includes("mfa") && <span className="ml-2 text-xs text-slate-500">two-step</span>}
                   </td>
-                  <td className={`${cell} font-mono text-xs`}>{s.ip ?? "—"}</td>
+                  <td className={cell}>
+                    {s.location ?? "—"}
+                    {s.ip && <span className="block font-mono text-xs text-slate-500">{s.ip}</span>}
+                  </td>
                   <td className={`${cell} whitespace-nowrap`}>{timeAgo(s.last_active_at)}</td>
                   <td className={`${cell} whitespace-nowrap text-slate-600`}>{formatDate(s.created_at)}</td>
                   <td className={`${cell} text-right`}>

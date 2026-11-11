@@ -51,7 +51,7 @@ export class FakeOgAuth {
   decisions: boolean[] = [];
   connectedApps: { app_id: string; name: string; scopes: string[]; granted_at: string }[] = [];
   otherSessions: Record<string, unknown>[] = [
-    { id: "sess-2", current: false, device_label: "Safari on iOS", ip: "203.0.113.9", last_active_at: new Date(Date.now() - 3 * 3600_000).toISOString() },
+    { id: "sess-2", current: false, device_label: "Safari on iOS", ip: "203.0.113.9", location: "Accra, GH", last_active_at: new Date(Date.now() - 3 * 3600_000).toISOString() },
   ];
   /** Whether the browser holds a valid refresh cookie. */
   cookie = false;

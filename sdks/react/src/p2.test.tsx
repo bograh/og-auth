@@ -35,7 +35,7 @@ test("SessionList shows devices and signs one out", async () => {
   const list = await screen.findByRole("list");
   await within(list).findByText("Safari on iOS");
   expect(within(list).getByText("This device")).toBeInTheDocument();
-  expect(within(list).getByText(/Active 3 h ago · 203.0.113.9/)).toBeInTheDocument();
+  expect(within(list).getByText(/Active 3 h ago · Accra, GH · 203.0.113.9/)).toBeInTheDocument();
   await expectAccessible(container);
   await userEvent.setup().click(within(list).getByRole("button", { name: "Sign out" }));
   await waitFor(() => expect(screen.queryByText("Safari on iOS")).not.toBeInTheDocument());
