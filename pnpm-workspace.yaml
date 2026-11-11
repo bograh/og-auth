@@ -4,6 +4,7 @@ packages:
   - sdks/node
   - sdks/nextjs
   - dashboard
+  - hosted
   - examples/go-react/web
 
 # Dependencies allowed to run install scripts. Everything else is blocked,
