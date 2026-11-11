@@ -27,3 +27,11 @@ go.work.sum
 .state.json
 test-results/
 playwright-report/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/

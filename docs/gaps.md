@@ -370,6 +370,28 @@ Severity:
   5. Add an S3 signature test against a server that checks SigV4
      (SeaweedFS with identities).
 
+### GAP-029: Python SDK gaps
+
+- **Severity:** Low
+- **PRD:** §7.4 (Python SDK).
+- **Status:**
+  - **Strict mode polls.** It checks the revocation snapshot every 2
+    seconds rather than holding the server-sent-events stream the Go and
+    Node SDKs use.
+  - **Synchronous only.** There's no `asyncio` verifier or admin client.
+    FastAPI runs the dependency in its threadpool.
+  - **No server test.** Tests run against `FakeIssuer`, which mirrors the
+    server's token format; nothing runs the SDK against a real Og-Auth
+    server.
+  - **Not on PyPI.** The package isn't published yet.
+- **Next steps:**
+  1. Add an end-to-end test in CI that runs the server binary and the
+     SDK against it.
+  2. Add an async variant built on `httpx.AsyncClient`, with streaming
+     revocations.
+  3. Set up a release workflow that publishes to PyPI with trusted
+     publishing.
+
 ## Closed
 
 ### GAP-010: No custom claims hook

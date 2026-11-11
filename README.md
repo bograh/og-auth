@@ -20,6 +20,7 @@ See [PRD.md](PRD.md) for the full product requirements.
 | `sdks/react/` | React SDK (`@og-auth/react`) |
 | `sdks/node/` | Node.js and edge SDK (`@og-auth/node`) |
 | `sdks/nextjs/` | Next.js App Router support (`@og-auth/nextjs`) |
+| `sdks/python/` | Python SDK (`og-auth`): FastAPI and Django |
 | `dashboard/` | React admin dashboard |
 | `examples/` | Runnable example apps |
 | `e2e/` | Black-box product test: the real binary, SMTP and the Go SDK |

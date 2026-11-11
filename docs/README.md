@@ -6,9 +6,10 @@ later; the site generator is still to be chosen.
 | Document | Contents |
 |---|---|
 | [Quickstart](quickstart.md) | From `docker compose up` to a protected Go API and a React sign-in page |
-| [Go SDK](sdk-go.md) | Token verification, strict mode, middleware (net/http, chi, gin, echo, fiber), Admin API client |
+| [Go SDK](sdk-go.md) | Token verification, strict mode, middleware (net/http, chi, gin, echo, fiber, gRPC), Admin API client |
 | [JavaScript and React SDKs](sdk-js.md) | Components, hooks, token handling, passkeys, localization |
 | [Node.js SDK](sdk-node.md) | Verification for Express, Fastify, Hono and edge runtimes |
+| [Python SDK](sdk-python.md) | Verification for FastAPI and Django; Admin API client |
 | [Next.js](nextjs.md) | Server components, route handlers and middleware |
 | [Projects](projects.md) | Several isolated user pools in one deployment |
 | [OIDC provider](oidc-provider.md) | "Sign in with your product" for other apps |
