@@ -111,6 +111,16 @@ func PermissionCheck(permission string) Check {
 	}
 }
 
+// ScopeCheck allows tokens granted scope, typically machine tokens.
+func ScopeCheck(scope string) Check {
+	return func(c *Claims) *AuthError {
+		if c.HasScope(scope) {
+			return nil
+		}
+		return &AuthError{Status: http.StatusForbidden, Code: "insufficient_scope", Detail: "The token was not granted the scope this action needs."}
+	}
+}
+
 func MFACheck() Check {
 	return func(c *Claims) *AuthError {
 		if c.HasMFA() {
@@ -147,6 +157,11 @@ func RequireRole(role string) func(http.Handler) http.Handler {
 // RequirePermission allows only tokens that carry permission. Use after Middleware.
 func RequirePermission(permission string) func(http.Handler) http.Handler {
 	return require(func(c *Claims) bool { return c.HasPermission(permission) }, "insufficient_permission", "You don't have permission to do this.")
+}
+
+// RequireScope allows only tokens granted scope. Use after Middleware.
+func RequireScope(scope string) func(http.Handler) http.Handler {
+	return require(func(c *Claims) bool { return c.HasScope(scope) }, "insufficient_scope", "The token was not granted the scope this action needs.")
 }
 
 // RequireMFA allows only sessions authenticated with a second factor. Use

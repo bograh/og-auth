@@ -49,6 +49,12 @@ type Config struct {
 	Audience string
 	// AnyAudience accepts tokens for any app of this issuer.
 	AnyAudience bool
+	// AcceptMachineTokens also accepts client credentials tokens (M2M-2):
+	// a machine app acting for itself, with no user or session. Off by
+	// default, so an API for users never mistakes a service for a user.
+	// Set Audience to the machine app's configured audience, and check
+	// Claims.IsMachine and HasScope.
+	AcceptMachineTokens bool
 
 	// Strict enables near-real-time revocation (see the package docs).
 	Strict bool
@@ -100,6 +106,12 @@ type Claims struct {
 	// tenancy). The audience already ties a token to one app, and so to one
 	// project; this is for code serving several projects.
 	ProjectID string
+	// ClientID is set on machine tokens (client credentials): the machine
+	// app's ID, also the Subject. SessionID, AMR and Roles are then empty.
+	ClientID string
+	// Scopes are the granted scopes: a machine client's, or those a user
+	// granted a third-party app.
+	Scopes []string
 
 	kid     string
 	payload []byte // the verified payload, for Custom
@@ -109,7 +121,7 @@ type Claims struct {
 var standardClaims = map[string]bool{
 	"iss": true, "sub": true, "aud": true, "exp": true, "nbf": true, "iat": true, "jti": true, "sid": true,
 	"auth_time": true, "amr": true, "acr": true, "org_id": true, "roles": true, "perms": true, "act": true,
-	"pid": true, "scope": true,
+	"pid": true, "scope": true, "client_id": true,
 }
 
 // Custom returns the claims added by the project's pre_token hook (SES-9),
@@ -132,6 +144,13 @@ func (c *Claims) Impersonated() bool { return c.ActorID != "" }
 
 // HasMFA reports whether the session was authenticated with a second factor.
 func (c *Claims) HasMFA() bool { return slices.Contains(c.AMR, "mfa") }
+
+// IsMachine reports whether the token is a machine client's (client
+// credentials) rather than a user's.
+func (c *Claims) IsMachine() bool { return c.ClientID != "" && c.SessionID == "" }
+
+// HasScope reports whether the token was granted scope.
+func (c *Claims) HasScope(scope string) bool { return slices.Contains(c.Scopes, scope) }
 
 // HasRole reports whether the token carries role.
 func (c *Claims) HasRole(role string) bool { return slices.Contains(c.Roles, role) }
@@ -242,6 +261,8 @@ type tokenClaims struct {
 	OrgID    string          `json:"org_id"`
 	ACR      string          `json:"acr"`
 	Pid      string          `json:"pid"`
+	ClientID string          `json:"client_id"`
+	Scope    string          `json:"scope"`
 	Act      *struct {
 		Sub string `json:"sub"`
 	} `json:"act"`
@@ -354,7 +375,15 @@ func (v *Verifier) verifySignature(ctx context.Context, token string) (*Claims, 
 		return nil, ErrInvalidToken
 	}
 	aud, ok := singleAudience(c.Aud)
-	if !ok || c.Iss != v.cfg.Issuer || c.Sub == "" || c.Sid == "" || c.Exp == 0 || c.Iat == 0 {
+	if !ok || c.Iss != v.cfg.Issuer || c.Sub == "" || c.Exp == 0 || c.Iat == 0 {
+		return nil, ErrInvalidToken
+	}
+	// A user's token has a session; a machine token has a client and no
+	// session. Anything else, or a machine token not asked for, is refused.
+	switch {
+	case c.Sid != "" && c.ClientID == "":
+	case c.Sid == "" && c.ClientID != "" && c.ClientID == c.Sub && v.cfg.AcceptMachineTokens:
+	default:
 		return nil, ErrInvalidToken
 	}
 	if !v.cfg.AnyAudience && aud != v.cfg.Audience {
@@ -369,6 +398,7 @@ func (v *Verifier) verifySignature(ctx context.Context, token string) (*Claims, 
 		Subject: c.Sub, Audience: aud, SessionID: c.Sid, ID: c.Jti,
 		IssuedAt: unix(c.Iat), ExpiresAt: unix(c.Exp), AuthTime: unix(c.AuthTime),
 		AMR: c.AMR, ACR: c.ACR, Roles: c.Roles, Permissions: c.Perms, OrgID: c.OrgID, ProjectID: c.Pid,
+		ClientID: c.ClientID, Scopes: strings.Fields(c.Scope),
 	}
 	if c.Act != nil {
 		out.ActorID = c.Act.Sub

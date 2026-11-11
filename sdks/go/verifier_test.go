@@ -675,3 +675,54 @@ func TestClaimsCarryAssuranceAndImpersonation(t *testing.T) {
 		t.Fatalf("claims: %+v %v", c, err)
 	}
 }
+
+func TestMachineTokens(t *testing.T) {
+	f := newFakeAuth(t)
+	machine := func(mutate func(*tokenSpec)) string {
+		s := f.spec()
+		s.sub, s.sid, s.amr = "client-1", "", nil
+		s.extra = map[string]any{"client_id": "client-1", "scope": "invoices:read invoices:write"}
+		if mutate != nil {
+			mutate(&s)
+		}
+		return f.sign(s)
+	}
+
+	// Off by default: a user-facing API never accepts a service as a user.
+	if _, err := f.verifier(t).Verify(context.Background(), machine(nil)); !errors.Is(err, ErrInvalidToken) {
+		t.Fatalf("machine token accepted by default: %v", err)
+	}
+
+	v := f.verifier(t, func(c *Config) { c.AcceptMachineTokens = true })
+	c, err := v.Verify(context.Background(), machine(nil))
+	if err != nil || !c.IsMachine() || c.ClientID != "client-1" || !c.HasScope("invoices:write") || c.HasScope("users:delete") {
+		t.Fatalf("machine claims: %+v %v", c, err)
+	}
+	for name, mutate := range map[string]func(*tokenSpec){
+		"client_id differs from sub": func(s *tokenSpec) { s.sub = "client-2" },
+		"session and client":         func(s *tokenSpec) { s.sid = "sess-1" },
+		"no client and no session":   func(s *tokenSpec) { s.extra = nil },
+	} {
+		if _, err := v.Verify(context.Background(), machine(mutate)); !errors.Is(err, ErrInvalidToken) {
+			t.Errorf("%s: accepted (%v)", name, err)
+		}
+	}
+	// Users' tokens still verify, and are not machines.
+	if c, err := v.Verify(context.Background(), f.sign(f.spec())); err != nil || c.IsMachine() {
+		t.Fatalf("user token: %+v %v", c, err)
+	}
+
+	h := v.Middleware()(RequireScope("invoices:write")(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) })))
+	for token, want := range map[string]int{
+		machine(nil): 204,
+		machine(func(s *tokenSpec) { s.extra["scope"] = "invoices:read" }): 403,
+	} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest("GET", "/", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		h.ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Errorf("RequireScope: %d, want %d", rec.Code, want)
+		}
+	}
+}
