@@ -8,6 +8,7 @@ import (
 
 	"github.com/og-auth/og-auth/server/internal/api"
 	"github.com/og-auth/og-auth/server/internal/db/dbgen"
+	"github.com/og-auth/og-auth/server/internal/geo"
 	"github.com/og-auth/og-auth/server/internal/service"
 )
 
@@ -60,6 +61,9 @@ func toSession(s dbgen.Session, current bool) api.Session {
 	if s.Ip != nil {
 		ip := s.Ip.String()
 		out.Ip = &ip
+	}
+	if loc := geo.Describe(s.Geo); loc != "" {
+		out.Location = &loc
 	}
 	if s.RevokedReason != nil {
 		reason := api.RevocationReason(*s.RevokedReason)

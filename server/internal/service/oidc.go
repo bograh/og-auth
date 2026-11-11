@@ -497,7 +497,7 @@ func (s *Service) exchangeCode(ctx context.Context, meta RequestMeta, client dbg
 		}
 		session, err := t.q.CreateSession(ctx, dbgen.CreateSessionParams{
 			ProjectID: client.ProjectID, ID: newID(), UserID: user.ID, AppID: client.ID, Amr: code.AMR,
-			Ip: meta.ipPtr(), UserAgent: meta.uaPtr(), DeviceLabel: strPtr(client.Name), AuthTime: &authTime,
+			Ip: meta.ipPtr(), UserAgent: meta.uaPtr(), DeviceLabel: strPtr(client.Name), AuthTime: &authTime, Geo: s.geoJSON(meta),
 			Now: now, ExpiresAt: expires, IdleExpiresAt: minTime(now.Add(lt.idle), expires), Scopes: code.Request.Scopes,
 		})
 		if err != nil {

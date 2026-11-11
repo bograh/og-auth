@@ -28,6 +28,7 @@ import (
 	"github.com/og-auth/og-auth/server/internal/config"
 	"github.com/og-auth/og-auth/server/internal/db/dbgen"
 	"github.com/og-auth/og-auth/server/internal/envelope"
+	"github.com/og-auth/og-auth/server/internal/geo"
 	"github.com/og-auth/og-auth/server/internal/keys"
 	ogmail "github.com/og-auth/og-auth/server/internal/mail"
 	"github.com/og-auth/og-auth/server/internal/metrics"
@@ -67,6 +68,8 @@ type Deps struct {
 	Webhooks WebhookQueue
 	// OAuth overrides social provider endpoints by provider type (tests).
 	OAuth map[string]OAuthEndpoints
+	// Geo locates session IP addresses (SES-1); nil records no location.
+	Geo *geo.Locator
 	// Now is the clock; defaults to time.Now.
 	Now func() time.Time
 }
@@ -104,6 +107,9 @@ type RequestMeta struct {
 	UserAgent string
 	RequestID string
 }
+
+// geoJSON is the approximate location of the request's IP, for sessions.
+func (s *Service) geoJSON(meta RequestMeta) []byte { return s.Geo.Lookup(meta.IP) }
 
 func (m RequestMeta) ipPtr() *netip.Addr {
 	if !m.IP.IsValid() {

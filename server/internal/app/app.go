@@ -21,6 +21,7 @@ import (
 	"github.com/og-auth/og-auth/server/internal/db"
 	"github.com/og-auth/og-auth/server/internal/db/dbgen"
 	"github.com/og-auth/og-auth/server/internal/envelope"
+	"github.com/og-auth/og-auth/server/internal/geo"
 	"github.com/og-auth/og-auth/server/internal/httpapi"
 	"github.com/og-auth/og-auth/server/internal/jobs"
 	"github.com/og-auth/og-auth/server/internal/keys"
@@ -51,6 +52,7 @@ type App struct {
 	jobs    *jobs.Runner
 	service *service.Service
 	tracing *telemetry.Tracing
+	geo     *geo.Locator
 	// baseCtx carries New's values without its deadline, for shutdown work.
 	baseCtx context.Context //nolint:containedctx // used only to flush traces on Close
 
@@ -124,6 +126,11 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger, opts Opti
 	if err := tracing.Redis(a.redis); err != nil {
 		return fail(fmt.Errorf("app: trace redis: %w", err))
 	}
+	if cfg.Geo.DatabasePath != "" {
+		if a.geo, err = geo.Open(cfg.Geo.DatabasePath); err != nil {
+			return fail(err)
+		}
+	}
 
 	a.keys, err = keys.NewManager(pool, sealer, keys.Options{
 		Alg: cfg.Tokens.SigningAlg, AccessTokenTTL: time.Hour, // the longest access-token lifetime an app may configure
@@ -179,7 +186,7 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger, opts Opti
 	templates := mail.NewTemplates(cfg.Email.TemplatesDir).WithStore(service.NewTemplateStore(dbgen.New(pool)))
 	a.jobs, err = jobs.New(jobs.Deps{
 		Pool: pool, Logger: logger, Sealer: sealer, Sender: sender, Templates: templates,
-		Keys: a.keys, KeyInterval: cfg.Tokens.KeyRotationInterval, Retention: dataRetention, JobMiddleware: tracing.JobMiddleware(),
+		Keys: a.keys, KeyInterval: cfg.Tokens.KeyRotationInterval, Retention: dataRetention, JobMiddleware: tracing.JobMiddleware(), IPRetention: cfg.Geo.IPRetention,
 		AuditRetention: cfg.Audit.Retention, AllowPrivateWebhooks: cfg.Security.WebhookAllowPrivate,
 		StreamInterval: cfg.Audit.StreamInterval, StreamLag: cfg.Audit.StreamLag,
 	}, work)
@@ -198,7 +205,7 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger, opts Opti
 	deps := service.Deps{
 		Config: cfg, Logger: logger, Pool: pool, Redis: a.redis, Hasher: hasher, Breach: breach,
 		Tokens: accesstoken.New(a.keys, cfg.Issuer(), opts.Now), Keys: a.keys, Sealer: sealer,
-		Limiter: ratelimit.New(a.redis, logger), SMS: smsSender, Email: a.jobs, Events: a.jobs, Webhooks: a.jobs, Templates: templates, Now: opts.Now, OAuth: opts.OAuth,
+		Limiter: ratelimit.New(a.redis, logger), SMS: smsSender, Email: a.jobs, Events: a.jobs, Webhooks: a.jobs, Templates: templates, Now: opts.Now, OAuth: opts.OAuth, Geo: a.geo,
 	}
 	// The hub reads revocations from the service, and the service publishes
 	// to the hub.
@@ -356,4 +363,5 @@ func (a *App) Close() {
 	if a.pool != nil {
 		a.pool.Close()
 	}
+	_ = a.geo.Close()
 }

@@ -58,6 +58,8 @@ type KeyRotator interface {
 
 // Deps are the collaborators jobs need.
 type Deps struct {
+	// IPRetention, if set, clears session IPs and locations unused this long.
+	IPRetention time.Duration
 	// JobMiddleware, if set, wraps every job (tracing).
 	JobMiddleware rivertype.Middleware
 	Pool          *pgxpool.Pool
@@ -218,6 +220,11 @@ func (w *maintenanceWorker) Work(ctx context.Context, _ *river.Job[MaintenanceAr
 	sessions, err := q.DeleteExpiredSessions(ctx, before)
 	if err != nil {
 		errs = append(errs, fmt.Errorf("delete expired sessions: %w", err))
+	}
+	if w.deps.IPRetention > 0 {
+		if _, err := q.ForgetSessionIPs(ctx, now.Add(-w.deps.IPRetention)); err != nil {
+			errs = append(errs, fmt.Errorf("forget session IPs: %w", err))
+		}
 	}
 	tokens, err := q.DeleteExpiredVerificationTokens(ctx, before)
 	if err != nil {

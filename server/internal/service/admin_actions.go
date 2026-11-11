@@ -179,7 +179,7 @@ func (s *Service) AdminImpersonate(ctx context.Context, meta RequestMeta, a *Adm
 		now := s.now()
 		session, err := t.q.CreateSession(ctx, dbgen.CreateSessionParams{ProjectID: mustProject(ctx),
 			ID: newID(), UserID: user.ID, AppID: app.ID, Amr: []string{amrImpersonation},
-			Ip: meta.ipPtr(), UserAgent: meta.uaPtr(), DeviceLabel: strPtr("Support session"),
+			Ip: meta.ipPtr(), UserAgent: meta.uaPtr(), DeviceLabel: strPtr("Support session"), Geo: s.geoJSON(meta),
 			Now: now, ExpiresAt: now.Add(duration), IdleExpiresAt: now.Add(duration), ImpersonatorID: &operatorID,
 		})
 		if err != nil {

@@ -248,6 +248,21 @@ func (q *Queries) DeleteExpiredVerificationTokens(ctx context.Context, before ti
 	return result.RowsAffected(), nil
 }
 
+const forgetSessionIPs = `-- name: ForgetSessionIPs :execrows
+UPDATE sessions SET ip = NULL, geo = NULL
+WHERE last_active_at < $1 AND (ip IS NOT NULL OR geo IS NOT NULL)
+`
+
+// §9.5.2: IP addresses and locations are kept only for geo.ip_retention
+// after a session was last used.
+func (q *Queries) ForgetSessionIPs(ctx context.Context, before time.Time) (int64, error) {
+	result, err := q.db.Exec(ctx, forgetSessionIPs, before)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getProjectSession = `-- name: GetProjectSession :one
 SELECT id, user_id, app_id, org_id, amr, ip, user_agent, device_label, geo, created_at, last_active_at, expires_at, idle_expires_at, revoked_at, revoked_reason, auth_time, impersonator_id, project_id, scopes FROM sessions WHERE id = $1 AND project_id = $2
 `
@@ -1004,14 +1019,15 @@ func (q *Queries) StepUpSession(ctx context.Context, arg StepUpSessionParams) (S
 }
 
 const touchSession = `-- name: TouchSession :exec
-UPDATE sessions SET last_active_at = $1, idle_expires_at = $2, ip = $3
-WHERE id = $4
+UPDATE sessions SET last_active_at = $1, idle_expires_at = $2, ip = $3, geo = $4
+WHERE id = $5
 `
 
 type TouchSessionParams struct {
 	Now           time.Time
 	IdleExpiresAt time.Time
 	Ip            *netip.Addr
+	Geo           []byte
 	ID            uuid.UUID
 }
 
@@ -1020,6 +1036,7 @@ func (q *Queries) TouchSession(ctx context.Context, arg TouchSessionParams) erro
 		arg.Now,
 		arg.IdleExpiresAt,
 		arg.Ip,
+		arg.Geo,
 		arg.ID,
 	)
 	return err

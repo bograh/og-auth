@@ -103,7 +103,7 @@ func (s *Service) startSession(ctx context.Context, t *txScope, user dbgen.User,
 	// a session joining a user and an app from different projects.
 	session, err := t.q.CreateSession(ctx, dbgen.CreateSessionParams{ProjectID: app.ProjectID,
 		ID: newID(), UserID: user.ID, AppID: app.ID, Amr: amr,
-		Ip: meta.ipPtr(), UserAgent: meta.uaPtr(), DeviceLabel: strPtr(deviceLabel(meta.UserAgent)),
+		Ip: meta.ipPtr(), UserAgent: meta.uaPtr(), DeviceLabel: strPtr(deviceLabel(meta.UserAgent)), Geo: s.geoJSON(meta),
 		Now: now, ExpiresAt: expires, IdleExpiresAt: minTime(now.Add(lt.idle), expires),
 	})
 	if err != nil {
@@ -324,11 +324,11 @@ func (s *Service) refresh(ctx context.Context, meta RequestMeta, raw string) (*T
 		}
 		if now.Sub(session.LastActiveAt) >= sessionTouchInterval {
 			idle := minTime(now.Add(s.lifetimesFor(app).idle), session.ExpiresAt)
-			ip := session.Ip
+			ip, location := session.Ip, session.Geo
 			if meta.IP.IsValid() {
-				ip = meta.ipPtr()
+				ip, location = meta.ipPtr(), s.geoJSON(meta)
 			}
-			if err := t.q.TouchSession(ctx, dbgen.TouchSessionParams{ID: session.ID, Now: now, IdleExpiresAt: idle, Ip: ip}); err != nil {
+			if err := t.q.TouchSession(ctx, dbgen.TouchSessionParams{ID: session.ID, Now: now, IdleExpiresAt: idle, Ip: ip, Geo: location}); err != nil {
 				return fmt.Errorf("service: touch session: %w", err)
 			}
 		}

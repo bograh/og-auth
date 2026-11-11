@@ -50,6 +50,17 @@ type Config struct {
 	SMS       SMS      `yaml:"sms"`
 	Log       Log      `yaml:"log"`
 	OTel      OTel     `yaml:"otel"`
+	Geo       Geo      `yaml:"geo"`
+}
+
+// Geo configures approximate session locations (SES-1, §9.5.2).
+type Geo struct {
+	// DatabasePath is a MaxMind GeoLite2-City or GeoIP2-City .mmdb file.
+	// Empty records no locations. Lookups never leave the server.
+	DatabasePath string `yaml:"database_path"`
+	// IPRetention clears a session's IP address and location once it has
+	// been unused this long. 0 keeps them for the session's lifetime.
+	IPRetention time.Duration `yaml:"ip_retention"`
 }
 
 // OTel configures OpenTelemetry tracing (§9.4.2). Tracing is off unless
@@ -308,6 +319,9 @@ func (c *Config) Validate() error {
 		if u, err := url.Parse(c.OTel.Endpoint); err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil {
 			fail("otel.endpoint", "must be an http(s) URL without credentials (put them in otel.headers)")
 		}
+	}
+	if c.Geo.IPRetention < 0 {
+		fail("geo.ip_retention", "must not be negative")
 	}
 	if c.OTel.SamplePercent < 0 || c.OTel.SamplePercent > 100 {
 		fail("otel.sample_percent", "must be between 0 and 100")

@@ -42,7 +42,7 @@ WHERE project_id = @project_id AND app_id = @app_id AND revoked_at IS NULL
 RETURNING id;
 
 -- name: TouchSession :exec
-UPDATE sessions SET last_active_at = @now, idle_expires_at = @idle_expires_at, ip = @ip
+UPDATE sessions SET last_active_at = @now, idle_expires_at = @idle_expires_at, ip = @ip, geo = @geo
 WHERE id = @id;
 
 -- name: SetSessionAmr :exec
@@ -153,3 +153,9 @@ WHERE user_id = @user_id AND app_id = @app_id AND revoked_at IS NULL
   AND expires_at > @now AND idle_expires_at > @now AND impersonator_id IS NULL
 ORDER BY created_at, id
 FOR UPDATE;
+
+-- name: ForgetSessionIPs :execrows
+-- §9.5.2: IP addresses and locations are kept only for geo.ip_retention
+-- after a session was last used.
+UPDATE sessions SET ip = NULL, geo = NULL
+WHERE last_active_at < @before AND (ip IS NOT NULL OR geo IS NOT NULL);
