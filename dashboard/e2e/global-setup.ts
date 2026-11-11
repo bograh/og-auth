@@ -13,6 +13,7 @@ export const stateFile = resolve(here, ".state.json");
 export const operator = { email: "root@example.com", password: "operator-passphrase-1" };
 const bootstrap = { email: "bootstrap@example.com", password: "bootstrap-passphrase-1" };
 const exampleRoot = resolve(here, "../../examples/go-react");
+const nextRoot = resolve(here, "../../examples/nextjs");
 
 /** Signs a second operator in over the API and turns on MFA, so setup can use the Admin API. */
 async function adminToken(base: string, appId: string): Promise<string> {
@@ -147,8 +148,21 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     await waitFor("example API", async () => (await fetch(`http://127.0.0.1:${apiPort}/healthz`)).status === 204, 120);
     await waitFor("example web app", async () => (await fetch(web)).ok, 60);
 
+    // --- the Next.js example (built beforehand: pnpm --filter @og-auth/example-nextjs build) ---
+    if (!existsSync(resolve(nextRoot, ".next/BUILD_ID"))) throw new Error("examples/nextjs is not built: run `pnpm --filter @og-auth/example-nextjs build`");
+    const nextPort = await freePort();
+    const nextWeb = `http://localhost:${nextPort}`;
+    const nextApp = await adminPost("/apps", { name: "Acme Notes", type: "spa", allowed_origins: [nextWeb], app_url: `${nextWeb}/` });
+    const exampleNext = spawn("pnpm", ["exec", "next", "start", "-H", "127.0.0.1", "-p", String(nextPort)], {
+      cwd: nextRoot,
+      env: { ...process.env, OGAUTH_ISSUER: base, OGAUTH_APP_ID: String(nextApp["id"]), NEXT_TELEMETRY_DISABLED: "1" },
+      stdio: "ignore",
+      detached: true,
+    });
+    await waitFor("Next.js example", async () => (await fetch(nextWeb)).ok, 60);
+
     mkdirSync(here, { recursive: true });
-    writeFileSync(stateFile, JSON.stringify({ base, web, exampleApi: `http://localhost:${apiPort}`, appId: app["id"], apiKey: key["key"] }));
+    writeFileSync(stateFile, JSON.stringify({ base, web, exampleApi: `http://localhost:${apiPort}`, appId: app["id"], apiKey: key["key"], nextWeb }));
     const killGroup = (p: ChildProcess) => {
       try {
         if (p.pid) process.kill(-p.pid, "SIGTERM"); // the whole group: go run's child, vite's workers
@@ -159,6 +173,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     return async () => {
       killGroup(exampleApi);
       killGroup(exampleWeb);
+      killGroup(exampleNext);
       server.kill("SIGTERM");
       stopContainers();
     };

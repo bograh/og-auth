@@ -53,16 +53,6 @@ Severity:
      `BenchmarkSignatureOnly` there, to check the < 50 µs cold-verify
      target (GAP-001 showed it is the CPU's Ed25519 speed).
 
-### GAP-019: Next.js tested against mocks only
-
-- **Severity:** Low
-- **PRD:** SDK-NEXT.
-- **Status:** `@og-auth/nextjs` unit tests mock `next/headers`. No real
-  Next.js app is built or run in CI.
-- **Next steps:** Add `examples/nextjs`. Then add a CI job that builds it
-  and runs Playwright through sign-in, a protected server component, the
-  middleware redirect, and a cross-origin POST refused by `withAuth`.
-
 ### GAP-021: Settings are per deployment, not per project
 
 - **Severity:** Low
@@ -251,6 +241,17 @@ Severity:
   need per-project issuers (GAP-022).
 
 ## Closed
+
+### GAP-019: Next.js tested against mocks only
+
+Closed in the Low-gaps work. `examples/nextjs` is a Next.js 16 App Router
+app using `@og-auth/nextjs`: `proxy.ts`, `<SignIn>`, a server component
+reading the session with `getAuth`, and a `withAuth` route handler. CI
+builds it and Playwright drives it: the redirect, sign-in, a fresh server
+render, a same-origin post, and a refused cross-site post. The real app
+found one trap, now in [nextjs.md](nextjs.md): after sign-in,
+`router.replace` can replay the client router's cached signed-out redirect,
+so use a full page load.
 
 ### GAP-001: Cold token verification is slower than the PRD target
 

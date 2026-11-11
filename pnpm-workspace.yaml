@@ -6,6 +6,7 @@ packages:
   - dashboard
   - hosted
   - examples/go-react/web
+  - examples/nextjs
 
 # Dependencies allowed to run install scripts. Everything else is blocked,
 # which closes off a common supply-chain attack path.

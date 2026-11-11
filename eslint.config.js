@@ -5,7 +5,7 @@ import tseslint from "typescript-eslint";
 
 export default tseslint.config(
   {
-    ignores: ["**/dist/**", "**/node_modules/**", "**/generated/**", "**/test-results/**", "server/**", "sdks/go/**", "sdks/python/**"],
+    ignores: ["**/dist/**", "**/.next/**", "**/next-env.d.ts", "**/node_modules/**", "**/generated/**", "**/test-results/**", "server/**", "sdks/go/**", "sdks/python/**"],
   },
   js.configs.recommended,
   tseslint.configs.strict,
@@ -15,7 +15,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ["dashboard/**/*.{ts,tsx}", "sdks/react/**/*.{ts,tsx}"],
+    files: ["dashboard/**/*.{ts,tsx}", "sdks/react/**/*.{ts,tsx}", "examples/nextjs/**/*.{ts,tsx}"],
     plugins: { "react-hooks": reactHooks },
     rules: reactHooks.configs.recommended.rules,
   },

@@ -44,7 +44,7 @@ header is accepted from anywhere.
 ## Middleware
 
 ```ts
-// middleware.ts
+// proxy.ts (Next.js 16; middleware.ts on earlier versions)
 import { authMiddleware } from "@og-auth/nextjs/server";
 export default authMiddleware({ publicRoutes: ["/", "/pricing", "/blog"], signInUrl: "/sign-in" });
 ```
@@ -54,3 +54,21 @@ export default authMiddleware({ publicRoutes: ["/", "/pricing", "/blog"], signIn
 - **No open redirects:** `redirect_url` is always a path on your own site.
 - **Public routes:** a string covers that path and everything below it,
   and `"/"` matches only the home page.
+
+## After signing in
+
+Send the browser on with a full page load, not `router.replace`:
+
+```tsx
+<SignIn onSignedIn={() => window.location.replace(target)} />
+```
+
+The client router may still hold the redirect it got for the protected
+page while signed out, and replay it instead of asking the server again.
+
+## Example
+
+[`examples/nextjs`](../examples/nextjs) has all of the above in one app.
+CI builds it and drives it in Chromium: the proxy redirect, sign-in, a
+server component reading the session, a route handler, and a refused
+cross-site post.
