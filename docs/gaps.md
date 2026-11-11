@@ -37,18 +37,6 @@ Severity:
   (§9.5.2). The licence forbids bundling the database, so operators
   download it themselves.
 
-### GAP-003: Social sign-in is browser-only
-
-- **Severity:** Medium
-- **PRD:** AUTH-6 and SES-6 (tokens in the body for mobile and CLI clients).
-- **Status:** `/v1/oauth/{provider}/authorize` refuses `native` apps. After
-  the callback, the session is handed over as the browser refresh cookie,
-  which native apps cannot use.
-- **Next steps:** For native apps, redirect back with a one-time,
-  short-lived code instead of setting the cookie. Add a token endpoint
-  where the app exchanges that code, plus its own PKCE verifier, for
-  tokens in the response body (the RFC 8252 pattern).
-
 ### GAP-004: External penetration test not done
 
 - **Severity:** High (a release requirement, not a code gap)
@@ -81,17 +69,6 @@ Severity:
   or a prebuilt bundle of the React components). Then serve `/login`,
   `/signup` and `/reset`, using the app's branding and a redirect-URI
   allowlist.
-
-### GAP-008: No generic OIDC, Microsoft or Apple sign-in
-
-- **Severity:** Medium
-- **PRD:** AUTH-7, AUTH-6.
-- **Status:** Only Google and GitHub are built in.
-- **Next steps:** Add an OIDC provider type configured by discovery URL,
-  validating the ID token (issuer, audience, nonce, signature through the
-  provider's JWKS). Microsoft and Apple then become presets. Apple also
-  needs a client secret signed as a JWT, and its name is only sent on the
-  first sign-in.
 
 ### GAP-011: Email goes through SMTP only
 
@@ -247,12 +224,11 @@ Severity:
 - **Status:** Deliberately deferred on 2026-11-10. Mobile apps use the
   REST API with native token mode: tokens come back in the response body,
   and the app stores the refresh token in the Keychain or Keystore.
-  Social sign-in for native apps also needs GAP-003.
+  Social sign-in for native apps works through the API (GAP-003, closed).
 - **Next steps:**
-  1. Fix GAP-003 first.
-  2. Build Kotlin (Custom Tabs, Keystore) and Flutter packages, which can
+  1. Build Kotlin (Custom Tabs, Keystore) and Flutter packages, which can
      be built and tested on Linux CI.
-  3. Swift (ASWebAuthenticationSession, Keychain) needs macOS runners,
+  2. Swift (ASWebAuthenticationSession, Keychain) needs macOS runners,
      which cost 10x the Linux rate on private repositories.
 
 ### GAP-025: OIDC provider gaps
@@ -384,6 +360,23 @@ Severity:
   session-bound enrollment endpoint).
 
 ## Closed
+
+### GAP-008: No generic OIDC, Microsoft or Apple sign-in
+
+Closed in the Medium-gaps work, milestone 2. Generic OpenID Connect
+providers (by issuer and slug), and Microsoft and Apple presets. Microsoft
+checks each token's issuer against its tenant, and trusts addresses only
+with `xms_edov` or from personal accounts. Apple signs a fresh ES256 client
+secret per exchange and takes the form_post callback. See
+[social-sign-in.md](social-sign-in.md). Apple and Microsoft are tested
+against fakes of their protocols, not the real services.
+
+### GAP-003: Social sign-in is browser-only
+
+Closed in the Medium-gaps work, milestone 2. Native apps send their own PKCE
+challenge, get a single-use code at their redirect URI, and redeem it with
+the verifier at `POST /v1/oauth/token` for tokens in the body. Linking a
+provider to an existing account and SAML sign-in are still browser-only.
 
 ### GAP-009: No client credentials grant
 

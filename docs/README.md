@@ -13,6 +13,7 @@ later; the site generator is still to be chosen.
 | [Next.js](nextjs.md) | Server components, route handlers and middleware |
 | [Projects](projects.md) | Several isolated user pools in one deployment |
 | [OIDC provider](oidc-provider.md) | "Sign in with your product" for other apps |
+| [Social sign-in](social-sign-in.md) | Google, GitHub, Microsoft, Apple and any OIDC provider; native apps |
 | [Single sign-on](sso.md) | SAML 2.0 connections to enterprise identity providers |
 | [Organizations and roles](organizations.md) | Multi-tenancy, RBAC, token claims, invitations |
 | [Two-step verification policies](mfa-policies.md) | Requiring MFA per app, role or organization |
