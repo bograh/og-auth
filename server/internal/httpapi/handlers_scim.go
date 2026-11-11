@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -23,13 +22,6 @@ const (
 	scimErrorSchema = "urn:ietf:params:scim:api:messages:2.0:Error"
 	scimContentType = "application/scim+json"
 )
-
-// The filters IdPs send to find a user before creating them: userName,
-// externalId, or the email (emails, emails.value, emails[type eq "work"].value).
-var scimUserFilter = regexp.MustCompile(`(?i)^\s*(userName|externalId|emails(?:\[[^\]]*\])?(?:\.value)?)\s+eq\s+"([^"]*)"\s*$`)
-
-// And for groups: displayName or externalId.
-var scimGroupFilter = regexp.MustCompile(`(?i)^\s*(displayName|externalId)\s+eq\s+"([^"]*)"\s*$`)
 
 func writeSCIM(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", scimContentType)
@@ -81,6 +73,7 @@ func (s *Server) scimUserJSON(u service.SCIMUser) map[string]any {
 			"resourceType": "User", "created": u.Created.UTC().Format(time.RFC3339),
 			"lastModified": u.LastModified.UTC().Format(time.RFC3339),
 			"location":     s.deps.Service.SCIMBaseURL() + "/Users/" + u.ID.String(),
+			"version":      userVersion(u),
 		},
 	}
 	if u.ExternalID != "" {
@@ -138,11 +131,11 @@ func scimInput(r *http.Request) (service.SCIMUserInput, error) {
 var scimSPConfig = map[string]any{
 	"schemas":        []string{"urn:ietf:params:scim:schemas:core:2.0:ServiceProviderConfig"},
 	"patch":          map[string]any{"supported": true},
-	"bulk":           map[string]any{"supported": false, "maxOperations": 0, "maxPayloadSize": 0},
+	"bulk":           map[string]any{"supported": true, "maxOperations": maxBulkOps, "maxPayloadSize": maxBulkBytes},
 	"filter":         map[string]any{"supported": true, "maxResults": 200},
 	"changePassword": map[string]any{"supported": false},
-	"sort":           map[string]any{"supported": false},
-	"etag":           map[string]any{"supported": false},
+	"sort":           map[string]any{"supported": true},
+	"etag":           map[string]any{"supported": true},
 	"authenticationSchemes": []map[string]any{{
 		"type": "oauthbearertoken", "name": "Bearer token", "description": "The connection's SCIM token.", "primary": true,
 	}},
@@ -195,49 +188,49 @@ func (s *Server) ScimSchemas(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// scimQuery reads filter, sorting and paging parameters.
+func scimQuery(filter, sortBy, sortOrder *string, startIndex, count *int) (service.SCIMQuery, error) {
+	q := service.SCIMQuery{StartIndex: 1, Count: 100}
+	if filter != nil {
+		f, err := service.ParseSCIMFilter(*filter)
+		if err != nil {
+			return q, err
+		}
+		q.Filter = f
+	}
+	if sortBy != nil {
+		q.SortBy = *sortBy
+	}
+	if sortOrder != nil {
+		switch strings.ToLower(*sortOrder) {
+		case "ascending", "":
+		case "descending":
+			q.Descending = true
+		default:
+			return q, &service.SCIMError{Status: http.StatusBadRequest, ScimType: "invalidValue", Detail: "sortOrder is ascending or descending."}
+		}
+	}
+	if startIndex != nil {
+		q.StartIndex = *startIndex
+	}
+	if count != nil {
+		q.Count = *count
+	}
+	return q, nil
+}
+
 // ScimListUsers handles GET /scim/v2/Users.
 func (s *Server) ScimListUsers(w http.ResponseWriter, r *http.Request, params api.ScimListUsersParams) {
 	r, conn, ok := s.scimAuth(w, r)
 	if !ok {
 		return
 	}
-	email, externalID, byExternalID := "", "", false
-	if params.Filter != nil && *params.Filter != "" {
-		m := scimUserFilter.FindStringSubmatch(*params.Filter)
-		if m == nil {
-			s.scimFail(w, r, &service.SCIMError{Status: http.StatusBadRequest, ScimType: "invalidFilter",
-				Detail: `Supported filters: userName, externalId or emails eq "...".`})
-			return
-		}
-		if strings.EqualFold(m[1], "externalId") {
-			externalID, byExternalID = m[2], true
-		} else if email = m[2]; email == "" {
-			email = "\x00" // matches nothing, rather than everyone
-		}
-	}
-	if byExternalID {
-		users, err := s.deps.Service.SCIMFindUserByExternalID(r.Context(), conn, externalID)
-		if err != nil {
-			s.scimFail(w, r, err)
-			return
-		}
-		res := make([]map[string]any, len(users))
-		for i, u := range users {
-			res[i] = s.scimUserJSON(u)
-		}
-		writeSCIM(w, http.StatusOK, map[string]any{
-			"schemas": []string{scimListSchema}, "totalResults": len(res), "itemsPerPage": len(res), "startIndex": 1, "Resources": res,
-		})
+	q, err := scimQuery(params.Filter, params.SortBy, (*string)(params.SortOrder), params.StartIndex, params.Count)
+	if err != nil {
+		s.scimFail(w, r, err)
 		return
 	}
-	start, count := 1, 100
-	if params.StartIndex != nil {
-		start = *params.StartIndex
-	}
-	if params.Count != nil {
-		count = *params.Count
-	}
-	users, total, err := s.deps.Service.SCIMListUsers(r.Context(), conn, email, start, count)
+	users, total, err := s.deps.Service.SCIMSearchUsers(r.Context(), conn, q)
 	if err != nil {
 		s.scimFail(w, r, err)
 		return
@@ -247,7 +240,7 @@ func (s *Server) ScimListUsers(w http.ResponseWriter, r *http.Request, params ap
 		res[i] = s.scimUserJSON(u)
 	}
 	writeSCIM(w, http.StatusOK, map[string]any{
-		"schemas": []string{scimListSchema}, "totalResults": total, "itemsPerPage": len(res), "startIndex": max(start, 1), "Resources": res,
+		"schemas": []string{scimListSchema}, "totalResults": total, "itemsPerPage": len(res), "startIndex": max(q.StartIndex, 1), "Resources": res,
 	})
 }
 
@@ -268,7 +261,7 @@ func (s *Server) ScimCreateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Location", s.deps.Service.SCIMBaseURL()+"/Users/"+u.ID.String())
-	writeSCIM(w, http.StatusCreated, s.scimUserJSON(u))
+	writeSCIMResource(w, http.StatusCreated, s.scimUserJSON(u), userVersion(u))
 }
 
 // ScimGetUser handles GET /scim/v2/Users/{user_id}.
@@ -282,7 +275,10 @@ func (s *Server) ScimGetUser(w http.ResponseWriter, r *http.Request, id api.User
 		s.scimFail(w, r, err)
 		return
 	}
-	writeSCIM(w, http.StatusOK, s.scimUserJSON(u))
+	if notModified(w, r, userVersion(u)) {
+		return
+	}
+	writeSCIMResource(w, http.StatusOK, s.scimUserJSON(u), userVersion(u))
 }
 
 // ScimReplaceUser handles PUT /scim/v2/Users/{user_id}.
@@ -292,6 +288,9 @@ func (s *Server) ScimReplaceUser(w http.ResponseWriter, r *http.Request, id api.
 		return
 	}
 	in, err := scimInput(r)
+	if err == nil {
+		err = s.userPrecondition(r, conn, id)
+	}
 	if err != nil {
 		s.scimFail(w, r, err)
 		return
@@ -301,7 +300,7 @@ func (s *Server) ScimReplaceUser(w http.ResponseWriter, r *http.Request, id api.
 		s.scimFail(w, r, err)
 		return
 	}
-	writeSCIM(w, http.StatusOK, s.scimUserJSON(u))
+	writeSCIMResource(w, http.StatusOK, s.scimUserJSON(u), userVersion(u))
 }
 
 // ScimPatchUser handles PATCH /scim/v2/Users/{user_id}.
@@ -317,18 +316,26 @@ func (s *Server) ScimPatchUser(w http.ResponseWriter, r *http.Request, id api.Us
 		s.scimFail(w, r, err)
 		return
 	}
+	if err := s.userPrecondition(r, conn, id); err != nil {
+		s.scimFail(w, r, err)
+		return
+	}
 	u, err := s.deps.Service.SCIMPatchUser(r.Context(), s.meta(r), conn, id, body.Operations)
 	if err != nil {
 		s.scimFail(w, r, err)
 		return
 	}
-	writeSCIM(w, http.StatusOK, s.scimUserJSON(u))
+	writeSCIMResource(w, http.StatusOK, s.scimUserJSON(u), userVersion(u))
 }
 
 // ScimDeleteUser handles DELETE /scim/v2/Users/{user_id}.
 func (s *Server) ScimDeleteUser(w http.ResponseWriter, r *http.Request, id api.UserId) {
 	r, conn, ok := s.scimAuth(w, r)
 	if !ok {
+		return
+	}
+	if err := s.userPrecondition(r, conn, id); err != nil {
+		s.scimFail(w, r, err)
 		return
 	}
 	if err := s.deps.Service.SCIMDeleteUser(r.Context(), s.meta(r), conn, id); err != nil {

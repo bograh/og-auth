@@ -154,11 +154,25 @@ their first sign-in, renames them, and deactivates them when they leave.
 Supported:
 
 - **Users:** create, read, list, replace (PUT), update (PATCH) and
-  delete. Filters: `userName eq "..."`, `externalId eq "..."`, and
-  `emails eq "..."` (also `emails.value` and `emails[type eq
-  "work"].value`).
-- **Groups:** create, read, list (filter by `displayName` or
-  `externalId`, `excludedAttributes=members`), replace, PATCH (add or
+  delete.
+- **Filters** (RFC 7644): `eq`, `ne`, `co`, `sw`, `ew`, `gt`, `ge`, `lt`,
+  `le` and `pr`, combined with `and`, `or`, `not` and parentheses. Users
+  filter on `userName`, `emails` (also `emails.value` and `emails[type eq
+  "work"].value`), `displayName`, `name.givenName`, `name.familyName`,
+  `externalId`, `active`, `id`, `meta.created` and `meta.lastModified`;
+  groups on `displayName`, `externalId`, `members.value`, `id` and the
+  `meta` times. Text matches ignore case.
+- **Sorting:** `sortBy` (`userName`, `displayName`, `meta.created`,
+  `meta.lastModified`, `id`; for groups also `externalId`) and
+  `sortOrder=descending`.
+- **Versions (ETags):** every resource has `meta.version` and an `ETag`
+  header. `If-Match` on PUT, PATCH or DELETE refuses a stale change with
+  412; `If-None-Match` on a read answers 304 when nothing changed.
+- **Bulk:** `POST /scim/v2/Bulk`, up to 100 operations or 1 MiB, run in
+  order. Refer to a resource created earlier in the request as
+  `bulkId:<id>`, in paths and in group members. `failOnErrors` stops after
+  that many failures.
+- **Groups:** create, read, list (`excludedAttributes=members`), replace, PATCH (add or
   remove members, including `members[value eq "..."]`, rename) and delete.
   Members must be users of this connection. With group mappings, members'
   roles follow their groups immediately.

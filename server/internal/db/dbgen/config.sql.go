@@ -131,26 +131,6 @@ func (q *Queries) ClearSAMLConnectionDomains(ctx context.Context, arg ClearSAMLC
 	return err
 }
 
-const countUsersInDomains = `-- name: CountUsersInDomains :one
-SELECT count(*) FROM users
-WHERE project_id = $1 AND deleted_at IS NULL
-  AND split_part(email::text, '@', 2) = ANY ($2::text[])
-  AND ($3::text IS NULL OR email = $3)
-`
-
-type CountUsersInDomainsParams struct {
-	ProjectID uuid.UUID
-	Domains   []string
-	Email     *string
-}
-
-func (q *Queries) CountUsersInDomains(ctx context.Context, arg CountUsersInDomainsParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countUsersInDomains, arg.ProjectID, arg.Domains, arg.Email)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const createApiKey = `-- name: CreateApiKey :one
 INSERT INTO api_keys (id, project_id, name, prefix, key_hash, scopes, expires_at, created_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
@@ -1492,70 +1472,6 @@ func (q *Queries) ListSAMLConnections(ctx context.Context, projectID uuid.UUID) 
 			&i.SpPrivateKeyEncrypted,
 			&i.SpCertificate,
 			&i.IdpSloUrl,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listUsersInDomains = `-- name: ListUsersInDomains :many
-SELECT id, email, email_verified_at, phone, display_name, avatar_url, locale, status, public_metadata, private_metadata, server_metadata, tokens_valid_after, created_at, updated_at, deleted_at, admin_role, project_id, phone_verified_at, operator_restricted FROM users
-WHERE project_id = $1 AND deleted_at IS NULL
-  AND split_part(email::text, '@', 2) = ANY ($2::text[])
-  AND ($3::text IS NULL OR email = $3)
-ORDER BY created_at, id
-LIMIT $5 OFFSET $4
-`
-
-type ListUsersInDomainsParams struct {
-	ProjectID uuid.UUID
-	Domains   []string
-	Email     *string
-	Off       int32
-	Lim       int32
-}
-
-// SCIM: a connection's users, oldest first, optionally one address.
-func (q *Queries) ListUsersInDomains(ctx context.Context, arg ListUsersInDomainsParams) ([]User, error) {
-	rows, err := q.db.Query(ctx, listUsersInDomains,
-		arg.ProjectID,
-		arg.Domains,
-		arg.Email,
-		arg.Off,
-		arg.Lim,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []User{}
-	for rows.Next() {
-		var i User
-		if err := rows.Scan(
-			&i.ID,
-			&i.Email,
-			&i.EmailVerifiedAt,
-			&i.Phone,
-			&i.DisplayName,
-			&i.AvatarUrl,
-			&i.Locale,
-			&i.Status,
-			&i.PublicMetadata,
-			&i.PrivateMetadata,
-			&i.ServerMetadata,
-			&i.TokensValidAfter,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.DeletedAt,
-			&i.AdminRole,
-			&i.ProjectID,
-			&i.PhoneVerifiedAt,
-			&i.OperatorRestricted,
 		); err != nil {
 			return nil, err
 		}

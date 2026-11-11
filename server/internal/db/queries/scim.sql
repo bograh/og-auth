@@ -14,12 +14,6 @@ WHERE project_id = @project_id AND connection_id = @connection_id
 ORDER BY created_at, id
 LIMIT @lim OFFSET @off;
 
--- name: CountSCIMGroups :one
-SELECT count(*) FROM scim_groups
-WHERE project_id = @project_id AND connection_id = @connection_id
-  AND (sqlc.narg('display_name')::text IS NULL OR display_name = sqlc.narg('display_name'))
-  AND (sqlc.narg('external_id')::text IS NULL OR external_id = sqlc.narg('external_id'));
-
 -- name: UpdateSCIMGroup :one
 UPDATE scim_groups SET display_name = @display_name, external_id = sqlc.narg('external_id'), updated_at = @now
 WHERE id = @id AND project_id = @project_id AND connection_id = @connection_id

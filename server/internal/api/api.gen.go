@@ -912,6 +912,42 @@ func (e Oauth2RegisterClientJSONBodyTokenEndpointAuthMethod) Valid() bool {
 	}
 }
 
+// Defines values for ScimListGroupsParamsSortOrder.
+const (
+	ScimListGroupsParamsSortOrderAscending  ScimListGroupsParamsSortOrder = "ascending"
+	ScimListGroupsParamsSortOrderDescending ScimListGroupsParamsSortOrder = "descending"
+)
+
+// Valid indicates whether the value is a known member of the ScimListGroupsParamsSortOrder enum.
+func (e ScimListGroupsParamsSortOrder) Valid() bool {
+	switch e {
+	case ScimListGroupsParamsSortOrderAscending:
+		return true
+	case ScimListGroupsParamsSortOrderDescending:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ScimListUsersParamsSortOrder.
+const (
+	ScimListUsersParamsSortOrderAscending  ScimListUsersParamsSortOrder = "ascending"
+	ScimListUsersParamsSortOrderDescending ScimListUsersParamsSortOrder = "descending"
+)
+
+// Valid indicates whether the value is a known member of the ScimListUsersParamsSortOrder enum.
+func (e ScimListUsersParamsSortOrder) Valid() bool {
+	switch e {
+	case ScimListUsersParamsSortOrderAscending:
+		return true
+	case ScimListUsersParamsSortOrderDescending:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AdminExportUsersParamsFormat.
 const (
 	AdminExportUsersParamsFormatCsv   AdminExportUsersParamsFormat = "csv"
@@ -2902,6 +2938,12 @@ type SamlSLOFormdataBody struct {
 	SAMLRequest string  `form:"SAMLRequest" json:"SAMLRequest"`
 }
 
+// ScimBulkJSONBody defines parameters for ScimBulk.
+type ScimBulkJSONBody map[string]interface{}
+
+// ScimBulkApplicationScimPlusJSONBody defines parameters for ScimBulk.
+type ScimBulkApplicationScimPlusJSONBody map[string]interface{}
+
 // ScimListGroupsParams defines parameters for ScimListGroups.
 type ScimListGroupsParams struct {
 	Filter     *string `form:"filter,omitempty" json:"filter,omitempty"`
@@ -2910,14 +2952,26 @@ type ScimListGroupsParams struct {
 
 	// ExcludedAttributes `members` leaves members out.
 	ExcludedAttributes *string `form:"excludedAttributes,omitempty" json:"excludedAttributes,omitempty"`
+
+	// SortBy displayName, externalId, meta.created, meta.lastModified or id.
+	SortBy    *string                        `form:"sortBy,omitempty" json:"sortBy,omitempty"`
+	SortOrder *ScimListGroupsParamsSortOrder `form:"sortOrder,omitempty" json:"sortOrder,omitempty"`
 }
+
+// ScimListGroupsParamsSortOrder defines parameters for ScimListGroups.
+type ScimListGroupsParamsSortOrder string
 
 // ScimListUsersParams defines parameters for ScimListUsers.
 type ScimListUsersParams struct {
-	Filter     *string `form:"filter,omitempty" json:"filter,omitempty"`
-	StartIndex *int    `form:"startIndex,omitempty" json:"startIndex,omitempty"`
-	Count      *int    `form:"count,omitempty" json:"count,omitempty"`
+	Filter     *string                       `form:"filter,omitempty" json:"filter,omitempty"`
+	StartIndex *int                          `form:"startIndex,omitempty" json:"startIndex,omitempty"`
+	Count      *int                          `form:"count,omitempty" json:"count,omitempty"`
+	SortBy     *string                       `form:"sortBy,omitempty" json:"sortBy,omitempty"`
+	SortOrder  *ScimListUsersParamsSortOrder `form:"sortOrder,omitempty" json:"sortOrder,omitempty"`
 }
+
+// ScimListUsersParamsSortOrder defines parameters for ScimListUsers.
+type ScimListUsersParamsSortOrder string
 
 // AdminAnalyticsParams defines parameters for AdminAnalytics.
 type AdminAnalyticsParams struct {
@@ -3162,6 +3216,12 @@ type SamlACSFormdataRequestBody SamlACSFormdataBody
 
 // SamlSLOFormdataRequestBody defines body for SamlSLO for application/x-www-form-urlencoded ContentType.
 type SamlSLOFormdataRequestBody SamlSLOFormdataBody
+
+// ScimBulkJSONRequestBody defines body for ScimBulk for application/json ContentType.
+type ScimBulkJSONRequestBody ScimBulkJSONBody
+
+// ScimBulkApplicationScimPlusJSONRequestBody defines body for ScimBulk for application/scim+json ContentType.
+type ScimBulkApplicationScimPlusJSONRequestBody ScimBulkApplicationScimPlusJSONBody
 
 // ScimCreateGroupJSONRequestBody defines body for ScimCreateGroup for application/json ContentType.
 type ScimCreateGroupJSONRequestBody = ScimGroup
@@ -4389,6 +4449,9 @@ type ServerInterface interface {
 	// SamlSLO Single logout (HTTP-POST binding)
 	// (POST /saml/{connection_id}/slo)
 	SamlSLO(w http.ResponseWriter, r *http.Request, connectionId ConnectionId)
+	// ScimBulk Several operations in one request
+	// (POST /scim/v2/Bulk)
+	ScimBulk(w http.ResponseWriter, r *http.Request)
 	// ScimListGroups List or find groups
 	// (GET /scim/v2/Groups)
 	ScimListGroups(w http.ResponseWriter, r *http.Request, params ScimListGroupsParams)
@@ -5022,6 +5085,12 @@ func (_ Unimplemented) GetSAMLMetadata(w http.ResponseWriter, r *http.Request, c
 // SamlSLO Single logout (HTTP-POST binding)
 // (POST /saml/{connection_id}/slo)
 func (_ Unimplemented) SamlSLO(w http.ResponseWriter, r *http.Request, connectionId ConnectionId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ScimBulk Several operations in one request
+// (POST /scim/v2/Bulk)
+func (_ Unimplemented) ScimBulk(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -6569,6 +6638,20 @@ func (siw *ServerInterfaceWrapper) SamlSLO(w http.ResponseWriter, r *http.Reques
 	handler.ServeHTTP(w, r)
 }
 
+// ScimBulk operation middleware
+func (siw *ServerInterfaceWrapper) ScimBulk(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ScimBulk(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ScimListGroups operation middleware
 func (siw *ServerInterfaceWrapper) ScimListGroups(w http.ResponseWriter, r *http.Request) {
 
@@ -6626,6 +6709,32 @@ func (siw *ServerInterfaceWrapper) ScimListGroups(w http.ResponseWriter, r *http
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "excludedAttributes"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "excludedAttributes", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "sortBy" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "sortBy", r.URL.Query(), &params.SortBy, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sortBy"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sortBy", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "sortOrder" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "sortOrder", r.URL.Query(), &params.SortOrder, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sortOrder"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sortOrder", Err: err})
 		}
 		return
 	}
@@ -6845,6 +6954,32 @@ func (siw *ServerInterfaceWrapper) ScimListUsers(w http.ResponseWriter, r *http.
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "count"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "count", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "sortBy" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "sortBy", r.URL.Query(), &params.SortBy, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sortBy"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sortBy", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "sortOrder" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "sortOrder", r.URL.Query(), &params.SortOrder, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sortOrder"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sortOrder", Err: err})
 		}
 		return
 	}
@@ -11482,6 +11617,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/scim/v2/Schemas", wrapper.ScimSchemas)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/scim/v2/Bulk", wrapper.ScimBulk)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/scim/v2/Users", wrapper.ScimListUsers)

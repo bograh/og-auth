@@ -2594,6 +2594,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/scim/v2/Bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Several operations in one request
+         * @description RFC 7644 §3.7: up to 100 operations (1 MiB) on Users and Groups,
+         *     run in order. A `bulkId` names a resource created earlier in the
+         *     same request; refer to it as `bulkId:<id>` in later paths and
+         *     member values. `failOnErrors` stops after that many failures.
+         *     `version` sends `If-Match`.
+         */
+        post: operations["scimBulk"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/scim/v2/Users": {
         parameters: {
             query?: never;
@@ -2603,7 +2627,12 @@ export interface paths {
         };
         /**
          * List or find users
-         * @description Supports `filter` with `userName eq "..."`, `externalId eq "..."` or `emails eq "..."` (also `emails.value` and `emails[type eq "work"].value`), plus `startIndex` and `count`.
+         * @description `filter` (RFC 7644 §3.4.2.2) supports eq, ne, co, sw, ew, gt, ge, lt,
+         *     le and pr, with and, or, not and parentheses, on userName, emails
+         *     (and emails.value, emails[type eq "work"].value), displayName,
+         *     name.givenName, name.familyName, externalId, active, id,
+         *     meta.created and meta.lastModified. `sortBy` takes userName,
+         *     displayName, meta.created, meta.lastModified or id.
          */
         get: operations["scimListUsers"];
         put?: never;
@@ -8671,12 +8700,48 @@ export interface operations {
             401: components["responses"]["ScimError"];
         };
     };
+    scimBulk: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/scim+json": {
+                    [key: string]: unknown;
+                };
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description A BulkResponse, one result per operation run. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/scim+json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            400: components["responses"]["ScimError"];
+            401: components["responses"]["ScimError"];
+            413: components["responses"]["ScimError"];
+        };
+    };
     scimListUsers: {
         parameters: {
             query?: {
                 filter?: string;
                 startIndex?: number;
                 count?: number;
+                sortBy?: string;
+                sortOrder?: "ascending" | "descending";
             };
             header?: never;
             path?: never;
@@ -8842,6 +8907,9 @@ export interface operations {
                 count?: number;
                 /** @description `members` leaves members out. */
                 excludedAttributes?: string;
+                /** @description displayName, externalId, meta.created, meta.lastModified or id. */
+                sortBy?: string;
+                sortOrder?: "ascending" | "descending";
             };
             header?: never;
             path?: never;

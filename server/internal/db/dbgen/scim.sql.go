@@ -74,32 +74,6 @@ func (q *Queries) ConnectionHasSCIMGroups(ctx context.Context, arg ConnectionHas
 	return has_groups, err
 }
 
-const countSCIMGroups = `-- name: CountSCIMGroups :one
-SELECT count(*) FROM scim_groups
-WHERE project_id = $1 AND connection_id = $2
-  AND ($3::text IS NULL OR display_name = $3)
-  AND ($4::text IS NULL OR external_id = $4)
-`
-
-type CountSCIMGroupsParams struct {
-	ProjectID    uuid.UUID
-	ConnectionID uuid.UUID
-	DisplayName  *string
-	ExternalID   *string
-}
-
-func (q *Queries) CountSCIMGroups(ctx context.Context, arg CountSCIMGroupsParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countSCIMGroups,
-		arg.ProjectID,
-		arg.ConnectionID,
-		arg.DisplayName,
-		arg.ExternalID,
-	)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const createSCIMGroup = `-- name: CreateSCIMGroup :one
 INSERT INTO scim_groups (id, project_id, connection_id, display_name, external_id, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $6)

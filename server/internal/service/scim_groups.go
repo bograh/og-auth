@@ -71,30 +71,6 @@ func checkSCIMGroupInput(in *SCIMGroupInput) error {
 	return nil
 }
 
-// SCIMListGroups lists the connection's groups, optionally filtered by an
-// exact displayName or externalId.
-func (s *Service) SCIMListGroups(ctx context.Context, c *SCIMConn, displayName, externalID *string, startIndex, count int, withMembers bool) ([]SCIMGroup, int, error) {
-	startIndex = min(max(startIndex, 1), 1_000_000)
-	count = min(max(count, 0), 200)
-	p := c.Conn.ProjectID
-	total, err := s.q.CountSCIMGroups(ctx, dbgen.CountSCIMGroupsParams{ProjectID: p, ConnectionID: c.Conn.ID, DisplayName: displayName, ExternalID: externalID})
-	if err != nil {
-		return nil, 0, fmt.Errorf("service: count scim groups: %w", err)
-	}
-	rows, err := s.q.ListSCIMGroups(ctx, dbgen.ListSCIMGroupsParams{ProjectID: p, ConnectionID: c.Conn.ID, DisplayName: displayName,
-		ExternalID: externalID, Lim: int32(count), Off: int32(startIndex - 1)}) // both clamped above
-	if err != nil {
-		return nil, 0, fmt.Errorf("service: list scim groups: %w", err)
-	}
-	out := make([]SCIMGroup, len(rows))
-	for i, g := range rows {
-		if out[i], err = s.scimGroup(ctx, g, withMembers); err != nil {
-			return nil, 0, err
-		}
-	}
-	return out, int(total), nil
-}
-
 func (s *Service) loadSCIMGroup(ctx context.Context, q *dbgen.Queries, c *SCIMConn, id uuid.UUID) (dbgen.ScimGroup, error) {
 	g, err := q.GetSCIMGroup(ctx, dbgen.GetSCIMGroupParams{ID: id, ProjectID: c.Conn.ProjectID, ConnectionID: c.Conn.ID})
 	if notFound(err) {

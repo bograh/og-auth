@@ -3300,17 +3300,54 @@ paths:
               schema: { type: object, additionalProperties: true }
         "401": { $ref: "#/components/responses/ScimError" }
 
+  /scim/v2/Bulk:
+    post:
+      tags: [scim]
+      operationId: scimBulk
+      summary: Several operations in one request
+      description: |
+        RFC 7644 §3.7: up to 100 operations (1 MiB) on Users and Groups,
+        run in order. A `bulkId` names a resource created earlier in the
+        same request; refer to it as `bulkId:<id>` in later paths and
+        member values. `failOnErrors` stops after that many failures.
+        `version` sends `If-Match`.
+      security: [{ scimToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/scim+json:
+            schema: { type: object, additionalProperties: true }
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "200":
+          description: A BulkResponse, one result per operation run.
+          content:
+            application/scim+json:
+              schema: { type: object, additionalProperties: true }
+        "400": { $ref: "#/components/responses/ScimError" }
+        "401": { $ref: "#/components/responses/ScimError" }
+        "413": { $ref: "#/components/responses/ScimError" }
+
   /scim/v2/Users:
     get:
       tags: [scim]
       operationId: scimListUsers
       summary: List or find users
-      description: Supports `filter` with `userName eq "..."`, `externalId eq "..."` or `emails eq "..."` (also `emails.value` and `emails[type eq "work"].value`), plus `startIndex` and `count`.
+      description: |
+        `filter` (RFC 7644 §3.4.2.2) supports eq, ne, co, sw, ew, gt, ge, lt,
+        le and pr, with and, or, not and parentheses, on userName, emails
+        (and emails.value, emails[type eq "work"].value), displayName,
+        name.givenName, name.familyName, externalId, active, id,
+        meta.created and meta.lastModified. `sortBy` takes userName,
+        displayName, meta.created, meta.lastModified or id.
       security: [{ scimToken: [] }]
       parameters:
-        - { name: filter, in: query, schema: { type: string } }
+        - { name: filter, in: query, schema: { type: string, maxLength: 2048 } }
         - { name: startIndex, in: query, schema: { type: integer, minimum: 1 } }
         - { name: count, in: query, schema: { type: integer, minimum: 0, maximum: 200 } }
+        - { name: sortBy, in: query, schema: { type: string } }
+        - { name: sortOrder, in: query, schema: { type: string, enum: [ascending, descending] } }
       responses:
         "200":
           description: A ListResponse.
@@ -3423,6 +3460,8 @@ paths:
         - { name: startIndex, in: query, schema: { type: integer, minimum: 1 } }
         - { name: count, in: query, schema: { type: integer, minimum: 0, maximum: 200 } }
         - { name: excludedAttributes, in: query, schema: { type: string }, description: "`members` leaves members out." }
+        - { name: sortBy, in: query, schema: { type: string }, description: "displayName, externalId, meta.created, meta.lastModified or id." }
+        - { name: sortOrder, in: query, schema: { type: string, enum: [ascending, descending] } }
       responses:
         "200":
           description: A ListResponse.

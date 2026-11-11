@@ -67,17 +67,6 @@ Severity:
   2. Swift (ASWebAuthenticationSession, Keychain) needs macOS runners,
      which cost 10x the Linux rate on private repositories.
 
-### GAP-027: SCIM gaps
-
-- **Severity:** Low
-- **PRD:** §11 Phase 3 (SCIM).
-- **Status:** Users and Groups, with the filters IdPs use, are done.
-  Groups drive roles through the connection's group mappings. Not
-  supported: bulk operations, ETags, sorting, and filters beyond `eq` on
-  the attributes listed in [sso.md](sso.md).
-- **Next steps:** Add ETags (`meta.version`) if an IdP needs them; none of
-  Okta, Entra ID or OneLogin requires them.
-
 ### GAP-028: Milestone 3 follow-ups (hooks, limits, codes, analytics, streaming)
 
 - **Severity:** Low
@@ -126,6 +115,17 @@ Severity:
   session-bound enrollment endpoint).
 
 ## Closed
+
+### GAP-027: SCIM gaps
+
+Closed in the Low-gaps work. SCIM filters are parsed into a tree: every RFC
+7644 operator with `and`, `or`, `not` and parentheses, translated to
+parameterized SQL for users and evaluated in memory for groups. Lists sort
+(`sortBy`, `sortOrder`). Resources carry `meta.version` and ETags, with
+`If-Match` (412 on a stale change) and `If-None-Match` (304).
+`/scim/v2/Bulk` runs up to 100 operations through the same handlers, with
+`bulkId` references and `failOnErrors`. See [sso.md](sso.md#provisioning-
+scim-20).
 
 ### GAP-026: SAML service provider gaps
 

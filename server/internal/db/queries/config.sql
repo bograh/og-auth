@@ -237,21 +237,6 @@ WHERE id = @id AND project_id = @project_id;
 -- name: GetSAMLConnectionBySCIMToken :one
 SELECT * FROM saml_connections WHERE scim_token_hash = @scim_token_hash AND enabled;
 
--- name: ListUsersInDomains :many
--- SCIM: a connection's users, oldest first, optionally one address.
-SELECT * FROM users
-WHERE project_id = @project_id AND deleted_at IS NULL
-  AND split_part(email::text, '@', 2) = ANY (@domains::text[])
-  AND (sqlc.narg('email')::text IS NULL OR email = sqlc.narg('email'))
-ORDER BY created_at, id
-LIMIT @lim OFFSET @off;
-
--- name: CountUsersInDomains :one
-SELECT count(*) FROM users
-WHERE project_id = @project_id AND deleted_at IS NULL
-  AND split_part(email::text, '@', 2) = ANY (@domains::text[])
-  AND (sqlc.narg('email')::text IS NULL OR email = sqlc.narg('email'));
-
 -- name: CreateAuditSink :one
 INSERT INTO audit_sinks (id, project_id, name, kind, config, secret_encrypted, enabled, cursor_occurred_at, created_at, updated_at)
 VALUES (@id, @project_id, @name, @kind, @config, @secret_encrypted, @enabled, sqlc.narg('cursor_occurred_at'), @now, @now)

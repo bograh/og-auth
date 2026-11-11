@@ -138,56 +138,6 @@ func (s *Service) loadSCIMUser(ctx context.Context, c *SCIMConn, id uuid.UUID) (
 	return u, nil
 }
 
-// SCIMListUsers lists the connection's users. emailFilter, when set, is the
-// value of a `userName eq "..."` filter.
-func (s *Service) SCIMListUsers(ctx context.Context, c *SCIMConn, emailFilter string, startIndex, count int) ([]SCIMUser, int, error) {
-	var email *string
-	if emailFilter != "" {
-		e, ok := normalizeEmail(emailFilter)
-		if !ok {
-			return []SCIMUser{}, 0, nil
-		}
-		email = &e
-	}
-	startIndex = min(max(startIndex, 1), 1_000_000)
-	count = min(max(count, 0), 200)
-	total, err := s.q.CountUsersInDomains(ctx, dbgen.CountUsersInDomainsParams{ProjectID: c.Conn.ProjectID, Domains: c.Domains, Email: email})
-	if err != nil {
-		return nil, 0, fmt.Errorf("service: count scim users: %w", err)
-	}
-	rows, err := s.q.ListUsersInDomains(ctx, dbgen.ListUsersInDomainsParams{
-		ProjectID: c.Conn.ProjectID, Domains: c.Domains, Email: email, Lim: int32(count), Off: int32(startIndex - 1), // both clamped above
-	})
-	if err != nil {
-		return nil, 0, fmt.Errorf("service: list scim users: %w", err)
-	}
-	out := make([]SCIMUser, len(rows))
-	for i, u := range rows {
-		out[i] = s.scimUser(ctx, c, u)
-	}
-	return out, int(total), nil
-}
-
-// SCIMFindUserByExternalID answers `externalId eq "..."`: the user whose
-// SCIM identity for this connection has that external ID.
-func (s *Service) SCIMFindUserByExternalID(ctx context.Context, c *SCIMConn, externalID string) ([]SCIMUser, error) {
-	if externalID == "" || len(externalID) > 256 {
-		return []SCIMUser{}, nil
-	}
-	identity, err := s.q.GetIdentityByProviderSubject(ctx, dbgen.GetIdentityByProviderSubjectParams{
-		ProjectID: c.Conn.ProjectID, Provider: c.provider(), ProviderSubject: externalID})
-	if notFound(err) {
-		return []SCIMUser{}, nil
-	} else if err != nil {
-		return nil, fmt.Errorf("service: find scim user: %w", err)
-	}
-	u, err := s.loadSCIMUser(ctx, c, identity.UserID)
-	if err != nil {
-		return []SCIMUser{}, nil //nolint:nilerr // not this connection's user: no match
-	}
-	return []SCIMUser{s.scimUser(ctx, c, u)}, nil
-}
-
 // SCIMGetUser returns one of the connection's users.
 func (s *Service) SCIMGetUser(ctx context.Context, c *SCIMConn, id uuid.UUID) (SCIMUser, error) {
 	u, err := s.loadSCIMUser(ctx, c, id)
