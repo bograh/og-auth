@@ -263,3 +263,32 @@ func TestEmailProviders(t *testing.T) {
 		})
 	}
 }
+
+func TestSMSProviders(t *testing.T) {
+	for name, tc := range map[string]struct {
+		env  map[string]string
+		want string
+	}{
+		"vonage":           {map[string]string{"OGAUTH_SMS_PROVIDER": "vonage", "OGAUTH_SMS_FROM": "Acme", "OGAUTH_SMS_VONAGE_API_KEY": "k", "OGAUTH_SMS_VONAGE_API_SECRET": "s"}, ""},
+		"vonage no secret": {map[string]string{"OGAUTH_SMS_PROVIDER": "vonage", "OGAUTH_SMS_FROM": "Acme", "OGAUTH_SMS_VONAGE_API_KEY": "k"}, "sms.vonage"},
+		"messagebird":      {map[string]string{"OGAUTH_SMS_PROVIDER": "messagebird", "OGAUTH_SMS_FROM": "+15550100000", "OGAUTH_SMS_MESSAGEBIRD_ACCESS_KEY": "live"}, ""},
+		"bad sender":       {map[string]string{"OGAUTH_SMS_PROVIDER": "messagebird", "OGAUTH_SMS_FROM": "Way too long sender", "OGAUTH_SMS_MESSAGEBIRD_ACCESS_KEY": "live"}, "sms.from"},
+		"twilio name":      {map[string]string{"OGAUTH_SMS_PROVIDER": "twilio", "OGAUTH_SMS_FROM": "Acme", "OGAUTH_SMS_TWILIO_ACCOUNT_SID": "AC1", "OGAUTH_SMS_TWILIO_AUTH_TOKEN": "t"}, "sms.from"},
+		"prefixes":         {map[string]string{"OGAUTH_SMS_ALLOWED_PREFIXES": "+233,+44"}, ""},
+		"bad prefixes":     {map[string]string{"OGAUTH_SMS_ALLOWED_PREFIXES": "233"}, "sms.allowed_prefixes"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := baseEnv()
+			for k, v := range tc.env {
+				env[k] = v
+			}
+			_, err := load("", envMap(env))
+			if tc.want == "" && err != nil {
+				t.Fatalf("want valid: %v", err)
+			}
+			if tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Fatalf("want error about %s, got %v", tc.want, err)
+			}
+		})
+	}
+}

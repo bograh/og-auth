@@ -37,6 +37,7 @@ const (
 var (
 	errInvalidCode    = newError(http.StatusUnauthorized, "invalid_code", "That code is incorrect or has expired.")
 	errSMSUnavailable = newError(http.StatusServiceUnavailable, "sms_unavailable", "Text messages aren’t available. Use another way to sign in.")
+	errSMSCountry     = newError(http.StatusUnprocessableEntity, "sms_country_not_allowed", "Text messages can't be sent to numbers in this country. Use your email instead.")
 	errBadPhone       = validationError(FieldError{Field: "phone", Message: "Enter the number in international form, e.g. +233241234567."})
 )
 
@@ -128,6 +129,9 @@ func (s *Service) RequestSignInCode(ctx context.Context, meta RequestMeta, appID
 	}
 	if !sms.E164.MatchString(phone) {
 		return "", errBadPhone
+	}
+	if !sms.Allowed(phone, s.Config.SMS.SMSPrefixes()) {
+		return "", errSMSCountry
 	}
 	st.Channel, st.Dest = "sms", phone
 	if err := s.allow(ctx, "code:dest", limitKey(app.ProjectID.String(), phone), 5, codeTTL); err != nil {
@@ -244,6 +248,9 @@ func (s *Service) StartPhoneVerification(ctx context.Context, meta RequestMeta, 
 	}
 	if !sms.E164.MatchString(phone) {
 		return "", errBadPhone
+	}
+	if !sms.Allowed(phone, s.Config.SMS.SMSPrefixes()) {
+		return "", errSMSCountry
 	}
 	if err := s.allow(ctx, "code:dest", limitKey(p.Session.ProjectID.String(), phone), 5, codeTTL); err != nil {
 		return "", err

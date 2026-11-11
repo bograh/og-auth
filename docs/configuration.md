@@ -124,10 +124,17 @@ proxy, so all users share one rate-limit bucket.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `sms.provider` | empty | `twilio`, or empty for no SMS (email codes still work) |
-| `sms.from` | | The sending number, in E.164 form |
+| `sms.provider` | empty | `twilio`, `vonage` or `messagebird`, or empty for no SMS (email codes still work) |
+| `sms.from` | | The sending number in E.164 form; Vonage and MessageBird also take an alphanumeric sender ID (up to 11 characters) where the country allows one |
+| `sms.allowed_prefixes` | empty | Calling codes texts may go to, comma-separated, such as `+233,+44`. Others are refused with `sms_country_not_allowed`. Empty allows all. |
 | `sms.twilio.account_sid` | | Twilio account SID |
 | `sms.twilio.auth_token` | | Twilio auth token. Set it with `OGAUTH_SMS_TWILIO_AUTH_TOKEN`. |
+| `sms.vonage.api_key` | | Vonage API key |
+| `sms.vonage.api_secret` | | Vonage API secret. Set it with `OGAUTH_SMS_VONAGE_API_SECRET`. |
+| `sms.messagebird.access_key` | | MessageBird access key. Set it with `OGAUTH_SMS_MESSAGEBIRD_ACCESS_KEY`. |
+
+An allowlist limits toll fraud (SMS pumping): attackers requesting codes to
+expensive premium numbers.
 
 ## Tracing (OpenTelemetry)
 

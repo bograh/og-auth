@@ -204,7 +204,12 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger, opts Opti
 	smsSender := opts.SMS
 	if smsSender == nil {
 		smsSender = sms.Discard{}
-		if cfg.SMS.Provider == "twilio" {
+		switch cfg.SMS.Provider {
+		case "vonage":
+			smsSender = sms.Vonage{APIKey: cfg.SMS.Vonage.APIKey, APISecret: cfg.SMS.Vonage.APISecret.Reveal(), From: cfg.SMS.From, BaseURL: cfg.SMS.Vonage.BaseURL}
+		case "messagebird":
+			smsSender = sms.MessageBird{AccessKey: cfg.SMS.MessageBird.AccessKey.Reveal(), From: cfg.SMS.From, BaseURL: cfg.SMS.MessageBird.BaseURL}
+		case "twilio":
 			smsSender = sms.Twilio{AccountSID: cfg.SMS.Twilio.AccountSID, AuthToken: cfg.SMS.Twilio.AuthToken.Reveal(),
 				From: cfg.SMS.From, BaseURL: cfg.SMS.Twilio.BaseURL}
 		}

@@ -2,8 +2,10 @@ package sms
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -44,5 +46,52 @@ func TestE164(t *testing.T) {
 		if E164.MatchString(bad) {
 			t.Errorf("%s should be invalid", bad)
 		}
+	}
+}
+
+func TestVonage(t *testing.T) {
+	var form url.Values
+	status := "0"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		form = r.PostForm
+		_, _ = w.Write([]byte(`{"message-count":"1","messages":[{"status":"` + status + `"}]}`))
+	}))
+	defer srv.Close()
+	v := Vonage{APIKey: "k", APISecret: "s3cret", From: "Acme", BaseURL: srv.URL}
+	if err := v.Send(context.Background(), "+233241234567", "123456 is your code"); err != nil {
+		t.Fatal(err)
+	}
+	if form.Get("to") != "233241234567" || form.Get("from") != "Acme" || form.Get("api_secret") != "s3cret" || form.Get("text") != "123456 is your code" {
+		t.Fatalf("form: %v", form)
+	}
+	status = "4" // invalid credentials, still HTTP 200
+	err := v.Send(context.Background(), "+233241234567", "123456 is your code")
+	if err == nil || strings.Contains(err.Error(), "123456") || strings.Contains(err.Error(), "s3cret") {
+		t.Fatalf("refused message: %v", err)
+	}
+}
+
+func TestMessageBird(t *testing.T) {
+	var auth string
+	var body map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth = r.Header.Get("Authorization")
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		w.WriteHeader(http.StatusCreated)
+	}))
+	defer srv.Close()
+	m := MessageBird{AccessKey: "live_x", From: "+15550100000", BaseURL: srv.URL}
+	if err := m.Send(context.Background(), "+447700900123", "hi"); err != nil {
+		t.Fatal(err)
+	}
+	if auth != "AccessKey live_x" || body["recipients"].([]any)[0] != "447700900123" || body["originator"] != "15550100000" {
+		t.Fatalf("request: %s %v", auth, body)
+	}
+}
+
+func TestAllowed(t *testing.T) {
+	if !Allowed("+233241234567", nil) || !Allowed("+233241234567", []string{"+44", "+233"}) || Allowed("+15550100000", []string{"+44", "+233"}) {
+		t.Fatal("allowlist")
 	}
 }

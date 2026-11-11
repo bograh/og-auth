@@ -82,15 +82,52 @@ type OTel struct {
 
 var awsRegion = regexp.MustCompile(`^[a-z]{2}(-[a-z]+)+-[0-9]$`)
 
+var (
+	senderID  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ]{0,10}$`)
+	smsPrefix = regexp.MustCompile(`^\+[1-9][0-9]{0,6}$`)
+)
+
 var e164 = regexp.MustCompile(`^\+[1-9][0-9]{6,14}$`)
 
 // SMS configures text messages for one-time sign-in codes (AUTH-5).
 type SMS struct {
-	// Provider is "" (no SMS) or "twilio".
+	// Provider is "" (no SMS), "twilio", "vonage" or "messagebird".
 	Provider string `yaml:"provider"`
-	// From is the sending number, in E.164 form.
-	From   string `yaml:"from"`
-	Twilio Twilio `yaml:"twilio"`
+	// From is the sending number, in E.164 form, or for Vonage and
+	// MessageBird an alphanumeric sender ID where the country allows one.
+	From string `yaml:"from"`
+	// AllowedPrefixes limits texts to these calling codes, comma-separated,
+	// such as "+233,+44". Empty allows every country.
+	AllowedPrefixes string      `yaml:"allowed_prefixes"`
+	Twilio          Twilio      `yaml:"twilio"`
+	Vonage          Vonage      `yaml:"vonage"`
+	MessageBird     MessageBird `yaml:"messagebird"`
+}
+
+// Vonage configures the Vonage (Nexmo) SMS provider.
+type Vonage struct {
+	APIKey    string `yaml:"api_key"`
+	APISecret Secret `yaml:"api_secret"`
+	// BaseURL overrides https://rest.nexmo.com (tests).
+	BaseURL string `yaml:"base_url"`
+}
+
+// MessageBird configures the MessageBird (Bird) SMS provider.
+type MessageBird struct {
+	AccessKey Secret `yaml:"access_key"`
+	// BaseURL overrides https://rest.messagebird.com (tests).
+	BaseURL string `yaml:"base_url"`
+}
+
+// SMSPrefixes are the allowed calling-code prefixes.
+func (s SMS) SMSPrefixes() []string {
+	var out []string
+	for _, p := range strings.Split(s.AllowedPrefixes, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // Twilio configures the Twilio SMS provider.
@@ -454,8 +491,24 @@ func (c *Config) Validate() error {
 		if !e164.MatchString(c.SMS.From) {
 			fail("sms.from", "must be the sending number in E.164 form, e.g. +15550100000")
 		}
+	case "vonage", "messagebird":
+		if c.SMS.Provider == "vonage" && (c.SMS.Vonage.APIKey == "" || c.SMS.Vonage.APISecret.IsZero()) {
+			fail("sms.vonage", "api_key and api_secret (OGAUTH_SMS_VONAGE_API_SECRET) are required")
+		}
+		if c.SMS.Provider == "messagebird" && c.SMS.MessageBird.AccessKey.IsZero() {
+			fail("sms.messagebird", "access_key (OGAUTH_SMS_MESSAGEBIRD_ACCESS_KEY) is required")
+		}
+		if !e164.MatchString(c.SMS.From) && !senderID.MatchString(c.SMS.From) {
+			fail("sms.from", "must be a number in E.164 form or an alphanumeric sender ID of up to 11 characters")
+		}
 	default:
-		fail("sms.provider", "must be empty or twilio")
+		fail("sms.provider", "must be empty, twilio, vonage or messagebird")
+	}
+	for _, p := range c.SMS.SMSPrefixes() {
+		if !smsPrefix.MatchString(p) {
+			fail("sms.allowed_prefixes", "must be calling codes such as +233,+44")
+			break
+		}
 	}
 	if c.Audit.Retention != 0 && c.Audit.Retention < 24*time.Hour {
 		fail("audit.retention", "must be 0 (keep forever) or at least 24h")
