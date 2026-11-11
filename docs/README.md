@@ -24,6 +24,7 @@ later; the site generator is still to be chosen.
 | [Audit streaming](audit-streaming.md) | The audit log to a SIEM, over HTTP or into S3 |
 | [Kubernetes](kubernetes.md) | The Helm chart |
 | [Operations](operations.md) | Operator roles, account actions, emergencies, metrics, import/export |
+| [Performance](performance.md) | Load tests and what they have shown |
 | [Known gaps](gaps.md) | Where the build falls short of the PRD, and what to do about it |
 | [Configuration](configuration.md) | Config file, environment overrides, master key |
 | [`api/openapi.yaml`](../api/openapi.yaml) | API reference (OpenAPI 3.1) |

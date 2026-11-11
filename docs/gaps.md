@@ -81,15 +81,24 @@ Severity:
 - **Next steps:** Build a Docusaurus site from `docs/`, with the API
   reference rendered from `api/openapi.yaml`, and deploy it from CI.
 
-### GAP-018: Performance targets not measured
+### GAP-018: Performance targets not confirmed
 
 - **Severity:** Medium
 - **PRD:** §9.1.
-- **Status:** No load test has been run. Only micro-benchmarks exist (see
-  GAP-001).
-- **Next steps:** Write k6 scenarios for sign-in, refresh and JWKS. Run
-  them against the reference deployment and record the results in the
-  docs. Password hashing will dominate sign-in, so report it separately.
+- **Status:** k6 scenarios and a local runner exist (`load/`). The first
+  laptop results are in [performance.md](performance.md); they found and
+  fixed a pool deadlock. Refresh reached 260–430/s with p99 above 1 s, on
+  a machine where the server shared CPU with PostgreSQL, Redis and k6. That
+  says little about the 2,000/s, 30 ms target either way.
+- **Next steps:**
+  1. Run the suite against a reference deployment (4 vCPU API node, managed
+     PostgreSQL and Redis, k6 on separate machines), and record the
+     results.
+  2. Cut database round trips per refresh, which are about ten today.
+     Cache the app, the hook configuration and the revocation epoch for a
+     few seconds, and fold the MFA-policy check into another query.
+  3. Measure admin user search with 1M users (needs a bulk seed like the
+     runner's).
 
 ### GAP-019: Next.js tested against mocks only
 
