@@ -69,6 +69,35 @@ import fiberogauth "github.com/og-auth/og-auth-go/fiber" // app.Use(fiberogauth.
 
 Each adapter provides `RequireRole`, `RequirePermission` and `RequireMFA`.
 
+### gRPC
+
+```go
+import grpcogauth "github.com/og-auth/og-auth-go/grpc"
+
+srv := grpc.NewServer(
+	grpc.ChainUnaryInterceptor(grpcogauth.UnaryServerInterceptor(v,
+		grpcogauth.WithPublicMethods("/grpc.health.v1.Health/Check"),
+		grpcogauth.WithMethodChecks("/billing.v1.Billing/Refund", ogauth.PermissionCheck("billing:refund")),
+	)),
+	grpc.ChainStreamInterceptor(grpcogauth.StreamServerInterceptor(v)),
+)
+// in a handler: claims, _ := ogauth.FromContext(ctx)
+
+// clients:
+conn, _ := grpc.NewClient(addr, grpc.WithTransportCredentials(creds),
+	grpc.WithPerRPCCredentials(grpcogauth.Token(func(ctx context.Context) (string, error) { return userToken, nil })))
+```
+
+The interceptors map failures to gRPC status codes:
+
+| Failure | Code |
+|---|---|
+| Missing or invalid token | `Unauthenticated` |
+| A check fails | `PermissionDenied` |
+| Strict mode can't reach Og-Auth | `Unavailable` |
+
+The client credentials refuse to send tokens over connections without TLS.
+
 ## More guards and claims
 
 | Guard | Allows |

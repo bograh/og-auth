@@ -7,5 +7,6 @@ use (
 	./sdks/go/echo
 	./sdks/go/fiber
 	./sdks/go/gin
+	./sdks/go/grpc
 	./server
 )

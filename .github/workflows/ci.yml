@@ -62,7 +62,7 @@ jobs:
           cache: false
       - name: Vet, test and scan the SDK and its framework adapters
         run: |
-          for m in . gin echo fiber; do
+          for m in . gin echo fiber grpc; do
             echo "::group::$m"
             (cd "$m" && go vet ./... && go test -race -count=1 ./... && go run "$GOVULNCHECK" ./...)
             echo "::endgroup::"

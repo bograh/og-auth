@@ -28,7 +28,7 @@ lint: ## Lint Go, TypeScript and the OpenAPI spec
 .PHONY: test
 test: ## Run all tests (integration tests need Docker)
 	cd server && go test -race ./...
-	cd sdks/go && for m in . gin echo fiber; do (cd $$m && go test -race ./...) || exit 1; done
+	cd sdks/go && for m in . gin echo fiber grpc; do (cd $$m && go test -race ./...) || exit 1; done
 	cd e2e && go test ./...
 	pnpm test
 
@@ -40,7 +40,7 @@ test-short: ## Run unit tests only (no Docker)
 .PHONY: vuln
 vuln: ## Scan dependencies for known vulnerabilities
 	cd server && $(GOVULNCHECK) ./...
-	cd sdks/go && for m in . gin echo fiber; do (cd $$m && $(GOVULNCHECK) ./...) || exit 1; done
+	cd sdks/go && for m in . gin echo fiber grpc; do (cd $$m && $(GOVULNCHECK) ./...) || exit 1; done
 	pnpm audit --audit-level=moderate
 
 .PHONY: dashboard
