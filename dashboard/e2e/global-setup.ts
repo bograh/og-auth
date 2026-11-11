@@ -130,7 +130,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     const [apiPort, webPort] = [await freePort(), await freePort()];
     const web = `http://localhost:${webPort}`;
     const app = await adminPost("/apps", { name: "Acme Shop", type: "spa", allowed_origins: [web], app_url: `${web}/` });
-    const key = await adminPost("/api-keys", { name: "example-api", scopes: ["revocations:read", "users:write", "sessions:write"] });
+    const key = await adminPost("/api-keys", { name: "example-api", scopes: ["revocations:read", "users:write", "sessions:write", "apps:write"] });
 
     const exampleApi = spawn("go", ["run", "."], {
       cwd: resolve(exampleRoot, "api"),

@@ -17,9 +17,13 @@ const appTypes: Record<string, string> = {
 
 interface OIDCSettings {
   portal_app_id?: string | null;
+  hosted?: boolean;
+  hosted_url?: string | null;
   issuer: string;
   discovery_url: string;
 }
+
+const HOSTED = "__hosted__";
 
 /** "Sign in with <you>": which page third-party apps send users to. */
 function ProviderSettingsCard({ apps }: { apps: App[] }) {
@@ -27,10 +31,13 @@ function ProviderSettingsCard({ apps }: { apps: App[] }) {
   const queryClient = useQueryClient();
   const settings = useQuery({ queryKey: ["oidc"], queryFn: () => api<OIDCSettings>("/oidc") });
   const save = useMutation({
-    mutationFn: (portal: string | null) => api<OIDCSettings>("/oidc", { method: "PUT", body: { portal_app_id: portal } }),
+    mutationFn: (portal: string | null) =>
+      api<OIDCSettings>("/oidc", { method: "PUT", body: portal === HOSTED ? { hosted: true } : { portal_app_id: portal } }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["oidc"] }),
   });
-  const portals = apps.filter((a) => (a.type === "spa" || a.type === "web") && a.app_url && a.id !== DASHBOARD_APP_ID);
+  const portals = apps.filter(
+    (a) => (a.type === "spa" || a.type === "web") && a.app_url && a.id !== DASHBOARD_APP_ID && !(settings.data?.hosted && a.id === settings.data.portal_app_id),
+  );
   return (
     <Card title="Sign in with this project (OpenID Connect)">
       <div className="flex flex-col gap-3 text-sm">
@@ -48,16 +55,25 @@ function ProviderSettingsCard({ apps }: { apps: App[] }) {
               <span className="font-medium text-slate-800">Portal app</span>
               <select
                 className="rounded-md border border-slate-300 bg-white px-3 py-2"
-                value={settings.data.portal_app_id ?? ""}
+                value={settings.data.hosted ? HOSTED : (settings.data.portal_app_id ?? "")}
                 onChange={(e) => save.mutate(e.target.value || null)}
               >
                 <option value="">None (third-party sign-in is off)</option>
+                <option value={HOSTED}>Og-Auth hosted pages (no UI to build)</option>
                 {portals.map((a) => (
                   <option key={a.id} value={a.id}>{a.name}</option>
                 ))}
               </select>
-              <span className="text-slate-500">A browser app of this project with an app URL.</span>
+              <span className="text-slate-500">
+                The hosted pages sign people in, sign them up, reset passwords and ask for consent. Or choose a browser app of your own.
+              </span>
             </label>
+            {settings.data.hosted_url && (
+              <div>
+                <p className="mb-1 text-slate-500">Hosted pages (also where people manage their account)</p>
+                <Copyable value={settings.data.hosted_url} label="hosted pages URL" />
+              </div>
+            )}
           </>
         )}
         <ErrorNote>{(settings.isError && errorMessage(settings.error)) || (save.isError && errorMessage(save.error))}</ErrorNote>
