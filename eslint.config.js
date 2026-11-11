@@ -25,4 +25,9 @@ export default tseslint.config(
     files: ["**/*.test.{ts,tsx}", "**/e2e/**/*.ts"],
     rules: { "@typescript-eslint/no-non-null-assertion": "off", "react-hooks/globals": "off" },
   },
+  {
+    // k6 load test scripts: k6's own runtime globals.
+    files: ["load/**/*.js"],
+    languageOptions: { globals: { __ENV: "readonly", __VU: "readonly", __ITER: "readonly" } },
+  },
 );
