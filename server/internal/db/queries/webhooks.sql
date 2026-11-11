@@ -73,17 +73,27 @@ ORDER BY d.created_at DESC
 LIMIT @lim;
 
 -- name: UpsertProjectHook :one
-INSERT INTO project_hooks (project_id, kind, url, secret_encrypted, timeout_ms, fail_open, enabled, created_at, updated_at)
-VALUES (@project_id, @kind, @url, @secret_encrypted, @timeout_ms, @fail_open, @enabled, @now, @now)
-ON CONFLICT (project_id, kind) DO UPDATE SET url = EXCLUDED.url, secret_encrypted = EXCLUDED.secret_encrypted,
-    timeout_ms = EXCLUDED.timeout_ms, fail_open = EXCLUDED.fail_open, enabled = EXCLUDED.enabled, updated_at = EXCLUDED.updated_at
+-- app_id NULL is the project's hook; an app's hook overrides it.
+INSERT INTO project_hooks (project_id, kind, app_id, url, secret_encrypted, timeout_ms, fail_open, enabled, cache_seconds, created_at, updated_at)
+VALUES (@project_id, @kind, sqlc.narg('app_id'), @url, @secret_encrypted, @timeout_ms, @fail_open, @enabled, @cache_seconds, @now, @now)
+ON CONFLICT (project_id, kind, COALESCE(app_id, '00000000-0000-0000-0000-000000000000'::uuid)) DO UPDATE SET
+    url = EXCLUDED.url, secret_encrypted = EXCLUDED.secret_encrypted, timeout_ms = EXCLUDED.timeout_ms,
+    fail_open = EXCLUDED.fail_open, enabled = EXCLUDED.enabled, cache_seconds = EXCLUDED.cache_seconds, updated_at = EXCLUDED.updated_at
 RETURNING *;
 
 -- name: GetProjectHook :one
-SELECT * FROM project_hooks WHERE project_id = @project_id AND kind = @kind;
+-- Exactly one hook: the project's (app_id NULL) or one app's.
+SELECT * FROM project_hooks WHERE project_id = @project_id AND kind = @kind AND app_id IS NOT DISTINCT FROM sqlc.narg('app_id')::uuid;
+
+-- name: GetEffectiveHook :one
+-- The hook that applies to an app: its own if it has one, else the project's.
+SELECT * FROM project_hooks
+WHERE project_id = @project_id AND kind = @kind AND (app_id = sqlc.narg('app_id')::uuid OR app_id IS NULL)
+ORDER BY app_id NULLS LAST
+LIMIT 1;
 
 -- name: ListProjectHooks :many
-SELECT * FROM project_hooks WHERE project_id = @project_id ORDER BY kind;
+SELECT * FROM project_hooks WHERE project_id = @project_id ORDER BY kind, app_id NULLS FIRST;
 
 -- name: DeleteProjectHook :execrows
-DELETE FROM project_hooks WHERE project_id = @project_id AND kind = @kind;
+DELETE FROM project_hooks WHERE project_id = @project_id AND kind = @kind AND app_id IS NOT DISTINCT FROM sqlc.narg('app_id')::uuid;

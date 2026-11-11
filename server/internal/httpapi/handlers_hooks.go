@@ -10,7 +10,9 @@ import (
 // Synchronous hooks (EVT-5).
 
 func toHook(h service.Hook) api.Hook {
-	return api.Hook{Kind: api.HookKind(h.Kind), Url: h.Url, TimeoutMs: int(h.TimeoutMs), FailOpen: h.FailOpen, Enabled: h.Enabled, UpdatedAt: h.UpdatedAt}
+	cache := int(h.CacheSeconds)
+	return api.Hook{Kind: api.HookKind(h.Kind), AppId: h.AppID, Url: h.Url, TimeoutMs: int(h.TimeoutMs), FailOpen: h.FailOpen, Enabled: h.Enabled,
+		CacheSeconds: &cache, UpdatedAt: h.UpdatedAt}
 }
 
 // AdminListHooks handles GET /v1/admin/hooks.
@@ -31,7 +33,7 @@ func (s *Server) AdminListHooks(w http.ResponseWriter, r *http.Request) {
 }
 
 // AdminSetHook handles PUT /v1/admin/hooks/{kind}.
-func (s *Server) AdminSetHook(w http.ResponseWriter, r *http.Request, kind string) {
+func (s *Server) AdminSetHook(w http.ResponseWriter, r *http.Request, kind string, params api.AdminSetHookParams) {
 	a, ok := s.admin(w, r, service.ScopeWebhooksWrite)
 	if !ok {
 		return
@@ -40,7 +42,11 @@ func (s *Server) AdminSetHook(w http.ResponseWriter, r *http.Request, kind strin
 	if !s.decode(w, r, &req) {
 		return
 	}
-	in := service.HookInput{URL: req.Url, FailOpen: req.FailOpen, Enabled: req.Enabled, RotateSecret: req.RotateSecret != nil && *req.RotateSecret}
+	in := service.HookInput{URL: req.Url, FailOpen: req.FailOpen, Enabled: req.Enabled, RotateSecret: req.RotateSecret != nil && *req.RotateSecret, AppID: params.AppId}
+	if req.CacheSeconds != nil {
+		c := int32(min(max(*req.CacheSeconds, -1), 1<<20)) // clamped; validated in the service
+		in.CacheSeconds = &c
+	}
 	if req.TimeoutMs != nil {
 		t := int32(min(max(*req.TimeoutMs, 0), 1<<20)) // clamped
 		in.TimeoutMS = &t
@@ -59,12 +65,12 @@ func (s *Server) AdminSetHook(w http.ResponseWriter, r *http.Request, kind strin
 }
 
 // AdminDeleteHook handles DELETE /v1/admin/hooks/{kind}.
-func (s *Server) AdminDeleteHook(w http.ResponseWriter, r *http.Request, kind string) {
+func (s *Server) AdminDeleteHook(w http.ResponseWriter, r *http.Request, kind string, params api.AdminDeleteHookParams) {
 	a, ok := s.admin(w, r, service.ScopeWebhooksWrite)
 	if !ok {
 		return
 	}
-	if err := s.deps.Service.AdminDeleteHook(r.Context(), s.meta(r), a.Actor, kind); err != nil {
+	if err := s.deps.Service.AdminDeleteHook(r.Context(), s.meta(r), a.Actor, kind, params.AppId); err != nil {
 		s.fail(w, r, err)
 		return
 	}

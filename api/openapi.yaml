@@ -3790,6 +3790,10 @@ paths:
         in: path
         required: true
         schema: { type: string, enum: [pre_sign_up, pre_token] }
+      - name: app_id
+        in: query
+        description: An app's own hook, which overrides the project's for that app. Leave out for the project's hook.
+        schema: { type: string, format: uuid }
     put:
       tags: [admin-webhooks]
       operationId: adminSetHook
@@ -5845,10 +5849,12 @@ components:
       required: [kind, url, timeout_ms, fail_open, enabled, updated_at]
       properties:
         kind: { type: string, enum: [pre_sign_up, pre_token] }
+        app_id: { type: [string, "null"], format: uuid, description: Set on an app's own hook. }
         url: { type: string }
         timeout_ms: { type: integer }
         fail_open: { type: boolean }
         enabled: { type: boolean }
+        cache_seconds: { type: integer, description: pre_token answers reused for a session's refreshes. }
         updated_at: { type: string, format: date-time }
     HookList:
       type: object
@@ -5864,6 +5870,14 @@ components:
         fail_open: { type: boolean, description: Default false (refuse when the hook fails). }
         enabled: { type: boolean }
         rotate_secret: { type: boolean }
+        cache_seconds:
+          type: integer
+          minimum: 0
+          maximum: 3600
+          description: |
+            pre_token only. Reuse a session's answer on its refreshes for this
+            long, while the session's roles, organization and the user are
+            unchanged. 0 (the default) calls the hook on every refresh.
     ScimUser:
       type: object
       additionalProperties: true

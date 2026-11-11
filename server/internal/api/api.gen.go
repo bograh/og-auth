@@ -1580,12 +1580,17 @@ type HealthStatus string
 
 // Hook defines model for Hook.
 type Hook struct {
-	Enabled   bool      `json:"enabled"`
-	FailOpen  bool      `json:"fail_open"`
-	Kind      HookKind  `json:"kind"`
-	TimeoutMs int       `json:"timeout_ms"`
-	UpdatedAt time.Time `json:"updated_at"`
-	Url       string    `json:"url"`
+	// AppId Set on an app's own hook.
+	AppId *openapi_types.UUID `json:"app_id,omitempty"`
+
+	// CacheSeconds pre_token answers reused for a session's refreshes.
+	CacheSeconds *int      `json:"cache_seconds,omitempty"`
+	Enabled      bool      `json:"enabled"`
+	FailOpen     bool      `json:"fail_open"`
+	Kind         HookKind  `json:"kind"`
+	TimeoutMs    int       `json:"timeout_ms"`
+	UpdatedAt    time.Time `json:"updated_at"`
+	Url          string    `json:"url"`
 }
 
 // HookKind defines model for Hook.Kind.
@@ -1593,7 +1598,11 @@ type HookKind string
 
 // HookInput defines model for HookInput.
 type HookInput struct {
-	Enabled *bool `json:"enabled,omitempty"`
+	// CacheSeconds pre_token only. Reuse a session's answer on its refreshes for this
+	// long, while the session's roles, organization and the user are
+	// unchanged. 0 (the default) calls the hook on every refresh.
+	CacheSeconds *int  `json:"cache_seconds,omitempty"`
+	Enabled      *bool `json:"enabled,omitempty"`
 
 	// FailOpen Default false (refuse when the hook fails).
 	FailOpen     *bool `json:"fail_open,omitempty"`
@@ -3032,6 +3041,18 @@ type AdminListAuditEventsParams struct {
 // AdminUpdateAuditSinkJSONBody defines parameters for AdminUpdateAuditSink.
 type AdminUpdateAuditSinkJSONBody struct {
 	Enabled bool `json:"enabled"`
+}
+
+// AdminDeleteHookParams defines parameters for AdminDeleteHook.
+type AdminDeleteHookParams struct {
+	// AppId An app's own hook, which overrides the project's for that app. Leave out for the project's hook.
+	AppId *openapi_types.UUID `form:"app_id,omitempty" json:"app_id,omitempty"`
+}
+
+// AdminSetHookParams defines parameters for AdminSetHook.
+type AdminSetHookParams struct {
+	// AppId An app's own hook, which overrides the project's for that app. Leave out for the project's hook.
+	AppId *openapi_types.UUID `form:"app_id,omitempty" json:"app_id,omitempty"`
 }
 
 // AdminSetOIDCSettingsJSONBody defines parameters for AdminSetOIDCSettings.
@@ -4621,10 +4642,10 @@ type ServerInterface interface {
 	AdminListHooks(w http.ResponseWriter, r *http.Request)
 	// AdminDeleteHook Remove a hook
 	// (DELETE /v1/admin/hooks/{kind})
-	AdminDeleteHook(w http.ResponseWriter, r *http.Request, kind string)
+	AdminDeleteHook(w http.ResponseWriter, r *http.Request, kind string, params AdminDeleteHookParams)
 	// AdminSetHook Configure a hook
 	// (PUT /v1/admin/hooks/{kind})
-	AdminSetHook(w http.ResponseWriter, r *http.Request, kind string)
+	AdminSetHook(w http.ResponseWriter, r *http.Request, kind string, params AdminSetHookParams)
 	// AdminIntrospect Token introspection (RFC 7662)
 	// (POST /v1/admin/introspect)
 	AdminIntrospect(w http.ResponseWriter, r *http.Request)
@@ -5395,13 +5416,13 @@ func (_ Unimplemented) AdminListHooks(w http.ResponseWriter, r *http.Request) {
 
 // AdminDeleteHook Remove a hook
 // (DELETE /v1/admin/hooks/{kind})
-func (_ Unimplemented) AdminDeleteHook(w http.ResponseWriter, r *http.Request, kind string) {
+func (_ Unimplemented) AdminDeleteHook(w http.ResponseWriter, r *http.Request, kind string, params AdminDeleteHookParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
 // AdminSetHook Configure a hook
 // (PUT /v1/admin/hooks/{kind})
-func (_ Unimplemented) AdminSetHook(w http.ResponseWriter, r *http.Request, kind string) {
+func (_ Unimplemented) AdminSetHook(w http.ResponseWriter, r *http.Request, kind string, params AdminSetHookParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -7941,8 +7962,24 @@ func (siw *ServerInterfaceWrapper) AdminDeleteHook(w http.ResponseWriter, r *htt
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AdminDeleteHookParams
+
+	// ------------- Optional query parameter "app_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "app_id", r.URL.Query(), &params.AppId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "app_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "app_id", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.AdminDeleteHook(w, r, kind)
+		siw.Handler.AdminDeleteHook(w, r, kind, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -7967,8 +8004,24 @@ func (siw *ServerInterfaceWrapper) AdminSetHook(w http.ResponseWriter, r *http.R
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AdminSetHookParams
+
+	// ------------- Optional query parameter "app_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "app_id", r.URL.Query(), &params.AppId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "app_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "app_id", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.AdminSetHook(w, r, kind)
+		siw.Handler.AdminSetHook(w, r, kind, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {

@@ -104,16 +104,17 @@ func (q *Queries) DeleteOldOutboxEvents(ctx context.Context, before time.Time) (
 }
 
 const deleteProjectHook = `-- name: DeleteProjectHook :execrows
-DELETE FROM project_hooks WHERE project_id = $1 AND kind = $2
+DELETE FROM project_hooks WHERE project_id = $1 AND kind = $2 AND app_id IS NOT DISTINCT FROM $3::uuid
 `
 
 type DeleteProjectHookParams struct {
 	ProjectID uuid.UUID
 	Kind      string
+	AppID     *uuid.UUID
 }
 
 func (q *Queries) DeleteProjectHook(ctx context.Context, arg DeleteProjectHookParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteProjectHook, arg.ProjectID, arg.Kind)
+	result, err := q.db.Exec(ctx, deleteProjectHook, arg.ProjectID, arg.Kind, arg.AppID)
 	if err != nil {
 		return 0, err
 	}
@@ -137,6 +138,39 @@ func (q *Queries) DeleteWebhookEndpoint(ctx context.Context, arg DeleteWebhookEn
 	return result.RowsAffected(), nil
 }
 
+const getEffectiveHook = `-- name: GetEffectiveHook :one
+SELECT project_id, kind, url, secret_encrypted, timeout_ms, fail_open, enabled, created_at, updated_at, app_id, cache_seconds FROM project_hooks
+WHERE project_id = $1 AND kind = $2 AND (app_id = $3::uuid OR app_id IS NULL)
+ORDER BY app_id NULLS LAST
+LIMIT 1
+`
+
+type GetEffectiveHookParams struct {
+	ProjectID uuid.UUID
+	Kind      string
+	AppID     *uuid.UUID
+}
+
+// The hook that applies to an app: its own if it has one, else the project's.
+func (q *Queries) GetEffectiveHook(ctx context.Context, arg GetEffectiveHookParams) (ProjectHook, error) {
+	row := q.db.QueryRow(ctx, getEffectiveHook, arg.ProjectID, arg.Kind, arg.AppID)
+	var i ProjectHook
+	err := row.Scan(
+		&i.ProjectID,
+		&i.Kind,
+		&i.Url,
+		&i.SecretEncrypted,
+		&i.TimeoutMs,
+		&i.FailOpen,
+		&i.Enabled,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AppID,
+		&i.CacheSeconds,
+	)
+	return i, err
+}
+
 const getOutboxEvent = `-- name: GetOutboxEvent :one
 SELECT id, type, payload, occurred_at, dispatched_at, project_id FROM outbox_events WHERE id = $1
 `
@@ -156,16 +190,18 @@ func (q *Queries) GetOutboxEvent(ctx context.Context, id uuid.UUID) (OutboxEvent
 }
 
 const getProjectHook = `-- name: GetProjectHook :one
-SELECT project_id, kind, url, secret_encrypted, timeout_ms, fail_open, enabled, created_at, updated_at FROM project_hooks WHERE project_id = $1 AND kind = $2
+SELECT project_id, kind, url, secret_encrypted, timeout_ms, fail_open, enabled, created_at, updated_at, app_id, cache_seconds FROM project_hooks WHERE project_id = $1 AND kind = $2 AND app_id IS NOT DISTINCT FROM $3::uuid
 `
 
 type GetProjectHookParams struct {
 	ProjectID uuid.UUID
 	Kind      string
+	AppID     *uuid.UUID
 }
 
+// Exactly one hook: the project's (app_id NULL) or one app's.
 func (q *Queries) GetProjectHook(ctx context.Context, arg GetProjectHookParams) (ProjectHook, error) {
-	row := q.db.QueryRow(ctx, getProjectHook, arg.ProjectID, arg.Kind)
+	row := q.db.QueryRow(ctx, getProjectHook, arg.ProjectID, arg.Kind, arg.AppID)
 	var i ProjectHook
 	err := row.Scan(
 		&i.ProjectID,
@@ -177,6 +213,8 @@ func (q *Queries) GetProjectHook(ctx context.Context, arg GetProjectHookParams) 
 		&i.Enabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AppID,
+		&i.CacheSeconds,
 	)
 	return i, err
 }
@@ -322,7 +360,7 @@ func (q *Queries) ListEndpointsForEvent(ctx context.Context, arg ListEndpointsFo
 }
 
 const listProjectHooks = `-- name: ListProjectHooks :many
-SELECT project_id, kind, url, secret_encrypted, timeout_ms, fail_open, enabled, created_at, updated_at FROM project_hooks WHERE project_id = $1 ORDER BY kind
+SELECT project_id, kind, url, secret_encrypted, timeout_ms, fail_open, enabled, created_at, updated_at, app_id, cache_seconds FROM project_hooks WHERE project_id = $1 ORDER BY kind, app_id NULLS FIRST
 `
 
 func (q *Queries) ListProjectHooks(ctx context.Context, projectID uuid.UUID) ([]ProjectHook, error) {
@@ -344,6 +382,8 @@ func (q *Queries) ListProjectHooks(ctx context.Context, projectID uuid.UUID) ([]
 			&i.Enabled,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.AppID,
+			&i.CacheSeconds,
 		); err != nil {
 			return nil, err
 		}
@@ -577,33 +617,39 @@ func (q *Queries) UpdateWebhookEndpoint(ctx context.Context, arg UpdateWebhookEn
 }
 
 const upsertProjectHook = `-- name: UpsertProjectHook :one
-INSERT INTO project_hooks (project_id, kind, url, secret_encrypted, timeout_ms, fail_open, enabled, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)
-ON CONFLICT (project_id, kind) DO UPDATE SET url = EXCLUDED.url, secret_encrypted = EXCLUDED.secret_encrypted,
-    timeout_ms = EXCLUDED.timeout_ms, fail_open = EXCLUDED.fail_open, enabled = EXCLUDED.enabled, updated_at = EXCLUDED.updated_at
-RETURNING project_id, kind, url, secret_encrypted, timeout_ms, fail_open, enabled, created_at, updated_at
+INSERT INTO project_hooks (project_id, kind, app_id, url, secret_encrypted, timeout_ms, fail_open, enabled, cache_seconds, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10)
+ON CONFLICT (project_id, kind, COALESCE(app_id, '00000000-0000-0000-0000-000000000000'::uuid)) DO UPDATE SET
+    url = EXCLUDED.url, secret_encrypted = EXCLUDED.secret_encrypted, timeout_ms = EXCLUDED.timeout_ms,
+    fail_open = EXCLUDED.fail_open, enabled = EXCLUDED.enabled, cache_seconds = EXCLUDED.cache_seconds, updated_at = EXCLUDED.updated_at
+RETURNING project_id, kind, url, secret_encrypted, timeout_ms, fail_open, enabled, created_at, updated_at, app_id, cache_seconds
 `
 
 type UpsertProjectHookParams struct {
 	ProjectID       uuid.UUID
 	Kind            string
+	AppID           *uuid.UUID
 	Url             string
 	SecretEncrypted []byte
 	TimeoutMs       int32
 	FailOpen        bool
 	Enabled         bool
+	CacheSeconds    int32
 	Now             time.Time
 }
 
+// app_id NULL is the project's hook; an app's hook overrides it.
 func (q *Queries) UpsertProjectHook(ctx context.Context, arg UpsertProjectHookParams) (ProjectHook, error) {
 	row := q.db.QueryRow(ctx, upsertProjectHook,
 		arg.ProjectID,
 		arg.Kind,
+		arg.AppID,
 		arg.Url,
 		arg.SecretEncrypted,
 		arg.TimeoutMs,
 		arg.FailOpen,
 		arg.Enabled,
+		arg.CacheSeconds,
 		arg.Now,
 	)
 	var i ProjectHook
@@ -617,6 +663,8 @@ func (q *Queries) UpsertProjectHook(ctx context.Context, arg UpsertProjectHookPa
 		&i.Enabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.AppID,
+		&i.CacheSeconds,
 	)
 	return i, err
 }

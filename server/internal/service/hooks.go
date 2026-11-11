@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -60,7 +61,10 @@ func (s *Service) hookHTTP() *http.Client {
 	return s.hookClient
 }
 
-func hookAAD(project uuid.UUID, kind string) []byte {
+func hookAAD(project uuid.UUID, kind string, app *uuid.UUID) []byte {
+	if app != nil {
+		return []byte("project_hooks:" + project.String() + ":" + kind + ":" + app.String())
+	}
 	return []byte("project_hooks:" + project.String() + ":" + kind)
 }
 
@@ -74,14 +78,32 @@ func (e *errHookFailed) Error() string { return "hook failed: " + e.reason }
 // hook returns *errHookFailed and its fail_open setting.
 //
 // q is the caller's: its transaction's when it has one.
-func (s *Service) callHook(ctx context.Context, q *dbgen.Queries, project uuid.UUID, kind string, payload map[string]any, out any) (ran, failOpen bool, err error) {
-	hook, err := q.GetProjectHook(ctx, dbgen.GetProjectHookParams{ProjectID: project, Kind: kind})
-	if notFound(err) || (err == nil && !hook.Enabled) {
-		return false, false, nil
-	} else if err != nil {
-		return false, false, fmt.Errorf("service: load hook: %w", err)
+func (s *Service) callHook(ctx context.Context, q *dbgen.Queries, project, app uuid.UUID, kind string, payload map[string]any, out any) (ran, failOpen bool, err error) {
+	hook, err := s.effectiveHook(ctx, q, project, app, kind)
+	if hook == nil || err != nil {
+		return false, false, err
 	}
-	secret, err := s.Sealer.Open(ctx, hook.SecretEncrypted, hookAAD(project, kind))
+	return s.runHook(ctx, *hook, payload, out)
+}
+
+// effectiveHook is the enabled hook of kind for app: the app's own, else
+// the project's. nil when there is none.
+func (s *Service) effectiveHook(ctx context.Context, q *dbgen.Queries, project, app uuid.UUID, kind string) (*dbgen.ProjectHook, error) {
+	hook, err := q.GetEffectiveHook(ctx, dbgen.GetEffectiveHookParams{ProjectID: project, Kind: kind, AppID: &app})
+	if notFound(err) || (err == nil && !hook.Enabled) {
+		return nil, nil
+	} else if err != nil {
+		return nil, fmt.Errorf("service: load hook: %w", err)
+	}
+	return &hook, nil
+}
+
+// runHook calls hook. A failed call is tried once more, with the same
+// request ID, when it failed fast (a network error or a 5xx) and at least
+// 40% of the timeout is left.
+func (s *Service) runHook(ctx context.Context, hook dbgen.ProjectHook, payload map[string]any, out any) (ran, failOpen bool, err error) {
+	project, kind := hook.ProjectID, hook.Kind
+	secret, err := s.Sealer.Open(ctx, hook.SecretEncrypted, hookAAD(project, kind, hook.AppID))
 	if err != nil {
 		return true, hook.FailOpen, &errHookFailed{"secret cannot be decrypted"}
 	}
@@ -89,10 +111,19 @@ func (s *Service) callHook(ctx context.Context, q *dbgen.Queries, project uuid.U
 	payload["type"] = kind
 	payload["id"] = id
 	body, _ := json.Marshal(payload)
-	callCtx, cancel := context.WithTimeout(ctx, time.Duration(hook.TimeoutMs)*time.Millisecond)
+	timeout := time.Duration(hook.TimeoutMs) * time.Millisecond
+	callCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	start := time.Now()
-	status, raw, err := webhook.Call(callCtx, s.hookHTTP(), hook.Url, id, secret, body, s.now(), maxHookResponse)
+	var status int
+	var raw []byte
+	for attempt := 0; attempt < 2; attempt++ {
+		status, raw, err = webhook.Call(callCtx, s.hookHTTP(), hook.Url, id, secret, body, s.now(), maxHookResponse)
+		retryable := (err != nil && callCtx.Err() == nil) || (err == nil && status >= 500)
+		if !retryable || time.Since(start) > timeout*6/10 {
+			break
+		}
+	}
 	if err == nil && (status < 200 || status > 299) {
 		err = fmt.Errorf("answered %d", status)
 	}
@@ -123,7 +154,7 @@ func (s *Service) preSignUp(ctx context.Context, t *txScope, app dbgen.App, meth
 	if t != nil {
 		q = t.q
 	}
-	ran, failOpen, err := s.callHook(ctx, q, app.ProjectID, HookPreSignUp, map[string]any{
+	ran, failOpen, err := s.callHook(ctx, q, app.ProjectID, app.ID, HookPreSignUp, map[string]any{
 		"app_id": app.ID, "method": method, "email": email, "ip": meta.IP.String(),
 	}, &d)
 	switch {
@@ -176,10 +207,27 @@ type tokenClaims struct {
 // preTokenClaims asks the pre_token hook for extra claims. Reserved claim
 // names, and answers over 4 KiB, count as a failed hook.
 func (s *Service) preTokenClaims(ctx context.Context, q *dbgen.Queries, user dbgen.User, app dbgen.App, session dbgen.Session, roles, perms []string) (map[string]any, error) {
+	hook, err := s.effectiveHook(ctx, q, app.ProjectID, app.ID, HookPreToken)
+	if hook == nil || err != nil {
+		return nil, err
+	}
+	// A recent answer for this session, while what it was asked about is
+	// unchanged, saves the call on refreshes (cache_seconds).
+	cacheKey := ""
+	if hook.CacheSeconds > 0 && s.Redis != nil {
+		basis, _ := json.Marshal([]any{hook.UpdatedAt.UnixNano(), session.OrgID, roles, perms, session.Scopes, user.UpdatedAt.UnixNano()})
+		cacheKey = "hookclaims:" + session.ID.String() + ":" + hex.EncodeToString(secrettoken.Hash(string(basis)))[:16]
+		if raw, err := s.Redis.Get(ctx, cacheKey).Bytes(); err == nil {
+			var cached map[string]any
+			if json.Unmarshal(raw, &cached) == nil {
+				return cached, nil
+			}
+		}
+	}
 	var pub map[string]any
 	_ = json.Unmarshal(user.PublicMetadata, &pub)
 	var ans tokenClaims
-	ran, failOpen, err := s.callHook(ctx, q, app.ProjectID, HookPreToken, map[string]any{
+	ran, failOpen, err := s.runHook(ctx, *hook, map[string]any{
 		"app_id": app.ID, "session_id": session.ID, "org_id": session.OrgID, "roles": roles, "perms": perms,
 		"scopes": session.Scopes,
 		"user":   map[string]any{"id": user.ID, "email": user.Email, "email_verified": user.EmailVerifiedAt != nil, "public_metadata": pub},
@@ -211,6 +259,11 @@ func (s *Service) preTokenClaims(ctx context.Context, q *dbgen.Queries, user dbg
 		}
 		return nil, errHookUnavailable
 	}
+	if cacheKey != "" {
+		if raw, err := json.Marshal(ans.Claims); err == nil {
+			s.Redis.Set(ctx, cacheKey, raw, time.Duration(hook.CacheSeconds)*time.Second)
+		}
+	}
 	return ans.Claims, nil
 }
 
@@ -226,6 +279,10 @@ type HookInput struct {
 	FailOpen     *bool
 	Enabled      *bool
 	RotateSecret bool
+	// AppID makes this an app's own hook, overriding the project's.
+	AppID *uuid.UUID
+	// CacheSeconds reuses a session's pre_token answer on refreshes.
+	CacheSeconds *int32
 }
 
 // AdminListHooks lists the project's hooks.
@@ -250,15 +307,27 @@ func (s *Service) AdminSetHook(ctx context.Context, meta RequestMeta, actor Acto
 	if verr := s.checkHookURL(in.URL); verr != nil {
 		return Hook{}, "", verr
 	}
+	if in.AppID != nil {
+		if _, err := s.q.GetProjectApp(ctx, dbgen.GetProjectAppParams{ID: *in.AppID, ProjectID: project}); err != nil {
+			return Hook{}, "", validationError(FieldError{Field: "app_id", Message: "No such app in this project."})
+		}
+	}
 	timeout := int32(defaultHookTimout)
 	failOpen, enabled := false, true
-	current, err := s.q.GetProjectHook(ctx, dbgen.GetProjectHookParams{ProjectID: project, Kind: kind})
+	cacheSeconds := int32(0)
+	current, err := s.q.GetProjectHook(ctx, dbgen.GetProjectHookParams{ProjectID: project, Kind: kind, AppID: in.AppID})
 	exists := err == nil
 	if err != nil && !notFound(err) {
 		return Hook{}, "", fmt.Errorf("service: load hook: %w", err)
 	}
 	if exists {
-		timeout, failOpen, enabled = current.TimeoutMs, current.FailOpen, current.Enabled
+		timeout, failOpen, enabled, cacheSeconds = current.TimeoutMs, current.FailOpen, current.Enabled, current.CacheSeconds
+	}
+	if in.CacheSeconds != nil {
+		if *in.CacheSeconds < 0 || *in.CacheSeconds > 3600 || (*in.CacheSeconds > 0 && kind != HookPreToken) {
+			return Hook{}, "", validationError(FieldError{Field: "cache_seconds", Message: "pre_token only, from 0 to 3600 seconds."})
+		}
+		cacheSeconds = *in.CacheSeconds
 	}
 	if in.TimeoutMS != nil {
 		if *in.TimeoutMS < 100 || *in.TimeoutMS > 5000 {
@@ -277,19 +346,19 @@ func (s *Service) AdminSetHook(ctx context.Context, meta RequestMeta, actor Acto
 	if !exists || in.RotateSecret {
 		raw, _ := secrettoken.NewOpaque()
 		secret = "whsec_" + raw
-		if sealed, err = s.Sealer.Seal(ctx, []byte(secret), hookAAD(project, kind)); err != nil {
+		if sealed, err = s.Sealer.Seal(ctx, []byte(secret), hookAAD(project, kind, in.AppID)); err != nil {
 			return Hook{}, "", err
 		}
 	}
 	hook, err := s.q.UpsertProjectHook(ctx, dbgen.UpsertProjectHookParams{
-		ProjectID: project, Kind: kind, Url: in.URL, SecretEncrypted: sealed, TimeoutMs: timeout,
-		FailOpen: failOpen, Enabled: enabled, Now: s.now(),
+		ProjectID: project, Kind: kind, AppID: in.AppID, Url: in.URL, SecretEncrypted: sealed, TimeoutMs: timeout,
+		FailOpen: failOpen, Enabled: enabled, CacheSeconds: cacheSeconds, Now: s.now(),
 	})
 	if err != nil {
 		return Hook{}, "", fmt.Errorf("service: save hook: %w", err)
 	}
 	s.audit(ctx, meta, auditEntry{Actor: actor, Action: "hook.updated", TargetType: "hook", TargetID: kind,
-		Details: map[string]any{"fail_open": failOpen, "enabled": enabled, "secret_rotated": secret != ""}})
+		Details: map[string]any{"fail_open": failOpen, "enabled": enabled, "secret_rotated": secret != "", "app_id": in.AppID}})
 	return hook, secret, nil
 }
 
@@ -308,8 +377,8 @@ func (s *Service) checkHookURL(raw string) *Error {
 }
 
 // AdminDeleteHook removes a hook; sign-ups and tokens then proceed without it.
-func (s *Service) AdminDeleteHook(ctx context.Context, meta RequestMeta, actor Actor, kind string) error {
-	n, err := s.q.DeleteProjectHook(ctx, dbgen.DeleteProjectHookParams{ProjectID: mustProject(ctx), Kind: kind})
+func (s *Service) AdminDeleteHook(ctx context.Context, meta RequestMeta, actor Actor, kind string, app *uuid.UUID) error {
+	n, err := s.q.DeleteProjectHook(ctx, dbgen.DeleteProjectHookParams{ProjectID: mustProject(ctx), Kind: kind, AppID: app})
 	if err != nil {
 		return fmt.Errorf("service: delete hook: %w", err)
 	}
