@@ -46,11 +46,6 @@ var defaultOAuthEndpoints = map[string]OAuthEndpoints{
 	},
 }
 
-var defaultOAuthScopes = map[string][]string{
-	providerTypeGoogle: {oidc.ScopeOpenID, "email", "profile"},
-	providerTypeGitHub: {"read:user", "user:email"},
-}
-
 // oauthHTTP bounds calls to providers.
 var oauthHTTP = &http.Client{Timeout: 10 * time.Second}
 
@@ -107,45 +102,6 @@ func (s *Service) oidcProvider(ctx context.Context, issuer string) (*oidc.Provid
 	return p, nil
 }
 
-// oauthConfig builds the OAuth client for an enabled provider.
-func (s *Service) oauthConfig(ctx context.Context, providerType string) (*oauth2.Config, error) {
-	if _, known := defaultOAuthEndpoints[providerType]; !known {
-		return nil, errProviderNotFound
-	}
-	row, err := s.q.GetOAuthProviderByType(ctx, dbgen.GetOAuthProviderByTypeParams{Type: providerType, ProjectID: mustProject(ctx)})
-	if notFound(err) || (err == nil && !row.Enabled) {
-		return nil, errProviderNotFound
-	} else if err != nil {
-		return nil, fmt.Errorf("service: load provider: %w", err)
-	}
-	secret, err := s.Sealer.Open(ctx, row.ClientSecretEncrypted, providerAAD(row.ID))
-	if err != nil {
-		return nil, fmt.Errorf("service: decrypt client secret: %w", err)
-	}
-	ep := s.endpoints(providerType)
-	cfg := &oauth2.Config{
-		ClientID: row.ClientID, ClientSecret: string(secret),
-		RedirectURL: s.Config.Issuer() + "/v1/oauth/" + providerType + "/callback",
-		Endpoint:    oauth2.Endpoint{AuthURL: ep.AuthURL, TokenURL: ep.TokenURL, AuthStyle: oauth2.AuthStyleInParams},
-	}
-	if ep.Issuer != "" {
-		p, err := s.oidcProvider(ctx, ep.Issuer)
-		if err != nil {
-			s.Logger.ErrorContext(ctx, "OIDC discovery failed", slog.Any("err", err))
-			return nil, errOAuthUnavailable
-		}
-		cfg.Endpoint = p.Endpoint()
-		cfg.Endpoint.AuthStyle = oauth2.AuthStyleInParams
-	}
-	cfg.Scopes = slices.Clone(defaultOAuthScopes[providerType])
-	for _, sc := range row.Scopes {
-		if !slices.Contains(cfg.Scopes, sc) {
-			cfg.Scopes = append(cfg.Scopes, sc)
-		}
-	}
-	return cfg, nil
-}
-
 // BeginOAuth starts a social login and returns the provider URL to send
 // the browser to (AUTH-6). It uses PKCE (S256), state and nonce (SEC-10).
 func (s *Service) BeginOAuth(ctx context.Context, meta RequestMeta, providerType string, appID uuid.UUID, redirectURI, clientState string) (string, error) {
@@ -182,7 +138,7 @@ func (s *Service) beginOAuth(ctx context.Context, meta RequestMeta, providerType
 	if len(clientState) > 512 {
 		return "", newError(http.StatusBadRequest, "invalid_request", "state is too long.")
 	}
-	cfg, err := s.oauthConfig(ctx, providerType)
+	cfg, spec, err := s.oauthConfig(ctx, providerType)
 	if err != nil {
 		return "", err
 	}
@@ -198,7 +154,12 @@ func (s *Service) beginOAuth(ctx context.Context, meta RequestMeta, providerType
 		s.Logger.ErrorContext(ctx, "oauth state could not be stored", slog.Any("err", err))
 		return "", errOAuthUnavailable
 	}
-	return cfg.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier), oauth2.SetAuthURLParam("nonce", nonce)), nil
+	opts := []oauth2.AuthCodeOption{oauth2.S256ChallengeOption(verifier), oauth2.SetAuthURLParam("nonce", nonce)}
+	if spec.Kind == providerTypeApple {
+		// Apple posts the result back when name or email is requested.
+		opts = append(opts, oauth2.SetAuthURLParam("response_mode", "form_post"))
+	}
+	return cfg.AuthCodeURL(state, opts...), nil
 }
 
 // OAuthResult tells the HTTP layer where to send the browser after a
@@ -232,7 +193,10 @@ func redirectWith(st oauthState, params map[string]string) string {
 // CompleteOAuth handles the provider's redirect back. Once the state is
 // known to be ours, every outcome, including failures, is a redirect to the
 // app's registered URI with og_action or og_error set.
-func (s *Service) CompleteOAuth(ctx context.Context, meta RequestMeta, providerType, code, state, providerError string) (*OAuthResult, error) {
+//
+// appleUser is the "user" form field Apple posts on a first sign-in only:
+// {"name": {"firstName", "lastName"}}. It is used for the display name.
+func (s *Service) CompleteOAuth(ctx context.Context, meta RequestMeta, providerType, code, state, providerError, appleUser string) (*OAuthResult, error) {
 	if s.Redis == nil {
 		return nil, errOAuthUnavailable
 	}
@@ -263,7 +227,7 @@ func (s *Service) CompleteOAuth(ctx context.Context, meta RequestMeta, providerT
 		return fail("access_denied")
 	}
 
-	cfg, err := s.oauthConfig(ctx, providerType)
+	cfg, spec, err := s.oauthConfig(ctx, providerType)
 	if err != nil {
 		return fail("provider_unavailable")
 	}
@@ -275,11 +239,10 @@ func (s *Service) CompleteOAuth(ctx context.Context, meta RequestMeta, providerT
 	}
 
 	var profile *socialProfile
-	switch providerType {
-	case providerTypeGoogle:
-		profile, err = s.googleProfile(ctx, cfg, token, st.Nonce)
-	case providerTypeGitHub:
+	if spec.Kind == providerTypeGitHub {
 		profile, err = s.githubProfile(httpCtx, cfg, token)
+	} else {
+		profile, err = s.oidcProfile(ctx, spec, cfg, token, st.Nonce, appleUser)
 	}
 	if errors.Is(err, errUnverifiedEmail) {
 		return fail("email_not_verified")
@@ -332,40 +295,6 @@ func scrubOAuthErr(err error) error {
 }
 
 var errUnverifiedEmail = errors.New("provider email is not verified")
-
-// googleProfile fully validates the ID token (SEC-10): signature, issuer,
-// audience, expiry and nonce.
-func (s *Service) googleProfile(ctx context.Context, cfg *oauth2.Config, token *oauth2.Token, nonce string) (*socialProfile, error) {
-	rawID, _ := token.Extra("id_token").(string)
-	if rawID == "" {
-		return nil, errors.New("no id_token in token response")
-	}
-	provider, err := s.oidcProvider(ctx, s.endpoints(providerTypeGoogle).Issuer)
-	if err != nil {
-		return nil, err
-	}
-	idToken, err := provider.Verifier(&oidc.Config{ClientID: cfg.ClientID}).Verify(oidc.ClientContext(ctx, oauthHTTP), rawID)
-	if err != nil {
-		return nil, fmt.Errorf("id_token rejected: %w", err)
-	}
-	if !secrettoken.Equal([]byte(idToken.Nonce), []byte(nonce)) {
-		return nil, errors.New("id_token nonce mismatch")
-	}
-	var claims struct {
-		Email         string `json:"email"`
-		EmailVerified any    `json:"email_verified"`
-		Name          string `json:"name"`
-		Picture       string `json:"picture"`
-	}
-	if err := idToken.Claims(&claims); err != nil {
-		return nil, fmt.Errorf("id_token claims: %w", err)
-	}
-	// Some providers send the boolean as a string.
-	if verified := claims.EmailVerified == true || claims.EmailVerified == "true"; !verified || claims.Email == "" {
-		return nil, errUnverifiedEmail
-	}
-	return &socialProfile{Subject: idToken.Subject, Email: claims.Email, Name: claims.Name, AvatarURL: claims.Picture}, nil
-}
 
 func (s *Service) githubGet(ctx context.Context, token *oauth2.Token, path string, into any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.endpoints(providerTypeGitHub).APIURL+path, nil)

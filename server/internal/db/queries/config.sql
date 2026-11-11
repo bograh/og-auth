@@ -51,8 +51,10 @@ DELETE FROM apps WHERE id = @id AND project_id = @project_id;
 SELECT DISTINCT unnest(allowed_origins)::text AS origin FROM apps WHERE type <> 'oidc';
 
 -- name: CreateOAuthProvider :one
-INSERT INTO oauth_providers (id, project_id, type, client_id, client_secret_encrypted, scopes, enabled, created_at, updated_at)
-VALUES (@id, @project_id, @type, @client_id, @client_secret_encrypted, @scopes, @enabled, @now, @now)
+INSERT INTO oauth_providers (id, project_id, type, client_id, client_secret_encrypted, scopes, enabled,
+                             slug, name, issuer, settings, created_at, updated_at)
+VALUES (@id, @project_id, @type, @client_id, @client_secret_encrypted, @scopes, @enabled,
+        sqlc.narg('slug'), sqlc.narg('name'), sqlc.narg('issuer'), @settings, @now, @now)
 RETURNING *;
 
 -- name: GetOAuthProvider :one
@@ -60,6 +62,11 @@ SELECT * FROM oauth_providers WHERE id = @id AND project_id = @project_id;
 
 -- name: GetOAuthProviderByType :one
 SELECT * FROM oauth_providers WHERE project_id = @project_id AND type = @type;
+
+-- name: GetOAuthProviderByKey :one
+-- A built-in provider by type, or a generic OIDC provider by slug.
+SELECT * FROM oauth_providers
+WHERE project_id = @project_id AND ((type <> 'oidc' AND type = @key) OR (type = 'oidc' AND slug = @key));
 
 -- name: ListOAuthProviders :many
 SELECT * FROM oauth_providers WHERE project_id = @project_id ORDER BY created_at;
@@ -70,6 +77,9 @@ UPDATE oauth_providers SET
     client_secret_encrypted = COALESCE(sqlc.narg('client_secret_encrypted'), client_secret_encrypted),
     scopes                  = COALESCE(sqlc.narg('scopes')::text[], scopes),
     enabled                 = COALESCE(sqlc.narg('enabled'), enabled),
+    name                    = COALESCE(sqlc.narg('name'), name),
+    issuer                  = COALESCE(sqlc.narg('issuer'), issuer),
+    settings                = COALESCE(sqlc.narg('settings')::jsonb, settings),
     updated_at              = @now
 WHERE id = @id AND project_id = @project_id
 RETURNING *;

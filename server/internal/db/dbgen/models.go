@@ -153,6 +153,10 @@ type OauthProvider struct {
 	CreatedAt             time.Time
 	UpdatedAt             time.Time
 	ProjectID             uuid.UUID
+	Slug                  *string
+	Name                  *string
+	Issuer                *string
+	Settings              []byte
 }
 
 type OrgInvitation struct {

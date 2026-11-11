@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -809,6 +810,78 @@ type ProviderInput struct {
 	ClientSecret *string
 	Scopes       []string
 	Enabled      *bool
+	// Generic OIDC.
+	Slug, Name, Issuer *string
+	// Microsoft (Tenant) and Apple (TeamID, KeyID).
+	Tenant, TeamID, KeyID *string
+}
+
+var (
+	providerTypes = []string{providerTypeGoogle, providerTypeGitHub, providerTypeMicrosoft, providerTypeApple, providerTypeOIDC}
+	slugRE        = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,39}$`)
+	appleIDRE     = regexp.MustCompile(`^[A-Z0-9]{10}$`)
+	msTenantRE    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]{0,63}$`)
+)
+
+// checkProvider validates the fields a provider type needs and returns its
+// settings. current is nil on create.
+func (s *Service) checkProvider(typ string, in ProviderInput, current *dbgen.OauthProvider) ([]byte, *Error) {
+	var set providerSettings
+	if current != nil {
+		_ = json.Unmarshal(current.Settings, &set)
+	}
+	generic := in.Slug != nil || in.Name != nil || in.Issuer != nil
+	if generic && typ != providerTypeOIDC {
+		return nil, validationError(FieldError{Field: "issuer", Message: "slug, name and issuer are for generic OIDC providers (type oidc)."})
+	}
+	if in.Tenant != nil && typ != providerTypeMicrosoft {
+		return nil, validationError(FieldError{Field: "tenant", Message: "Only Microsoft has a tenant."})
+	}
+	if (in.TeamID != nil || in.KeyID != nil) && typ != providerTypeApple {
+		return nil, validationError(FieldError{Field: "team_id", Message: "Only Apple has a team ID and key ID."})
+	}
+	switch typ {
+	case providerTypeOIDC:
+		if current == nil && (in.Slug == nil || in.Name == nil || in.Issuer == nil) {
+			return nil, validationError(FieldError{Field: "issuer", Message: "A generic OIDC provider needs a slug, a name and an issuer."})
+		}
+		if in.Slug != nil && (!slugRE.MatchString(*in.Slug) || slices.Contains(providerTypes, *in.Slug)) {
+			return nil, validationError(FieldError{Field: "slug", Message: "2–40 lower-case letters, digits and hyphens, and not a built-in provider's name."})
+		}
+		if in.Name != nil && (strings.TrimSpace(*in.Name) == "" || len(*in.Name) > 100) {
+			return nil, validationError(FieldError{Field: "name", Message: "Name must be 1–100 characters."})
+		}
+		if in.Issuer != nil {
+			u, err := url.Parse(*in.Issuer)
+			if err != nil || u.Host == "" || u.RawQuery != "" || u.Fragment != "" || !s.ssoURLSchemeAllowed(u) {
+				return nil, validationError(FieldError{Field: "issuer", Message: "The issuer is an https URL, e.g. https://id.example.com/realms/main."})
+			}
+		}
+	case providerTypeMicrosoft:
+		if in.Tenant != nil {
+			if !msTenantRE.MatchString(*in.Tenant) {
+				return nil, validationError(FieldError{Field: "tenant", Message: "A tenant ID or domain, or common, organizations or consumers."})
+			}
+			set.Tenant = *in.Tenant
+		}
+	case providerTypeApple:
+		if in.TeamID != nil {
+			set.TeamID = *in.TeamID
+		}
+		if in.KeyID != nil {
+			set.KeyID = *in.KeyID
+		}
+		if !appleIDRE.MatchString(set.TeamID) || !appleIDRE.MatchString(set.KeyID) {
+			return nil, validationError(FieldError{Field: "team_id", Message: "Apple needs your 10-character team ID and key ID."})
+		}
+		if in.ClientSecret != nil {
+			if _, err := parseAppleKey(*in.ClientSecret); err != nil {
+				return nil, validationError(FieldError{Field: "client_secret", Message: "For Apple, paste the .p8 private key (PEM) of your Sign in with Apple key."})
+			}
+		}
+	}
+	raw, _ := json.Marshal(set)
+	return raw, nil
 }
 
 func providerAAD(id uuid.UUID) []byte { return []byte("oauth_providers:" + id.String()) }
@@ -816,20 +889,30 @@ func providerAAD(id uuid.UUID) []byte { return []byte("oauth_providers:" + id.St
 // AdminCreateProvider stores a provider with its client secret encrypted
 // (SEC-12).
 func (s *Service) AdminCreateProvider(ctx context.Context, meta RequestMeta, actor Actor, in ProviderInput) (dbgen.OauthProvider, error) {
-	if in.Type == nil || (*in.Type != providerTypeGoogle && *in.Type != providerTypeGitHub) {
-		return dbgen.OauthProvider{}, validationError(FieldError{Field: "type", Message: "Must be google or github."})
+	if in.Type == nil || !slices.Contains(providerTypes, *in.Type) {
+		return dbgen.OauthProvider{}, validationError(FieldError{Field: "type", Message: "Must be google, github, microsoft, apple or oidc."})
 	}
 	if in.ClientID == nil || strings.TrimSpace(*in.ClientID) == "" || in.ClientSecret == nil || *in.ClientSecret == "" {
 		return dbgen.OauthProvider{}, validationError(FieldError{Field: "client_id", Message: "Client ID and client secret are required."})
+	}
+	settings, verr := s.checkProvider(*in.Type, in, nil)
+	if verr != nil {
+		return dbgen.OauthProvider{}, verr
 	}
 	id := newID()
 	sealed, err := s.Sealer.Seal(ctx, []byte(*in.ClientSecret), providerAAD(id))
 	if err != nil {
 		return dbgen.OauthProvider{}, err
 	}
+	var name *string
+	if in.Name != nil {
+		n := strings.TrimSpace(*in.Name)
+		name = &n
+	}
 	provider, err := s.q.CreateOAuthProvider(ctx, dbgen.CreateOAuthProviderParams{ProjectID: mustProject(ctx),
 		ID: id, Type: *in.Type, ClientID: strings.TrimSpace(*in.ClientID), ClientSecretEncrypted: sealed,
 		Scopes: emptyIfNil(in.Scopes), Enabled: in.Enabled != nil && *in.Enabled, Now: s.now(),
+		Slug: in.Slug, Name: name, Issuer: in.Issuer, Settings: settings,
 	})
 	if isUniqueViolation(err) {
 		return dbgen.OauthProvider{}, newError(http.StatusConflict, "provider_exists", "This provider is already configured. Update it instead.")
@@ -863,7 +946,19 @@ func (s *Service) AdminListProviders(ctx context.Context) ([]dbgen.OauthProvider
 
 // AdminUpdateProvider changes a provider.
 func (s *Service) AdminUpdateProvider(ctx context.Context, meta RequestMeta, actor Actor, id uuid.UUID, in ProviderInput) (dbgen.OauthProvider, error) {
-	p := dbgen.UpdateOAuthProviderParams{ProjectID: mustProject(ctx), ID: id, Now: s.now(), Scopes: in.Scopes, Enabled: in.Enabled}
+	current, err := s.AdminGetProvider(ctx, id)
+	if err != nil {
+		return dbgen.OauthProvider{}, err
+	}
+	if in.Slug != nil {
+		return dbgen.OauthProvider{}, validationError(FieldError{Field: "slug", Message: "The slug can't be changed: it is in your apps' URLs."})
+	}
+	settings, verr := s.checkProvider(current.Type, in, &current)
+	if verr != nil {
+		return dbgen.OauthProvider{}, verr
+	}
+	p := dbgen.UpdateOAuthProviderParams{ProjectID: mustProject(ctx), ID: id, Now: s.now(), Scopes: in.Scopes, Enabled: in.Enabled,
+		Name: in.Name, Issuer: in.Issuer, Settings: settings}
 	if in.ClientID != nil {
 		if strings.TrimSpace(*in.ClientID) == "" {
 			return dbgen.OauthProvider{}, validationError(FieldError{Field: "client_id", Message: "Client ID cannot be empty."})
@@ -1120,6 +1215,8 @@ type PublicApp struct {
 	ID        uuid.UUID
 	Name      string
 	Providers []string
+	// OIDCProviders are generic providers: slug and name.
+	OIDCProviders [][2]string
 }
 
 // GetPublicApp returns an app's name and enabled social providers.
@@ -1136,7 +1233,11 @@ func (s *Service) GetPublicApp(ctx context.Context, id uuid.UUID) (*PublicApp, e
 	}
 	out := &PublicApp{ID: app.ID, Name: app.Name, Providers: []string{}}
 	for _, p := range providers {
-		if p.Enabled {
+		switch {
+		case !p.Enabled:
+		case p.Type == providerTypeOIDC && p.Slug != nil && p.Name != nil:
+			out.OIDCProviders = append(out.OIDCProviders, [2]string{*p.Slug, *p.Name})
+		default:
 			out.Providers = append(out.Providers, p.Type)
 		}
 	}

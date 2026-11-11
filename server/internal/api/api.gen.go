@@ -143,25 +143,25 @@ func (e AppInputSessionLimitPolicy) Valid() bool {
 
 // Defines values for AppType.
 const (
-	M2m    AppType = "m2m"
-	Native AppType = "native"
-	Oidc   AppType = "oidc"
-	Spa    AppType = "spa"
-	Web    AppType = "web"
+	AppTypeM2m    AppType = "m2m"
+	AppTypeNative AppType = "native"
+	AppTypeOidc   AppType = "oidc"
+	AppTypeSpa    AppType = "spa"
+	AppTypeWeb    AppType = "web"
 )
 
 // Valid indicates whether the value is a known member of the AppType enum.
 func (e AppType) Valid() bool {
 	switch e {
-	case M2m:
+	case AppTypeM2m:
 		return true
-	case Native:
+	case AppTypeNative:
 		return true
-	case Oidc:
+	case AppTypeOidc:
 		return true
-	case Spa:
+	case AppTypeSpa:
 		return true
-	case Web:
+	case AppTypeWeb:
 		return true
 	default:
 		return false
@@ -668,16 +668,25 @@ func (e OperatorRole) Valid() bool {
 
 // Defines values for ProviderType.
 const (
-	Github ProviderType = "github"
-	Google ProviderType = "google"
+	ProviderTypeApple     ProviderType = "apple"
+	ProviderTypeGithub    ProviderType = "github"
+	ProviderTypeGoogle    ProviderType = "google"
+	ProviderTypeMicrosoft ProviderType = "microsoft"
+	ProviderTypeOidc      ProviderType = "oidc"
 )
 
 // Valid indicates whether the value is a known member of the ProviderType enum.
 func (e ProviderType) Valid() bool {
 	switch e {
-	case Github:
+	case ProviderTypeApple:
 		return true
-	case Google:
+	case ProviderTypeGithub:
+		return true
+	case ProviderTypeGoogle:
+		return true
+	case ProviderTypeMicrosoft:
+		return true
+	case ProviderTypeOidc:
 		return true
 	default:
 		return false
@@ -1695,7 +1704,13 @@ type OAuthProvider struct {
 	CreatedAt time.Time          `json:"created_at"`
 	Enabled   bool               `json:"enabled"`
 	Id        openapi_types.UUID `json:"id"`
+	Issuer    *string            `json:"issuer,omitempty"`
+	KeyId     *string            `json:"key_id,omitempty"`
+	Name      *string            `json:"name,omitempty"`
 	Scopes    []string           `json:"scopes"`
+	Slug      *string            `json:"slug,omitempty"`
+	TeamId    *string            `json:"team_id,omitempty"`
+	Tenant    *string            `json:"tenant,omitempty"`
 	Type      ProviderType       `json:"type"`
 	UpdatedAt time.Time          `json:"updated_at"`
 }
@@ -1920,11 +1935,29 @@ type ProjectUpdate struct {
 
 // ProviderInput defines model for ProviderInput.
 type ProviderInput struct {
-	ClientId     string       `json:"client_id"`
-	ClientSecret *string      `json:"client_secret,omitempty"`
-	Enabled      *bool        `json:"enabled,omitempty"`
-	Scopes       *[]string    `json:"scopes,omitempty"`
-	Type         ProviderType `json:"type"`
+	ClientId     string  `json:"client_id"`
+	ClientSecret *string `json:"client_secret,omitempty"`
+	Enabled      *bool   `json:"enabled,omitempty"`
+
+	// Issuer Generic OIDC only. The issuer; endpoints and keys come from its discovery document.
+	Issuer *string `json:"issuer,omitempty"`
+
+	// KeyId Apple only. The ID of the Sign in with Apple key whose .p8 private key is the client secret.
+	KeyId *string `json:"key_id,omitempty"`
+
+	// Name Generic OIDC only. The button label.
+	Name   *string   `json:"name,omitempty"`
+	Scopes *[]string `json:"scopes,omitempty"`
+
+	// Slug Generic OIDC (type oidc) only. Its {provider} in URLs, e.g. `acme-keycloak`.
+	Slug *string `json:"slug,omitempty"`
+
+	// TeamId Apple only. Your Apple Developer team ID.
+	TeamId *string `json:"team_id,omitempty"`
+
+	// Tenant Microsoft only. A tenant ID or domain, or common (default), organizations or consumers.
+	Tenant *string      `json:"tenant,omitempty"`
+	Type   ProviderType `json:"type"`
 }
 
 // ProviderList defines model for ProviderList.
@@ -1937,10 +1970,25 @@ type ProviderType string
 
 // ProviderUpdate defines model for ProviderUpdate.
 type ProviderUpdate struct {
-	ClientId     *string   `json:"client_id,omitempty"`
-	ClientSecret *string   `json:"client_secret,omitempty"`
-	Enabled      *bool     `json:"enabled,omitempty"`
-	Scopes       *[]string `json:"scopes,omitempty"`
+	ClientId     *string `json:"client_id,omitempty"`
+	ClientSecret *string `json:"client_secret,omitempty"`
+	Enabled      *bool   `json:"enabled,omitempty"`
+
+	// Issuer Generic OIDC only. The issuer; endpoints and keys come from its discovery document.
+	Issuer *string `json:"issuer,omitempty"`
+
+	// KeyId Apple only. The ID of the Sign in with Apple key whose .p8 private key is the client secret.
+	KeyId *string `json:"key_id,omitempty"`
+
+	// Name Generic OIDC only. The button label.
+	Name   *string   `json:"name,omitempty"`
+	Scopes *[]string `json:"scopes,omitempty"`
+
+	// TeamId Apple only. Your Apple Developer team ID.
+	TeamId *string `json:"team_id,omitempty"`
+
+	// Tenant Microsoft only. A tenant ID or domain, or common (default), organizations or consumers.
+	Tenant *string `json:"tenant,omitempty"`
 }
 
 // PublicApp defines model for PublicApp.
@@ -1948,7 +1996,13 @@ type PublicApp struct {
 	Id   openapi_types.UUID `json:"id"`
 	Name string             `json:"name"`
 
-	// Providers Enabled social login providers.
+	// OidcProviders Enabled generic OIDC providers. Start sign-in with their slug as {provider}.
+	OidcProviders *[]struct {
+		Name string `json:"name"`
+		Slug string `json:"slug"`
+	} `json:"oidc_providers,omitempty"`
+
+	// Providers Enabled built-in social login providers.
 	Providers []ProviderType `json:"providers"`
 }
 
@@ -2662,6 +2716,14 @@ type CompleteOAuthParams struct {
 	Error *string `form:"error,omitempty" json:"error,omitempty"`
 }
 
+// CompleteOAuthFormPostFormdataBody defines parameters for CompleteOAuthFormPost.
+type CompleteOAuthFormPostFormdataBody struct {
+	Code  *string `form:"code,omitempty" json:"code,omitempty"`
+	Error *string `form:"error,omitempty" json:"error,omitempty"`
+	State string  `form:"state" json:"state"`
+	User  *string `form:"user,omitempty" json:"user,omitempty"`
+}
+
 // DecideAuthorizationRequestJSONBody defines parameters for DecideAuthorizationRequest.
 type DecideAuthorizationRequestJSONBody struct {
 	Approve bool `json:"approve"`
@@ -2902,6 +2964,9 @@ type BeginRequiredMfaEnrollmentJSONRequestBody = RequiredMfaEnrollmentRequest
 
 // ConfirmRequiredMfaEnrollmentJSONRequestBody defines body for ConfirmRequiredMfaEnrollment for application/json ContentType.
 type ConfirmRequiredMfaEnrollmentJSONRequestBody = ConfirmRequiredMfaEnrollmentRequest
+
+// CompleteOAuthFormPostFormdataRequestBody defines body for CompleteOAuthFormPost for application/x-www-form-urlencoded ContentType.
+type CompleteOAuthFormPostFormdataRequestBody CompleteOAuthFormPostFormdataBody
 
 // DecideAuthorizationRequestJSONRequestBody defines body for DecideAuthorizationRequest for application/json ContentType.
 type DecideAuthorizationRequestJSONRequestBody DecideAuthorizationRequestJSONBody
@@ -4209,6 +4274,9 @@ type ServerInterface interface {
 	// CompleteOAuth Social login callback
 	// (GET /v1/oauth/{provider}/callback)
 	CompleteOAuth(w http.ResponseWriter, r *http.Request, provider Provider, params CompleteOAuthParams)
+	// CompleteOAuthFormPost Social login callback (form_post)
+	// (POST /v1/oauth/{provider}/callback)
+	CompleteOAuthFormPost(w http.ResponseWriter, r *http.Request, provider Provider)
 	// GetAuthorizationRequest Describe a pending authorization request (portal)
 	// (GET /v1/oauth2/requests/{request_id})
 	GetAuthorizationRequest(w http.ResponseWriter, r *http.Request, requestId string)
@@ -5193,6 +5261,12 @@ func (_ Unimplemented) BeginOAuth(w http.ResponseWriter, r *http.Request, provid
 // CompleteOAuth Social login callback
 // (GET /v1/oauth/{provider}/callback)
 func (_ Unimplemented) CompleteOAuth(w http.ResponseWriter, r *http.Request, provider Provider, params CompleteOAuthParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CompleteOAuthFormPost Social login callback (form_post)
+// (POST /v1/oauth/{provider}/callback)
+func (_ Unimplemented) CompleteOAuthFormPost(w http.ResponseWriter, r *http.Request, provider Provider) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -9211,6 +9285,32 @@ func (siw *ServerInterfaceWrapper) CompleteOAuth(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// CompleteOAuthFormPost operation middleware
+func (siw *ServerInterfaceWrapper) CompleteOAuthFormPost(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "provider" -------------
+	var provider Provider
+
+	err = runtime.BindStyledParameterWithOptions("simple", "provider", chi.URLParam(r, "provider"), &provider, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "provider", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CompleteOAuthFormPost(w, r, provider)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetAuthorizationRequest operation middleware
 func (siw *ServerInterfaceWrapper) GetAuthorizationRequest(w http.ResponseWriter, r *http.Request) {
 
@@ -9758,6 +9858,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/oauth/{provider}/callback", wrapper.CompleteOAuth)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/oauth/{provider}/callback", wrapper.CompleteOAuthFormPost)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/csrf", wrapper.GetCsrfToken)

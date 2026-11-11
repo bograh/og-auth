@@ -310,9 +310,11 @@ func (q *Queries) CreateAuditSink(ctx context.Context, arg CreateAuditSinkParams
 }
 
 const createOAuthProvider = `-- name: CreateOAuthProvider :one
-INSERT INTO oauth_providers (id, project_id, type, client_id, client_secret_encrypted, scopes, enabled, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)
-RETURNING id, type, client_id, client_secret_encrypted, scopes, enabled, created_at, updated_at, project_id
+INSERT INTO oauth_providers (id, project_id, type, client_id, client_secret_encrypted, scopes, enabled,
+                             slug, name, issuer, settings, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7,
+        $8, $9, $10, $11, $12, $12)
+RETURNING id, type, client_id, client_secret_encrypted, scopes, enabled, created_at, updated_at, project_id, slug, name, issuer, settings
 `
 
 type CreateOAuthProviderParams struct {
@@ -323,6 +325,10 @@ type CreateOAuthProviderParams struct {
 	ClientSecretEncrypted []byte
 	Scopes                []string
 	Enabled               bool
+	Slug                  *string
+	Name                  *string
+	Issuer                *string
+	Settings              []byte
 	Now                   time.Time
 }
 
@@ -335,6 +341,10 @@ func (q *Queries) CreateOAuthProvider(ctx context.Context, arg CreateOAuthProvid
 		arg.ClientSecretEncrypted,
 		arg.Scopes,
 		arg.Enabled,
+		arg.Slug,
+		arg.Name,
+		arg.Issuer,
+		arg.Settings,
 		arg.Now,
 	)
 	var i OauthProvider
@@ -348,6 +358,10 @@ func (q *Queries) CreateOAuthProvider(ctx context.Context, arg CreateOAuthProvid
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ProjectID,
+		&i.Slug,
+		&i.Name,
+		&i.Issuer,
+		&i.Settings,
 	)
 	return i, err
 }
@@ -702,7 +716,7 @@ func (q *Queries) GetOAuthConsent(ctx context.Context, arg GetOAuthConsentParams
 }
 
 const getOAuthProvider = `-- name: GetOAuthProvider :one
-SELECT id, type, client_id, client_secret_encrypted, scopes, enabled, created_at, updated_at, project_id FROM oauth_providers WHERE id = $1 AND project_id = $2
+SELECT id, type, client_id, client_secret_encrypted, scopes, enabled, created_at, updated_at, project_id, slug, name, issuer, settings FROM oauth_providers WHERE id = $1 AND project_id = $2
 `
 
 type GetOAuthProviderParams struct {
@@ -723,12 +737,48 @@ func (q *Queries) GetOAuthProvider(ctx context.Context, arg GetOAuthProviderPara
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ProjectID,
+		&i.Slug,
+		&i.Name,
+		&i.Issuer,
+		&i.Settings,
+	)
+	return i, err
+}
+
+const getOAuthProviderByKey = `-- name: GetOAuthProviderByKey :one
+SELECT id, type, client_id, client_secret_encrypted, scopes, enabled, created_at, updated_at, project_id, slug, name, issuer, settings FROM oauth_providers
+WHERE project_id = $1 AND ((type <> 'oidc' AND type = $2) OR (type = 'oidc' AND slug = $2))
+`
+
+type GetOAuthProviderByKeyParams struct {
+	ProjectID uuid.UUID
+	Key       string
+}
+
+// A built-in provider by type, or a generic OIDC provider by slug.
+func (q *Queries) GetOAuthProviderByKey(ctx context.Context, arg GetOAuthProviderByKeyParams) (OauthProvider, error) {
+	row := q.db.QueryRow(ctx, getOAuthProviderByKey, arg.ProjectID, arg.Key)
+	var i OauthProvider
+	err := row.Scan(
+		&i.ID,
+		&i.Type,
+		&i.ClientID,
+		&i.ClientSecretEncrypted,
+		&i.Scopes,
+		&i.Enabled,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ProjectID,
+		&i.Slug,
+		&i.Name,
+		&i.Issuer,
+		&i.Settings,
 	)
 	return i, err
 }
 
 const getOAuthProviderByType = `-- name: GetOAuthProviderByType :one
-SELECT id, type, client_id, client_secret_encrypted, scopes, enabled, created_at, updated_at, project_id FROM oauth_providers WHERE project_id = $1 AND type = $2
+SELECT id, type, client_id, client_secret_encrypted, scopes, enabled, created_at, updated_at, project_id, slug, name, issuer, settings FROM oauth_providers WHERE project_id = $1 AND type = $2
 `
 
 type GetOAuthProviderByTypeParams struct {
@@ -749,6 +799,10 @@ func (q *Queries) GetOAuthProviderByType(ctx context.Context, arg GetOAuthProvid
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ProjectID,
+		&i.Slug,
+		&i.Name,
+		&i.Issuer,
+		&i.Settings,
 	)
 	return i, err
 }
@@ -1247,7 +1301,7 @@ func (q *Queries) ListOAuthConsents(ctx context.Context, userID uuid.UUID) ([]Li
 }
 
 const listOAuthProviders = `-- name: ListOAuthProviders :many
-SELECT id, type, client_id, client_secret_encrypted, scopes, enabled, created_at, updated_at, project_id FROM oauth_providers WHERE project_id = $1 ORDER BY created_at
+SELECT id, type, client_id, client_secret_encrypted, scopes, enabled, created_at, updated_at, project_id, slug, name, issuer, settings FROM oauth_providers WHERE project_id = $1 ORDER BY created_at
 `
 
 func (q *Queries) ListOAuthProviders(ctx context.Context, projectID uuid.UUID) ([]OauthProvider, error) {
@@ -1269,6 +1323,10 @@ func (q *Queries) ListOAuthProviders(ctx context.Context, projectID uuid.UUID) (
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.ProjectID,
+			&i.Slug,
+			&i.Name,
+			&i.Issuer,
+			&i.Settings,
 		); err != nil {
 			return nil, err
 		}
@@ -1765,9 +1823,12 @@ UPDATE oauth_providers SET
     client_secret_encrypted = COALESCE($2, client_secret_encrypted),
     scopes                  = COALESCE($3::text[], scopes),
     enabled                 = COALESCE($4, enabled),
-    updated_at              = $5
-WHERE id = $6 AND project_id = $7
-RETURNING id, type, client_id, client_secret_encrypted, scopes, enabled, created_at, updated_at, project_id
+    name                    = COALESCE($5, name),
+    issuer                  = COALESCE($6, issuer),
+    settings                = COALESCE($7::jsonb, settings),
+    updated_at              = $8
+WHERE id = $9 AND project_id = $10
+RETURNING id, type, client_id, client_secret_encrypted, scopes, enabled, created_at, updated_at, project_id, slug, name, issuer, settings
 `
 
 type UpdateOAuthProviderParams struct {
@@ -1775,6 +1836,9 @@ type UpdateOAuthProviderParams struct {
 	ClientSecretEncrypted []byte
 	Scopes                []string
 	Enabled               *bool
+	Name                  *string
+	Issuer                *string
+	Settings              []byte
 	Now                   time.Time
 	ID                    uuid.UUID
 	ProjectID             uuid.UUID
@@ -1786,6 +1850,9 @@ func (q *Queries) UpdateOAuthProvider(ctx context.Context, arg UpdateOAuthProvid
 		arg.ClientSecretEncrypted,
 		arg.Scopes,
 		arg.Enabled,
+		arg.Name,
+		arg.Issuer,
+		arg.Settings,
 		arg.Now,
 		arg.ID,
 		arg.ProjectID,
@@ -1801,6 +1868,10 @@ func (q *Queries) UpdateOAuthProvider(ctx context.Context, arg UpdateOAuthProvid
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ProjectID,
+		&i.Slug,
+		&i.Name,
+		&i.Issuer,
+		&i.Settings,
 	)
 	return i, err
 }

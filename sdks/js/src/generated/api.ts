@@ -307,7 +307,13 @@ export interface paths {
          */
         get: operations["completeOAuth"];
         put?: never;
-        post?: never;
+        /**
+         * Social login callback (form_post)
+         * @description The same as the GET callback, for providers that post the result
+         *     back (Apple, with `response_mode=form_post`). Apple sends a `user`
+         *     field with the person's name on their first sign-in only.
+         */
+        post: operations["completeOAuthFormPost"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2823,8 +2829,13 @@ export interface components {
             /** Format: uuid */
             id: string;
             name: string;
-            /** @description Enabled social login providers. */
+            /** @description Enabled built-in social login providers. */
             providers: components["schemas"]["ProviderType"][];
+            /** @description Enabled generic OIDC providers. Start sign-in with their slug as {provider}. */
+            oidc_providers?: {
+                slug: string;
+                name: string;
+            }[];
         };
         RefreshRequest: {
             /** @description Omit when the refresh cookie is used. */
@@ -3148,11 +3159,17 @@ export interface components {
             allowed_scopes?: string[];
         };
         /** @enum {string} */
-        ProviderType: "google" | "github";
+        ProviderType: "google" | "github" | "microsoft" | "apple" | "oidc";
         OAuthProvider: {
             /** Format: uuid */
             id: string;
             type: components["schemas"]["ProviderType"];
+            slug?: string | null;
+            name?: string | null;
+            issuer?: string | null;
+            tenant?: string | null;
+            team_id?: string | null;
+            key_id?: string | null;
             client_id: string;
             scopes: string[];
             enabled: boolean;
@@ -3172,6 +3189,21 @@ export interface components {
             scopes?: string[];
             /** @default false */
             enabled: boolean;
+            /** @description Generic OIDC (type oidc) only. Its {provider} in URLs, e.g. `acme-keycloak`. */
+            slug?: string;
+            /** @description Generic OIDC only. The button label. */
+            name?: string;
+            /**
+             * Format: uri
+             * @description Generic OIDC only. The issuer; endpoints and keys come from its discovery document.
+             */
+            issuer?: string;
+            /** @description Microsoft only. A tenant ID or domain, or common (default), organizations or consumers. */
+            tenant?: string;
+            /** @description Apple only. Your Apple Developer team ID. */
+            team_id?: string;
+            /** @description Apple only. The ID of the Sign in with Apple key whose .p8 private key is the client secret. */
+            key_id?: string;
         };
         ProviderUpdate: {
             client_id?: string;
@@ -3179,6 +3211,19 @@ export interface components {
             client_secret?: string;
             scopes?: string[];
             enabled?: boolean;
+            /** @description Generic OIDC only. The button label. */
+            name?: string;
+            /**
+             * Format: uri
+             * @description Generic OIDC only. The issuer; endpoints and keys come from its discovery document.
+             */
+            issuer?: string;
+            /** @description Microsoft only. A tenant ID or domain, or common (default), organizations or consumers. */
+            tenant?: string;
+            /** @description Apple only. Your Apple Developer team ID. */
+            team_id?: string;
+            /** @description Apple only. The ID of the Sign in with Apple key whose .p8 private key is the client secret. */
+            key_id?: string;
         };
         ApiKey: {
             /** Format: uuid */
@@ -4521,6 +4566,38 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    completeOAuthFormPost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Provider type, for example `google` or `github`. */
+                provider: components["parameters"]["Provider"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    code?: string;
+                    state: string;
+                    error?: string;
+                    user?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Redirect back to the app. */
+            303: {
+                headers: {
+                    Location: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
         };
     };
     getCsrfToken: {

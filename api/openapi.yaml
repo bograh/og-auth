@@ -430,6 +430,36 @@ paths:
               schema: { type: string }
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      tags: [auth]
+      operationId: completeOAuthFormPost
+      summary: Social login callback (form_post)
+      description: |
+        The same as the GET callback, for providers that post the result
+        back (Apple, with `response_mode=form_post`). Apple sends a `user`
+        field with the person's name on their first sign-in only.
+      parameters:
+        - $ref: "#/components/parameters/Provider"
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [state]
+              properties:
+                code: { type: string, maxLength: 4096 }
+                state: { type: string, maxLength: 512 }
+                error: { type: string, maxLength: 256 }
+                user: { type: string, maxLength: 4096 }
+      responses:
+        "303":
+          description: Redirect back to the app.
+          headers:
+            Location:
+              required: true
+              schema: { type: string, format: uri }
+        "400": { $ref: "#/components/responses/BadRequest" }
 
   /v1/csrf:
     get:
@@ -3857,8 +3887,17 @@ components:
         name: { type: string }
         providers:
           type: array
-          description: Enabled social login providers.
+          description: Enabled built-in social login providers.
           items: { $ref: "#/components/schemas/ProviderType" }
+        oidc_providers:
+          type: array
+          description: Enabled generic OIDC providers. Start sign-in with their slug as {provider}.
+          items:
+            type: object
+            required: [slug, name]
+            properties:
+              slug: { type: string }
+              name: { type: string }
     RefreshRequest:
       type: object
       properties:
@@ -4276,13 +4315,19 @@ components:
           items: { type: string, pattern: "^[a-z0-9_.:-]{1,64}$" }
     ProviderType:
       type: string
-      enum: [google, github]
+      enum: [google, github, microsoft, apple, oidc]
     OAuthProvider:
       type: object
       required: [id, type, client_id, scopes, enabled, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         type: { $ref: "#/components/schemas/ProviderType" }
+        slug: { type: [string, "null"] }
+        name: { type: [string, "null"] }
+        issuer: { type: [string, "null"] }
+        tenant: { type: [string, "null"] }
+        team_id: { type: [string, "null"] }
+        key_id: { type: [string, "null"] }
         client_id: { type: string }
         scopes:
           type: array
@@ -4314,6 +4359,25 @@ components:
           maxItems: 30
           items: { type: string, maxLength: 256 }
         enabled: { type: boolean, default: false }
+        slug:
+          type: string
+          pattern: "^[a-z0-9][a-z0-9-]{1,39}$"
+          description: Generic OIDC (type oidc) only. Its {provider} in URLs, e.g. `acme-keycloak`.
+        name: { type: string, maxLength: 100, description: Generic OIDC only. The button label. }
+        issuer:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: Generic OIDC only. The issuer; endpoints and keys come from its discovery document.
+        tenant:
+          type: string
+          maxLength: 64
+          description: Microsoft only. A tenant ID or domain, or common (default), organizations or consumers.
+        team_id: { type: string, maxLength: 20, description: Apple only. Your Apple Developer team ID. }
+        key_id:
+          type: string
+          maxLength: 20
+          description: Apple only. The ID of the Sign in with Apple key whose .p8 private key is the client secret.
     ProviderUpdate:
       type: object
       minProperties: 1
@@ -4330,6 +4394,21 @@ components:
           maxItems: 30
           items: { type: string, maxLength: 256 }
         enabled: { type: boolean }
+        name: { type: string, maxLength: 100, description: Generic OIDC only. The button label. }
+        issuer:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: Generic OIDC only. The issuer; endpoints and keys come from its discovery document.
+        tenant:
+          type: string
+          maxLength: 64
+          description: Microsoft only. A tenant ID or domain, or common (default), organizations or consumers.
+        team_id: { type: string, maxLength: 20, description: Apple only. Your Apple Developer team ID. }
+        key_id:
+          type: string
+          maxLength: 20
+          description: Apple only. The ID of the Sign in with Apple key whose .p8 private key is the client secret.
     ApiKey:
       type: object
       required: [id, name, prefix, scopes, created_at]

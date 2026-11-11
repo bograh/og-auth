@@ -102,9 +102,22 @@ func boolPtr(b bool) *bool { return &b }
 
 // toProvider never includes the client secret.
 func toProvider(p dbgen.OauthProvider) api.OAuthProvider {
+	var set struct {
+		Tenant string `json:"tenant"`
+		TeamID string `json:"team_id"`
+		KeyID  string `json:"key_id"`
+	}
+	_ = json.Unmarshal(p.Settings, &set)
+	opt := func(v string) *string {
+		if v == "" {
+			return nil
+		}
+		return &v
+	}
 	return api.OAuthProvider{
 		Id: p.ID, Type: api.ProviderType(p.Type), ClientId: p.ClientID, Scopes: p.Scopes, Enabled: p.Enabled,
-		CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt,
+		CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt, Slug: p.Slug, Name: p.Name, Issuer: p.Issuer,
+		Tenant: opt(set.Tenant), TeamId: opt(set.TeamID), KeyId: opt(set.KeyID),
 	}
 }
 

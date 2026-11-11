@@ -116,7 +116,14 @@ func (s *Server) GetPublicApp(w http.ResponseWriter, r *http.Request, appID api.
 		providers[i] = api.ProviderType(p)
 	}
 	w.Header().Set("Cache-Control", "public, max-age=60")
-	writeJSON(w, http.StatusOK, api.PublicApp{Id: app.ID, Name: app.Name, Providers: providers})
+	oidcProviders := make([]struct {
+		Name string `json:"name"`
+		Slug string `json:"slug"`
+	}, len(app.OIDCProviders))
+	for i, p := range app.OIDCProviders {
+		oidcProviders[i].Slug, oidcProviders[i].Name = p[0], p[1]
+	}
+	writeJSON(w, http.StatusOK, api.PublicApp{Id: app.ID, Name: app.Name, Providers: providers, OidcProviders: &oidcProviders})
 }
 
 // RefreshToken handles POST /v1/token/refresh.
@@ -259,7 +266,23 @@ func (s *Server) CompleteOAuth(w http.ResponseWriter, r *http.Request, provider 
 	if params.Error != nil {
 		providerErr = *params.Error
 	}
-	res, err := s.deps.Service.CompleteOAuth(r.Context(), s.meta(r), provider, code, params.State, providerErr)
+	s.completeOAuth(w, r, provider, code, params.State, providerErr, "", http.StatusFound)
+}
+
+// CompleteOAuthFormPost handles POST /v1/oauth/{provider}/callback, for
+// providers using response_mode=form_post (Apple).
+func (s *Server) CompleteOAuthFormPost(w http.ResponseWriter, r *http.Request, provider api.Provider) {
+	if err := r.ParseForm(); err != nil {
+		writeProblem(w, r, http.StatusBadRequest, "invalid_request", "The request body is not valid form data.")
+		return
+	}
+	f := r.PostForm
+	// 303: the provider posted; the browser continues with a GET.
+	s.completeOAuth(w, r, provider, f.Get("code"), f.Get("state"), f.Get("error"), f.Get("user"), http.StatusSeeOther)
+}
+
+func (s *Server) completeOAuth(w http.ResponseWriter, r *http.Request, provider, code, state, providerErr, user string, status int) {
+	res, err := s.deps.Service.CompleteOAuth(r.Context(), s.meta(r), provider, code, state, providerErr, user)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -271,5 +294,5 @@ func (s *Server) CompleteOAuth(w http.ResponseWriter, r *http.Request, provider 
 		s.setRefreshCookie(w, res.Tokens.RefreshToken, res.Tokens.RefreshExpiresAt)
 	}
 	// The registered redirect URI was validated when the flow began.
-	http.Redirect(w, r, res.RedirectURL, http.StatusFound) //nolint:gosec // target comes from the app's exact-match allowlist
+	http.Redirect(w, r, res.RedirectURL, status) //nolint:gosec // target comes from the app's exact-match allowlist
 }

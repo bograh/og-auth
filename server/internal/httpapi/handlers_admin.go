@@ -299,7 +299,9 @@ func (s *Server) AdminDeleteApp(w http.ResponseWriter, r *http.Request, appID ap
 func providerInput(body patch) (service.ProviderInput, bool) {
 	var in service.ProviderInput
 	ok := body.get("type", &in.Type) && body.get("client_id", &in.ClientID) && body.get("client_secret", &in.ClientSecret) &&
-		body.get("scopes", &in.Scopes) && body.get("enabled", &in.Enabled)
+		body.get("scopes", &in.Scopes) && body.get("enabled", &in.Enabled) &&
+		body.get("slug", &in.Slug) && body.get("name", &in.Name) && body.get("issuer", &in.Issuer) &&
+		body.get("tenant", &in.Tenant) && body.get("team_id", &in.TeamID) && body.get("key_id", &in.KeyID)
 	return in, ok
 }
 
