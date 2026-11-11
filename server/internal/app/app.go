@@ -170,9 +170,13 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger, opts Opti
 	}
 	sender := opts.Sender
 	if sender == nil {
-		sender = mail.Discard{}
-		if cfg.Email.SMTP.Host != "" {
+		switch cfg.Email.EmailProvider() {
+		case "":
+			sender = mail.Discard{}
+		case config.EmailSMTP:
 			sender = mail.NewSMTP(cfg.Email)
+		default:
+			sender = mail.NewAPI(cfg.Email, "")
 		}
 	}
 

@@ -81,8 +81,17 @@ worker:
 
 email:
   from: "Og-Auth <no-reply@example.com>"
+  # smtp | ses | sendgrid | resend | postmark. Empty: smtp when smtp.host
+  # is set, otherwise no email.
+  provider: ""
   # Optional directory of template overrides; see docs/configuration.md.
   templates_dir: ""
+  api_key: ""                  # SendGrid, Resend or Postmark; set via OGAUTH_EMAIL_API_KEY
+  ses:
+    region: ""
+    access_key_id: ""
+    secret_access_key: ""      # set via OGAUTH_EMAIL_SES_SECRET_ACCESS_KEY
+    session_token: ""          # temporary credentials only
   smtp:
     host: ""
     port: 587

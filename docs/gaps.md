@@ -34,15 +34,6 @@ Severity:
 - **Next steps:** Engage an external tester against a staging deployment
   built from the v1.0 release candidate. Fix and retest findings before GA.
 
-### GAP-011: Email goes through SMTP only
-
-- **Severity:** Low
-- **PRD:** NTF-1 (SES, SendGrid, Resend, Postmark at P1).
-- **Status:** All of these providers offer SMTP, which works today, but
-  their HTTP APIs are not supported.
-- **Next steps:** Add a `mail.Sender` implementation for each HTTP API,
-  selected by `email.provider`.
-
 ### GAP-014: Import is JSON only and synchronous
 
 - **Severity:** Low
@@ -279,6 +270,15 @@ Severity:
   need per-project issuers (GAP-022).
 
 ## Closed
+
+### GAP-011: Email goes through SMTP only
+
+Closed in the Low-gaps work. `email.provider` picks SMTP or the HTTP API of
+SES (v2, SigV4-signed by a small signer checked against the AWS example and
+minio-go's), SendGrid, Resend or Postmark. Each sender is tested against a
+fake endpoint, and errors name only the provider and HTTP status. Not done:
+keyless SES credentials (instance or pod IAM roles); use an access key or
+temporary credentials.
 
 ### GAP-012: Impersonation has no dashboard button
 

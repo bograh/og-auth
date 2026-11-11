@@ -80,6 +80,8 @@ type OTel struct {
 	ServiceName string `yaml:"service_name"`
 }
 
+var awsRegion = regexp.MustCompile(`^[a-z]{2}(-[a-z]+)+-[0-9]$`)
+
 var e164 = regexp.MustCompile(`^\+[1-9][0-9]{6,14}$`)
 
 // SMS configures text messages for one-time sign-in codes (AUTH-5).
@@ -197,13 +199,46 @@ type Tokens struct {
 	KeyRotationInterval time.Duration `yaml:"key_rotation_interval"`
 }
 
+// Email providers (NTF-1).
+const (
+	EmailSMTP     = "smtp"
+	EmailSES      = "ses"
+	EmailSendGrid = "sendgrid"
+	EmailResend   = "resend"
+	EmailPostmark = "postmark"
+)
+
 // Email configures outbound mail.
 type Email struct {
 	From string `yaml:"from"`
+	// Provider is smtp, ses, sendgrid, resend or postmark. Empty means smtp
+	// when smtp.host is set, and no email otherwise.
+	Provider string `yaml:"provider"`
 	// TemplatesDir optionally holds files that override the built-in email
 	// templates: <kind>.subject.txt, <kind>.txt and <kind>.html.
 	TemplatesDir string `yaml:"templates_dir"`
 	SMTP         SMTP   `yaml:"smtp"`
+	// APIKey authenticates to SendGrid, Resend or Postmark (the server
+	// token).
+	APIKey Secret `yaml:"api_key"`
+	SES    SES    `yaml:"ses"`
+}
+
+// SES configures Amazon SES's v2 HTTP API.
+type SES struct {
+	Region          string `yaml:"region"`
+	AccessKeyID     string `yaml:"access_key_id"`
+	SecretAccessKey Secret `yaml:"secret_access_key"`
+	// SessionToken is set for temporary credentials.
+	SessionToken Secret `yaml:"session_token"`
+}
+
+// EmailProvider is the provider in use, or "" when email is off.
+func (e Email) EmailProvider() string {
+	if e.Provider == "" && e.SMTP.Host != "" {
+		return EmailSMTP
+	}
+	return e.Provider
 }
 
 // SMTP configures the SMTP email provider (NTF-1).
@@ -435,13 +470,31 @@ func (c *Config) Validate() error {
 		}
 	}
 
-	if c.Email.SMTP.Host != "" {
-		if c.Email.From == "" {
-			fail("email.from", "is required when email.smtp.host is set")
+	switch p := c.Email.EmailProvider(); p {
+	case "":
+	case EmailSMTP:
+		if c.Email.SMTP.Host == "" {
+			fail("email.smtp.host", "is required for the smtp provider")
 		}
 		if c.Email.SMTP.Port < 1 || c.Email.SMTP.Port > 65535 {
 			fail("email.smtp.port", "must be between 1 and 65535")
 		}
+	case EmailSendGrid, EmailResend, EmailPostmark:
+		if c.Email.APIKey.IsZero() {
+			fail("email.api_key", "is required for the %s provider", p)
+		}
+	case EmailSES:
+		if !awsRegion.MatchString(c.Email.SES.Region) {
+			fail("email.ses.region", "must be an AWS region such as eu-west-1")
+		}
+		if c.Email.SES.AccessKeyID == "" || c.Email.SES.SecretAccessKey.IsZero() {
+			fail("email.ses", "access_key_id and secret_access_key (OGAUTH_EMAIL_SES_SECRET_ACCESS_KEY) are required")
+		}
+	default:
+		fail("email.provider", "must be smtp, ses, sendgrid, resend or postmark")
+	}
+	if c.Email.EmailProvider() != "" && c.Email.From == "" {
+		fail("email.from", "is required when an email provider is configured")
 	}
 	switch c.Email.SMTP.TLS {
 	case "none", "starttls", "tls":

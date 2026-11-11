@@ -227,3 +227,39 @@ func TestExampleConfigParses(t *testing.T) {
 		t.Errorf("example values drifted from defaults:\n got %+v\nwant %+v", cfg.Tokens, def.Tokens)
 	}
 }
+
+func TestEmailProviders(t *testing.T) {
+	for name, tc := range map[string]struct {
+		env  map[string]string
+		want string // "" means valid
+	}{
+		"none":             {nil, ""},
+		"smtp by host":     {map[string]string{"OGAUTH_EMAIL_SMTP_HOST": "smtp.example.com", "OGAUTH_EMAIL_FROM": "a@example.com"}, ""},
+		"smtp no host":     {map[string]string{"OGAUTH_EMAIL_PROVIDER": "smtp", "OGAUTH_EMAIL_FROM": "a@example.com"}, "email.smtp.host"},
+		"sendgrid":         {map[string]string{"OGAUTH_EMAIL_PROVIDER": "sendgrid", "OGAUTH_EMAIL_API_KEY": "SG.x", "OGAUTH_EMAIL_FROM": "a@example.com"}, ""},
+		"resend no key":    {map[string]string{"OGAUTH_EMAIL_PROVIDER": "resend", "OGAUTH_EMAIL_FROM": "a@example.com"}, "email.api_key"},
+		"postmark no from": {map[string]string{"OGAUTH_EMAIL_PROVIDER": "postmark", "OGAUTH_EMAIL_API_KEY": "pm"}, "email.from"},
+		"ses": {map[string]string{"OGAUTH_EMAIL_PROVIDER": "ses", "OGAUTH_EMAIL_FROM": "a@example.com", "OGAUTH_EMAIL_SES_REGION": "eu-west-1",
+			"OGAUTH_EMAIL_SES_ACCESS_KEY_ID": "AKID", "OGAUTH_EMAIL_SES_SECRET_ACCESS_KEY": "shh"}, ""},
+		"ses bad region": {map[string]string{"OGAUTH_EMAIL_PROVIDER": "ses", "OGAUTH_EMAIL_FROM": "a@example.com", "OGAUTH_EMAIL_SES_REGION": "europe",
+			"OGAUTH_EMAIL_SES_ACCESS_KEY_ID": "AKID", "OGAUTH_EMAIL_SES_SECRET_ACCESS_KEY": "shh"}, "email.ses.region"},
+		"ses no keys": {map[string]string{"OGAUTH_EMAIL_PROVIDER": "ses", "OGAUTH_EMAIL_FROM": "a@example.com", "OGAUTH_EMAIL_SES_REGION": "us-east-1"}, "email.ses"},
+		"unknown":     {map[string]string{"OGAUTH_EMAIL_PROVIDER": "mailgun", "OGAUTH_EMAIL_FROM": "a@example.com"}, "email.provider"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := baseEnv()
+			for k, v := range tc.env {
+				env[k] = v
+			}
+			_, err := load("", envMap(env))
+			switch {
+			case tc.want == "" && err != nil:
+				t.Fatalf("want valid: %v", err)
+			case tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)):
+				t.Fatalf("want error about %s, got %v", tc.want, err)
+			case err != nil && strings.Contains(err.Error(), "shh"):
+				t.Fatalf("error leaks the secret: %v", err)
+			}
+		})
+	}
+}

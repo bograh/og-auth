@@ -76,6 +76,22 @@ By default `og-auth serve` runs them in-process. For larger deployments,
 set `worker.enabled: false` on the API nodes and run `og-auth worker`
 separately.
 
+## Email providers
+
+| Setting | Meaning |
+|---|---|
+| `email.provider` | `smtp`, `ses`, `sendgrid`, `resend` or `postmark`. Empty means `smtp` when `email.smtp.host` is set, and no email otherwise. |
+| `email.from` | The sender address. Required with any provider; the provider must have verified it. |
+| `email.api_key` | The API key (SendGrid, Resend) or server token (Postmark). Set it with `OGAUTH_EMAIL_API_KEY`. |
+| `email.ses.region` | The SES region, for example `eu-west-1`. |
+| `email.ses.access_key_id`, `email.ses.secret_access_key` | An IAM key allowed `ses:SendEmail`. Set the secret with `OGAUTH_EMAIL_SES_SECRET_ACCESS_KEY`. |
+| `email.ses.session_token` | Only for temporary credentials. |
+| `email.smtp.*` | Host, port, username, password and `tls` (`none`, `starttls` or `tls`) for SMTP. |
+
+The HTTP providers are called directly, with a 15-second timeout; failed
+sends are retried by the email job. Error logs name the provider and the
+HTTP status, never the recipient or the message.
+
 ## Email templates
 
 Set `email.templates_dir` to override any built-in email. A template is a

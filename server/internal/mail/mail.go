@@ -305,7 +305,7 @@ func execText(src string, data Data) (string, error) {
 }
 
 // ErrNotConfigured is returned by the sender used when no SMTP host is set.
-var ErrNotConfigured = errors.New("mail: no email provider configured (set email.smtp.host)")
+var ErrNotConfigured = errors.New("mail: no email provider configured (set email.provider)")
 
 // Discard is the Sender used when email is not configured.
 type Discard struct{}

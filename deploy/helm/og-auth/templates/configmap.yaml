@@ -20,6 +20,13 @@ data:
   OGAUTH_WEBAUTHN_RP_ID: {{ . | quote }}
   {{- end }}
   OGAUTH_EMAIL_FROM: {{ .Values.config.email.from | quote }}
+  {{- with .Values.config.email.provider }}
+  OGAUTH_EMAIL_PROVIDER: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.config.email.sesRegion }}
+  OGAUTH_EMAIL_SES_REGION: {{ . | quote }}
+  OGAUTH_EMAIL_SES_ACCESS_KEY_ID: {{ $.Values.config.email.sesAccessKeyId | quote }}
+  {{- end }}
   {{- with .Values.config.email.smtpHost }}
   OGAUTH_EMAIL_SMTP_HOST: {{ . | quote }}
   OGAUTH_EMAIL_SMTP_PORT: {{ $.Values.config.email.smtpPort | quote }}

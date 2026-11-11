@@ -24,6 +24,11 @@ config:
   trustedProxies: ""
   email:
     from: "Og-Auth <no-reply@example.com>"
+    # smtp, ses, sendgrid, resend or postmark. Empty: smtp when smtpHost
+    # is set. API keys go in the Secret (below).
+    provider: ""
+    sesRegion: ""
+    sesAccessKeyId: ""
     smtpHost: ""
     smtpPort: 587
     smtpUsername: ""
@@ -39,6 +44,8 @@ config:
 #   OGAUTH_DATABASE_URL      postgres://…
 #   OGAUTH_REDIS_URL         redis:// or rediss://…
 #   OGAUTH_EMAIL_SMTP_PASSWORD (optional)
+#   OGAUTH_EMAIL_API_KEY       (SendGrid, Resend or Postmark)
+#   OGAUTH_EMAIL_SES_SECRET_ACCESS_KEY (SES)
 existingSecret: og-auth
 
 # A separate Deployment for background jobs (og-auth worker).
