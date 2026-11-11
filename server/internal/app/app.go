@@ -231,8 +231,11 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger, opts Opti
 		}
 	}
 	// Settings are read inside transactions; load them before serving.
-	if err := a.service.WarmProjects(ctx); err != nil {
-		return fail(err)
+	// (Not for commands that run before migrations, such as migrate.)
+	if !opts.SkipBootstrap {
+		if err := a.service.WarmProjects(ctx); err != nil {
+			return fail(err)
+		}
 	}
 	return a, nil
 }

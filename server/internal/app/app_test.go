@@ -187,3 +187,18 @@ func TestNewErrorsDoNotLeakSecrets(t *testing.T) {
 		}
 	}
 }
+
+// `og-auth migrate` builds the app before any table exists: nothing at
+// construction may read the schema (the Helm migration job found this).
+func TestNewBeforeMigrations(t *testing.T) {
+	ctx := context.Background()
+	cfg := testConfig(testutil.PostgresURL(t), testutil.RedisURL(t))
+	a, err := app.New(ctx, cfg, logging.New(&bytes.Buffer{}, "error", "json"), app.Options{SkipBootstrap: true})
+	if err != nil {
+		t.Fatalf("app.New on an empty database: %v", err)
+	}
+	defer a.Close()
+	if _, err := app.Migrate(ctx, a.Pool()); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+}
