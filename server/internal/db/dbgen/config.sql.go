@@ -14,6 +14,22 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const addSAMLConnectionDomains = `-- name: AddSAMLConnectionDomains :exec
+INSERT INTO saml_connection_domains (project_id, domain, connection_id)
+SELECT $1, unnest($2::text[]), $3
+`
+
+type AddSAMLConnectionDomainsParams struct {
+	ProjectID    uuid.UUID
+	Domains      []string
+	ConnectionID uuid.UUID
+}
+
+func (q *Queries) AddSAMLConnectionDomains(ctx context.Context, arg AddSAMLConnectionDomainsParams) error {
+	_, err := q.db.Exec(ctx, addSAMLConnectionDomains, arg.ProjectID, arg.Domains, arg.ConnectionID)
+	return err
+}
+
 const advanceAuditSink = `-- name: AdvanceAuditSink :exec
 UPDATE audit_sinks SET cursor_occurred_at = $1, cursor_id = $2,
     last_success_at = $3, last_error = NULL, updated_at = $3
@@ -96,6 +112,23 @@ func (q *Queries) AuditEventsForSink(ctx context.Context, arg AuditEventsForSink
 		return nil, err
 	}
 	return items, nil
+}
+
+const clearSAMLConnectionDomains = `-- name: ClearSAMLConnectionDomains :exec
+DELETE FROM saml_connection_domains WHERE project_id = $1 AND connection_id = $2
+`
+
+type ClearSAMLConnectionDomainsParams struct {
+	ProjectID    uuid.UUID
+	ConnectionID uuid.UUID
+}
+
+// A separate statement from AddSAMLConnectionDomains: in one statement the
+// unique check would still see the rows being deleted, so re-saving a
+// connection with its own domains would conflict with itself.
+func (q *Queries) ClearSAMLConnectionDomains(ctx context.Context, arg ClearSAMLConnectionDomainsParams) error {
+	_, err := q.db.Exec(ctx, clearSAMLConnectionDomains, arg.ProjectID, arg.ConnectionID)
+	return err
 }
 
 const countUsersInDomains = `-- name: CountUsersInDomains :one
@@ -352,10 +385,10 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 
 const createSAMLConnection = `-- name: CreateSAMLConnection :one
 INSERT INTO saml_connections (id, project_id, name, idp_entity_id, idp_sso_url, idp_certificates, email_attribute,
-                              org_id, default_role_id, enabled, created_at, updated_at)
+                              org_id, default_role_id, enabled, enforce, groups_attribute, group_roles, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7,
-        $8, $9, $10, $11, $11)
-RETURNING id, project_id, name, idp_entity_id, idp_sso_url, idp_certificates, email_attribute, org_id, default_role_id, enabled, created_at, updated_at, scim_token_hash
+        $8, $9, $10, $11, $12, $13, $14, $14)
+RETURNING id, project_id, name, idp_entity_id, idp_sso_url, idp_certificates, email_attribute, org_id, default_role_id, enabled, created_at, updated_at, scim_token_hash, enforce, groups_attribute, group_roles
 `
 
 type CreateSAMLConnectionParams struct {
@@ -369,6 +402,9 @@ type CreateSAMLConnectionParams struct {
 	OrgID           *uuid.UUID
 	DefaultRoleID   *uuid.UUID
 	Enabled         bool
+	Enforce         bool
+	GroupsAttribute *string
+	GroupRoles      []byte
 	Now             time.Time
 }
 
@@ -384,6 +420,9 @@ func (q *Queries) CreateSAMLConnection(ctx context.Context, arg CreateSAMLConnec
 		arg.OrgID,
 		arg.DefaultRoleID,
 		arg.Enabled,
+		arg.Enforce,
+		arg.GroupsAttribute,
+		arg.GroupRoles,
 		arg.Now,
 	)
 	var i SamlConnection
@@ -401,6 +440,9 @@ func (q *Queries) CreateSAMLConnection(ctx context.Context, arg CreateSAMLConnec
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ScimTokenHash,
+		&i.Enforce,
+		&i.GroupsAttribute,
+		&i.GroupRoles,
 	)
 	return i, err
 }
@@ -781,7 +823,7 @@ func (q *Queries) GetProjectBySlug(ctx context.Context, slug string) (Project, e
 }
 
 const getSAMLConnection = `-- name: GetSAMLConnection :one
-SELECT id, project_id, name, idp_entity_id, idp_sso_url, idp_certificates, email_attribute, org_id, default_role_id, enabled, created_at, updated_at, scim_token_hash FROM saml_connections WHERE id = $1 AND project_id = $2
+SELECT id, project_id, name, idp_entity_id, idp_sso_url, idp_certificates, email_attribute, org_id, default_role_id, enabled, created_at, updated_at, scim_token_hash, enforce, groups_attribute, group_roles FROM saml_connections WHERE id = $1 AND project_id = $2
 `
 
 type GetSAMLConnectionParams struct {
@@ -806,12 +848,15 @@ func (q *Queries) GetSAMLConnection(ctx context.Context, arg GetSAMLConnectionPa
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ScimTokenHash,
+		&i.Enforce,
+		&i.GroupsAttribute,
+		&i.GroupRoles,
 	)
 	return i, err
 }
 
 const getSAMLConnectionAnyProject = `-- name: GetSAMLConnectionAnyProject :one
-SELECT id, project_id, name, idp_entity_id, idp_sso_url, idp_certificates, email_attribute, org_id, default_role_id, enabled, created_at, updated_at, scim_token_hash FROM saml_connections WHERE id = $1
+SELECT id, project_id, name, idp_entity_id, idp_sso_url, idp_certificates, email_attribute, org_id, default_role_id, enabled, created_at, updated_at, scim_token_hash, enforce, groups_attribute, group_roles FROM saml_connections WHERE id = $1
 `
 
 // Internal: the ACS and metadata URLs carry only the connection ID; the
@@ -833,12 +878,15 @@ func (q *Queries) GetSAMLConnectionAnyProject(ctx context.Context, id uuid.UUID)
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ScimTokenHash,
+		&i.Enforce,
+		&i.GroupsAttribute,
+		&i.GroupRoles,
 	)
 	return i, err
 }
 
 const getSAMLConnectionByDomain = `-- name: GetSAMLConnectionByDomain :one
-SELECT c.id, c.project_id, c.name, c.idp_entity_id, c.idp_sso_url, c.idp_certificates, c.email_attribute, c.org_id, c.default_role_id, c.enabled, c.created_at, c.updated_at, c.scim_token_hash FROM saml_connection_domains d JOIN saml_connections c ON c.id = d.connection_id
+SELECT c.id, c.project_id, c.name, c.idp_entity_id, c.idp_sso_url, c.idp_certificates, c.email_attribute, c.org_id, c.default_role_id, c.enabled, c.created_at, c.updated_at, c.scim_token_hash, c.enforce, c.groups_attribute, c.group_roles FROM saml_connection_domains d JOIN saml_connections c ON c.id = d.connection_id
 WHERE d.project_id = $1 AND d.domain = $2
 `
 
@@ -864,12 +912,15 @@ func (q *Queries) GetSAMLConnectionByDomain(ctx context.Context, arg GetSAMLConn
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ScimTokenHash,
+		&i.Enforce,
+		&i.GroupsAttribute,
+		&i.GroupRoles,
 	)
 	return i, err
 }
 
 const getSAMLConnectionBySCIMToken = `-- name: GetSAMLConnectionBySCIMToken :one
-SELECT id, project_id, name, idp_entity_id, idp_sso_url, idp_certificates, email_attribute, org_id, default_role_id, enabled, created_at, updated_at, scim_token_hash FROM saml_connections WHERE scim_token_hash = $1 AND enabled
+SELECT id, project_id, name, idp_entity_id, idp_sso_url, idp_certificates, email_attribute, org_id, default_role_id, enabled, created_at, updated_at, scim_token_hash, enforce, groups_attribute, group_roles FROM saml_connections WHERE scim_token_hash = $1 AND enabled
 `
 
 func (q *Queries) GetSAMLConnectionBySCIMToken(ctx context.Context, scimTokenHash []byte) (SamlConnection, error) {
@@ -889,6 +940,9 @@ func (q *Queries) GetSAMLConnectionBySCIMToken(ctx context.Context, scimTokenHas
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ScimTokenHash,
+		&i.Enforce,
+		&i.GroupsAttribute,
+		&i.GroupRoles,
 	)
 	return i, err
 }
@@ -1287,7 +1341,7 @@ func (q *Queries) ListSAMLConnectionDomains(ctx context.Context, projectID uuid.
 }
 
 const listSAMLConnections = `-- name: ListSAMLConnections :many
-SELECT id, project_id, name, idp_entity_id, idp_sso_url, idp_certificates, email_attribute, org_id, default_role_id, enabled, created_at, updated_at, scim_token_hash FROM saml_connections WHERE project_id = $1 ORDER BY created_at
+SELECT id, project_id, name, idp_entity_id, idp_sso_url, idp_certificates, email_attribute, org_id, default_role_id, enabled, created_at, updated_at, scim_token_hash, enforce, groups_attribute, group_roles FROM saml_connections WHERE project_id = $1 ORDER BY created_at
 `
 
 func (q *Queries) ListSAMLConnections(ctx context.Context, projectID uuid.UUID) ([]SamlConnection, error) {
@@ -1313,6 +1367,9 @@ func (q *Queries) ListSAMLConnections(ctx context.Context, projectID uuid.UUID) 
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.ScimTokenHash,
+			&i.Enforce,
+			&i.GroupsAttribute,
+			&i.GroupRoles,
 		); err != nil {
 			return nil, err
 		}
@@ -1483,6 +1540,27 @@ func (q *Queries) RevokeUserAppSessions(ctx context.Context, arg RevokeUserAppSe
 	return items, nil
 }
 
+const sSOEnforcedForDomain = `-- name: SSOEnforcedForDomain :one
+SELECT EXISTS (
+    SELECT 1 FROM saml_connection_domains d
+    JOIN saml_connections c ON c.project_id = d.project_id AND c.id = d.connection_id
+    WHERE d.project_id = $1 AND d.domain = $2 AND c.enabled AND c.enforce
+) AS enforced
+`
+
+type SSOEnforcedForDomainParams struct {
+	ProjectID uuid.UUID
+	Domain    string
+}
+
+// Whether an enabled connection that enforces SSO covers this email domain.
+func (q *Queries) SSOEnforcedForDomain(ctx context.Context, arg SSOEnforcedForDomainParams) (bool, error) {
+	row := q.db.QueryRow(ctx, sSOEnforcedForDomain, arg.ProjectID, arg.Domain)
+	var enforced bool
+	err := row.Scan(&enforced)
+	return enforced, err
+}
+
 const setAppClientSecret = `-- name: SetAppClientSecret :exec
 UPDATE apps SET client_secret_hash = $1, updated_at = $2
 WHERE id = $3 AND project_id = $4
@@ -1566,23 +1644,6 @@ func (q *Queries) SetProjectPortal(ctx context.Context, arg SetProjectPortalPara
 		&i.PortalAppID,
 	)
 	return i, err
-}
-
-const setSAMLConnectionDomains = `-- name: SetSAMLConnectionDomains :exec
-WITH cleared AS (DELETE FROM saml_connection_domains WHERE connection_id = $3)
-INSERT INTO saml_connection_domains (project_id, domain, connection_id)
-SELECT $1, unnest($2::text[]), $3
-`
-
-type SetSAMLConnectionDomainsParams struct {
-	ProjectID    uuid.UUID
-	Domains      []string
-	ConnectionID uuid.UUID
-}
-
-func (q *Queries) SetSAMLConnectionDomains(ctx context.Context, arg SetSAMLConnectionDomainsParams) error {
-	_, err := q.db.Exec(ctx, setSAMLConnectionDomains, arg.ProjectID, arg.Domains, arg.ConnectionID)
-	return err
 }
 
 const setSCIMToken = `-- name: SetSCIMToken :exec
@@ -1773,9 +1834,10 @@ const updateSAMLConnection = `-- name: UpdateSAMLConnection :one
 UPDATE saml_connections SET
     name = $1, idp_entity_id = $2, idp_sso_url = $3, idp_certificates = $4,
     email_attribute = $5, org_id = $6,
-    default_role_id = $7, enabled = $8, updated_at = $9
-WHERE id = $10 AND project_id = $11
-RETURNING id, project_id, name, idp_entity_id, idp_sso_url, idp_certificates, email_attribute, org_id, default_role_id, enabled, created_at, updated_at, scim_token_hash
+    default_role_id = $7, enabled = $8, enforce = $9,
+    groups_attribute = $10, group_roles = $11, updated_at = $12
+WHERE id = $13 AND project_id = $14
+RETURNING id, project_id, name, idp_entity_id, idp_sso_url, idp_certificates, email_attribute, org_id, default_role_id, enabled, created_at, updated_at, scim_token_hash, enforce, groups_attribute, group_roles
 `
 
 type UpdateSAMLConnectionParams struct {
@@ -1787,6 +1849,9 @@ type UpdateSAMLConnectionParams struct {
 	OrgID           *uuid.UUID
 	DefaultRoleID   *uuid.UUID
 	Enabled         bool
+	Enforce         bool
+	GroupsAttribute *string
+	GroupRoles      []byte
 	Now             time.Time
 	ID              uuid.UUID
 	ProjectID       uuid.UUID
@@ -1802,6 +1867,9 @@ func (q *Queries) UpdateSAMLConnection(ctx context.Context, arg UpdateSAMLConnec
 		arg.OrgID,
 		arg.DefaultRoleID,
 		arg.Enabled,
+		arg.Enforce,
+		arg.GroupsAttribute,
+		arg.GroupRoles,
 		arg.Now,
 		arg.ID,
 		arg.ProjectID,
@@ -1821,6 +1889,9 @@ func (q *Queries) UpdateSAMLConnection(ctx context.Context, arg UpdateSAMLConnec
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ScimTokenHash,
+		&i.Enforce,
+		&i.GroupsAttribute,
+		&i.GroupRoles,
 	)
 	return i, err
 }

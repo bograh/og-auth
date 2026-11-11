@@ -168,6 +168,26 @@ func (s *Service) SCIMListUsers(ctx context.Context, c *SCIMConn, emailFilter st
 	return out, int(total), nil
 }
 
+// SCIMFindUserByExternalID answers `externalId eq "..."`: the user whose
+// SCIM identity for this connection has that external ID.
+func (s *Service) SCIMFindUserByExternalID(ctx context.Context, c *SCIMConn, externalID string) ([]SCIMUser, error) {
+	if externalID == "" || len(externalID) > 256 {
+		return []SCIMUser{}, nil
+	}
+	identity, err := s.q.GetIdentityByProviderSubject(ctx, dbgen.GetIdentityByProviderSubjectParams{
+		ProjectID: c.Conn.ProjectID, Provider: c.provider(), ProviderSubject: externalID})
+	if notFound(err) {
+		return []SCIMUser{}, nil
+	} else if err != nil {
+		return nil, fmt.Errorf("service: find scim user: %w", err)
+	}
+	u, err := s.loadSCIMUser(ctx, c, identity.UserID)
+	if err != nil {
+		return []SCIMUser{}, nil //nolint:nilerr // not this connection's user: no match
+	}
+	return []SCIMUser{s.scimUser(ctx, c, u)}, nil
+}
+
 // SCIMGetUser returns one of the connection's users.
 func (s *Service) SCIMGetUser(ctx context.Context, c *SCIMConn, id uuid.UUID) (SCIMUser, error) {
 	u, err := s.loadSCIMUser(ctx, c, id)

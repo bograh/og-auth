@@ -39,6 +39,8 @@ func newSAMLIDP(t *testing.T) *samlIDP {
 // assertion describes what the IdP asserts; zero values are the happy path.
 type assertion struct {
 	inResponseTo, audience, recipient, nameID, email string
+	name                                             string   // default "Efua Owusu"
+	groups                                           []string // sent as the "groups" attribute
 	notOnOrAfter                                     time.Time
 	unsigned                                         bool
 	tamper                                           func(*etree.Element)
@@ -52,6 +54,17 @@ func (idp *samlIDP) response(t *testing.T, a assertion) string {
 		a.notOnOrAfter = now.Add(5 * time.Minute)
 	}
 	ts := func(t time.Time) string { return t.Format("2006-01-02T15:04:05Z") }
+	if a.name == "" {
+		a.name = "Efua Owusu"
+	}
+	groupsXML := ""
+	if len(a.groups) > 0 {
+		groupsXML = `<saml:Attribute Name="groups">`
+		for _, g := range a.groups {
+			groupsXML += "<saml:AttributeValue>" + g + "</saml:AttributeValue>"
+		}
+		groupsXML += "</saml:Attribute>"
+	}
 	raw := fmt.Sprintf(`<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_r%[1]s" Version="2.0" IssueInstant="%[2]s" Destination="%[3]s" InResponseTo="%[4]s">
 <saml:Issuer>%[5]s</saml:Issuer>
 <samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></samlp:Status>
@@ -65,11 +78,11 @@ func (idp *samlIDP) response(t *testing.T, a assertion) string {
 <saml:AuthnStatement AuthnInstant="%[2]s" SessionIndex="s1"><saml:AuthnContext><saml:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport</saml:AuthnContextClassRef></saml:AuthnContext></saml:AuthnStatement>
 <saml:AttributeStatement>
 <saml:Attribute Name="email"><saml:AttributeValue>%[10]s</saml:AttributeValue></saml:Attribute>
-<saml:Attribute Name="name"><saml:AttributeValue>Efua Owusu</saml:AttributeValue></saml:Attribute>
+<saml:Attribute Name="name"><saml:AttributeValue>%[11]s</saml:AttributeValue></saml:Attribute>%[12]s
 </saml:AttributeStatement>
 </saml:Assertion>
 </samlp:Response>`, strings.ReplaceAll(uuid.NewString(), "-", ""), ts(now), a.recipient, a.inResponseTo, idpEntity, a.nameID,
-		ts(a.notOnOrAfter), ts(now.Add(-time.Minute)), a.audience, a.email)
+		ts(a.notOnOrAfter), ts(now.Add(-time.Minute)), a.audience, a.email, a.name, groupsXML)
 	doc := etree.NewDocument()
 	if err := doc.ReadFromString(raw); err != nil {
 		t.Fatal(err)

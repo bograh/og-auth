@@ -122,6 +122,9 @@ func (s *Service) SignUp(ctx context.Context, meta RequestMeta, in SignUpInput) 
 	if verr := s.checkNewPassword(ctx, "password", in.Password); verr != nil {
 		return verr
 	}
+	if err := s.refuseIfSSOEnforced(ctx, meta, app.ProjectID, email); err != nil {
+		return err
+	}
 	// Always hash, so timing does not reveal an existing account.
 	hash, err := s.Hasher.Hash(ctx, in.Password)
 	if err != nil {
@@ -532,6 +535,15 @@ func (s *Service) SignInPassword(ctx context.Context, meta RequestMeta, appID uu
 // two-step verification, and who has no second factor, must enroll one
 // first (AUTH-11).
 func (s *Service) completeFirstFactor(ctx context.Context, meta RequestMeta, user dbgen.User, app dbgen.App, amr []string) (*SignInResult, error) {
+	if err := s.refuseIfSSOEnforced(ctx, meta, user.ProjectID, user.Email); err != nil {
+		return nil, err
+	}
+	return s.completeSSOFirstFactor(ctx, meta, user, app, amr)
+}
+
+// completeSSOFirstFactor is completeFirstFactor for SAML sign-in, which
+// SSO enforcement allows.
+func (s *Service) completeSSOFirstFactor(ctx context.Context, meta RequestMeta, user dbgen.User, app dbgen.App, amr []string) (*SignInResult, error) {
 	counts, err := s.q.CountSecondFactors(ctx, user.ID)
 	if err != nil {
 		return nil, fmt.Errorf("service: count factors: %w", err)

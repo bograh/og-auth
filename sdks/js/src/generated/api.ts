@@ -2219,7 +2219,7 @@ export interface paths {
         };
         /**
          * List or find users
-         * @description Supports `filter=userName eq "..."`, `startIndex` and `count`.
+         * @description Supports `filter` with `userName eq "..."`, `externalId eq "..."` or `emails eq "..."` (also `emails.value` and `emails[type eq "work"].value`), plus `startIndex` and `count`.
          */
         get: operations["scimListUsers"];
         put?: never;
@@ -2254,6 +2254,57 @@ export interface paths {
          * @description `active: false` disables the account and signs it out everywhere.
          */
         patch: operations["scimPatchUser"];
+        trace?: never;
+    };
+    "/scim/v2/Groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List or find groups
+         * @description Supports `filter=displayName eq "..."` or `externalId eq "..."`, `startIndex` and `count`.
+         */
+        get: operations["scimListGroups"];
+        put?: never;
+        /**
+         * Push a group
+         * @description Members must be users of this connection. When the connection maps
+         *     groups to roles (`group_roles`), members' roles in its organization
+         *     follow their groups.
+         */
+        post: operations["scimCreateGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/scim/v2/Groups/{group_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        /** Get a group */
+        get: operations["scimGetGroup"];
+        /** Replace a group */
+        put: operations["scimReplaceGroup"];
+        post?: never;
+        /** Delete a group */
+        delete: operations["scimDeleteGroup"];
+        options?: never;
+        head?: never;
+        /**
+         * Rename a group or change its members
+         * @description `add`/`remove` on `members` (also `members[value eq "..."]`), `replace` on `members` or `displayName`.
+         */
+        patch: operations["scimPatchGroup"];
         trace?: never;
     };
     "/v1/admin/sso/connections/{connection_id}/scim-token": {
@@ -3508,9 +3559,28 @@ export interface components {
              * @description People signing in through this connection join this organization...
              */
             org_id?: string | null;
-            /** @description ...with this role key. */
+            /** @description ...with this role key, unless a group mapping applies. With group mappings it may be null. */
             default_role?: string | null;
             enabled?: boolean;
+            /**
+             * @description People in these domains must sign in through this connection.
+             *     Passwords, magic links, codes, social sign-in and passkeys are
+             *     refused with `sso_required`, as are password sign-ups.
+             */
+            enforce?: boolean;
+            /** @description Attribute listing the user's IdP groups, e.g. `groups`. */
+            groups_attribute?: string | null;
+            /**
+             * @description Ordered group-to-role mappings for `org_id`. On every sign-in the
+             *     user's role follows their groups: the first mapped group they are
+             *     in, else `default_role`, else they leave the organization.
+             */
+            group_roles?: components["schemas"]["SAMLGroupRole"][];
+        };
+        SAMLGroupRole: {
+            group: string;
+            /** @description A role key. */
+            role: string;
         };
         SAMLConnection: {
             /** Format: uuid */
@@ -3522,7 +3592,12 @@ export interface components {
             email_attribute?: string | null;
             /** Format: uuid */
             org_id?: string | null;
+            /** @description A role key. */
+            default_role?: string | null;
             enabled: boolean;
+            enforce?: boolean;
+            groups_attribute?: string | null;
+            group_roles?: components["schemas"]["SAMLGroupRole"][];
             scim_enabled?: boolean;
             scim_base_url?: string;
             /** @description Give these three to the IdP admin. */
@@ -3628,6 +3703,20 @@ export interface components {
                 familyName?: string;
                 formatted?: string;
             };
+        } & {
+            [key: string]: unknown;
+        };
+        /** @description RFC 7643 §4.2 Group. */
+        ScimGroup: {
+            schemas?: string[];
+            id?: string;
+            externalId?: string;
+            displayName?: string;
+            members?: {
+                /** @description A user ID. */
+                value?: string;
+                display?: string;
+            }[];
         } & {
             [key: string]: unknown;
         };
@@ -7502,6 +7591,178 @@ export interface operations {
                 content: {
                     "application/scim+json": components["schemas"]["ScimUser"];
                 };
+            };
+            400: components["responses"]["ScimError"];
+            401: components["responses"]["ScimError"];
+            404: components["responses"]["ScimError"];
+        };
+    };
+    scimListGroups: {
+        parameters: {
+            query?: {
+                filter?: string;
+                startIndex?: number;
+                count?: number;
+                /** @description `members` leaves members out. */
+                excludedAttributes?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A ListResponse. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/scim+json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            400: components["responses"]["ScimError"];
+            401: components["responses"]["ScimError"];
+        };
+    };
+    scimCreateGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/scim+json": components["schemas"]["ScimGroup"];
+                "application/json": components["schemas"]["ScimGroup"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/scim+json": components["schemas"]["ScimGroup"];
+                };
+            };
+            400: components["responses"]["ScimError"];
+            401: components["responses"]["ScimError"];
+            409: components["responses"]["ScimError"];
+        };
+    };
+    scimGetGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The group. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/scim+json": components["schemas"]["ScimGroup"];
+                };
+            };
+            401: components["responses"]["ScimError"];
+            404: components["responses"]["ScimError"];
+        };
+    };
+    scimReplaceGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/scim+json": components["schemas"]["ScimGroup"];
+                "application/json": components["schemas"]["ScimGroup"];
+            };
+        };
+        responses: {
+            /** @description The group. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/scim+json": components["schemas"]["ScimGroup"];
+                };
+            };
+            400: components["responses"]["ScimError"];
+            401: components["responses"]["ScimError"];
+            404: components["responses"]["ScimError"];
+            409: components["responses"]["ScimError"];
+        };
+    };
+    scimDeleteGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["ScimError"];
+            404: components["responses"]["ScimError"];
+        };
+    };
+    scimPatchGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/scim+json": components["schemas"]["ScimPatch"];
+                "application/json": components["schemas"]["ScimPatch"];
+            };
+        };
+        responses: {
+            /** @description The group. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/scim+json": components["schemas"]["ScimGroup"];
+                };
+            };
+            /** @description Updated. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             400: components["responses"]["ScimError"];
             401: components["responses"]["ScimError"];

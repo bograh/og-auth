@@ -2070,19 +2070,25 @@ type RoleUpdate struct {
 
 // SAMLConnection defines model for SAMLConnection.
 type SAMLConnection struct {
-	AcsUrl         string              `json:"acs_url"`
-	CreatedAt      time.Time           `json:"created_at"`
-	Domains        []string            `json:"domains"`
-	EmailAttribute *string             `json:"email_attribute,omitempty"`
-	Enabled        bool                `json:"enabled"`
-	Id             openapi_types.UUID  `json:"id"`
-	IdpEntityId    string              `json:"idp_entity_id"`
-	IdpSsoUrl      string              `json:"idp_sso_url"`
-	MetadataUrl    string              `json:"metadata_url"`
-	Name           string              `json:"name"`
-	OrgId          *openapi_types.UUID `json:"org_id,omitempty"`
-	ScimBaseUrl    *string             `json:"scim_base_url,omitempty"`
-	ScimEnabled    *bool               `json:"scim_enabled,omitempty"`
+	AcsUrl    string    `json:"acs_url"`
+	CreatedAt time.Time `json:"created_at"`
+
+	// DefaultRole A role key.
+	DefaultRole     *string             `json:"default_role,omitempty"`
+	Domains         []string            `json:"domains"`
+	EmailAttribute  *string             `json:"email_attribute,omitempty"`
+	Enabled         bool                `json:"enabled"`
+	Enforce         *bool               `json:"enforce,omitempty"`
+	GroupRoles      *[]SAMLGroupRole    `json:"group_roles,omitempty"`
+	GroupsAttribute *string             `json:"groups_attribute,omitempty"`
+	Id              openapi_types.UUID  `json:"id"`
+	IdpEntityId     string              `json:"idp_entity_id"`
+	IdpSsoUrl       string              `json:"idp_sso_url"`
+	MetadataUrl     string              `json:"metadata_url"`
+	Name            string              `json:"name"`
+	OrgId           *openapi_types.UUID `json:"org_id,omitempty"`
+	ScimBaseUrl     *string             `json:"scim_base_url,omitempty"`
+	ScimEnabled     *bool               `json:"scim_enabled,omitempty"`
 
 	// SpEntityId Give these three to the IdP admin.
 	SpEntityId string    `json:"sp_entity_id"`
@@ -2091,7 +2097,7 @@ type SAMLConnection struct {
 
 // SAMLConnectionInput defines model for SAMLConnectionInput.
 type SAMLConnectionInput struct {
-	// DefaultRole ...with this role key.
+	// DefaultRole ...with this role key, unless a group mapping applies. With group mappings it may be null.
 	DefaultRole *string `json:"default_role,omitempty"`
 
 	// Domains Email domains this IdP signs in. Each domain belongs to one connection per project.
@@ -2100,6 +2106,19 @@ type SAMLConnectionInput struct {
 	// EmailAttribute Attribute holding the email. Null means the NameID is the email.
 	EmailAttribute *string `json:"email_attribute,omitempty"`
 	Enabled        *bool   `json:"enabled,omitempty"`
+
+	// Enforce People in these domains must sign in through this connection.
+	// Passwords, magic links, codes, social sign-in and passkeys are
+	// refused with `sso_required`, as are password sign-ups.
+	Enforce *bool `json:"enforce,omitempty"`
+
+	// GroupRoles Ordered group-to-role mappings for `org_id`. On every sign-in the
+	// user's role follows their groups: the first mapped group they are
+	// in, else `default_role`, else they leave the organization.
+	GroupRoles *[]SAMLGroupRole `json:"group_roles,omitempty"`
+
+	// GroupsAttribute Attribute listing the user's IdP groups, e.g. `groups`.
+	GroupsAttribute *string `json:"groups_attribute,omitempty"`
 
 	// IdpCertificate PEM signing certificates; several during rotation.
 	IdpCertificate *[]string `json:"idp_certificate,omitempty"`
@@ -2121,6 +2140,14 @@ type SAMLConnectionList struct {
 	Data []SAMLConnection `json:"data"`
 }
 
+// SAMLGroupRole defines model for SAMLGroupRole.
+type SAMLGroupRole struct {
+	Group string `json:"group"`
+
+	// Role A role key.
+	Role string `json:"role"`
+}
+
 // SSOStartRequest defines model for SSOStartRequest.
 type SSOStartRequest struct {
 	AppId        openapi_types.UUID  `json:"app_id"`
@@ -2134,6 +2161,21 @@ type SSOStartRequest struct {
 
 	// State Echoed back to the redirect URI.
 	State *string `json:"state,omitempty"`
+}
+
+// ScimGroup RFC 7643 §4.2 Group.
+type ScimGroup struct {
+	DisplayName *string `json:"displayName,omitempty"`
+	ExternalId  *string `json:"externalId,omitempty"`
+	Id          *string `json:"id,omitempty"`
+	Members     *[]struct {
+		Display *string `json:"display,omitempty"`
+
+		// Value A user ID.
+		Value *string `json:"value,omitempty"`
+	} `json:"members,omitempty"`
+	Schemas              *[]string              `json:"schemas,omitempty"`
+	AdditionalProperties map[string]interface{} `json:"-"`
 }
 
 // ScimPatch defines model for ScimPatch.
@@ -2465,6 +2507,16 @@ type SamlACSFormdataBody struct {
 	SAMLResponse string `form:"SAMLResponse" json:"SAMLResponse"`
 }
 
+// ScimListGroupsParams defines parameters for ScimListGroups.
+type ScimListGroupsParams struct {
+	Filter     *string `form:"filter,omitempty" json:"filter,omitempty"`
+	StartIndex *int    `form:"startIndex,omitempty" json:"startIndex,omitempty"`
+	Count      *int    `form:"count,omitempty" json:"count,omitempty"`
+
+	// ExcludedAttributes `members` leaves members out.
+	ExcludedAttributes *string `form:"excludedAttributes,omitempty" json:"excludedAttributes,omitempty"`
+}
+
 // ScimListUsersParams defines parameters for ScimListUsers.
 type ScimListUsersParams struct {
 	Filter     *string `form:"filter,omitempty" json:"filter,omitempty"`
@@ -2664,6 +2716,24 @@ type Oauth2TokenFormdataRequestBody = OAuthTokenRequest
 
 // SamlACSFormdataRequestBody defines body for SamlACS for application/x-www-form-urlencoded ContentType.
 type SamlACSFormdataRequestBody SamlACSFormdataBody
+
+// ScimCreateGroupJSONRequestBody defines body for ScimCreateGroup for application/json ContentType.
+type ScimCreateGroupJSONRequestBody = ScimGroup
+
+// ScimCreateGroupApplicationScimPlusJSONRequestBody defines body for ScimCreateGroup for application/scim+json ContentType.
+type ScimCreateGroupApplicationScimPlusJSONRequestBody = ScimGroup
+
+// ScimPatchGroupJSONRequestBody defines body for ScimPatchGroup for application/json ContentType.
+type ScimPatchGroupJSONRequestBody = ScimPatch
+
+// ScimPatchGroupApplicationScimPlusJSONRequestBody defines body for ScimPatchGroup for application/scim+json ContentType.
+type ScimPatchGroupApplicationScimPlusJSONRequestBody = ScimPatch
+
+// ScimReplaceGroupJSONRequestBody defines body for ScimReplaceGroup for application/json ContentType.
+type ScimReplaceGroupJSONRequestBody = ScimGroup
+
+// ScimReplaceGroupApplicationScimPlusJSONRequestBody defines body for ScimReplaceGroup for application/scim+json ContentType.
+type ScimReplaceGroupApplicationScimPlusJSONRequestBody = ScimGroup
 
 // ScimCreateUserJSONRequestBody defines body for ScimCreateUser for application/json ContentType.
 type ScimCreateUserJSONRequestBody = ScimUser
@@ -3169,6 +3239,134 @@ func (a OpenIDConfiguration) MarshalJSON() ([]byte, error) {
 	return json.Marshal(object)
 }
 
+// Getter for additional properties for ScimGroup. Returns the specified
+// element and whether it was found
+func (a ScimGroup) Get(fieldName string) (value interface{}, found bool) {
+	if a.AdditionalProperties != nil {
+		value, found = a.AdditionalProperties[fieldName]
+	}
+	return
+}
+
+// Setter for additional properties for ScimGroup
+func (a *ScimGroup) Set(fieldName string, value interface{}) {
+	if a.AdditionalProperties == nil {
+		a.AdditionalProperties = make(map[string]interface{})
+	}
+	a.AdditionalProperties[fieldName] = value
+}
+
+// Override default JSON handling for ScimGroup to handle AdditionalProperties
+func (a *ScimGroup) UnmarshalJSON(b []byte) error {
+	object := make(map[string]json.RawMessage)
+	err := json.Unmarshal(b, &object)
+	if err != nil {
+		return err
+	}
+
+	if raw, found := object["displayName"]; found {
+		err = json.Unmarshal(raw, &a.DisplayName)
+		if err != nil {
+			return fmt.Errorf("error reading 'displayName': %w", err)
+		}
+		delete(object, "displayName")
+	}
+
+	if raw, found := object["externalId"]; found {
+		err = json.Unmarshal(raw, &a.ExternalId)
+		if err != nil {
+			return fmt.Errorf("error reading 'externalId': %w", err)
+		}
+		delete(object, "externalId")
+	}
+
+	if raw, found := object["id"]; found {
+		err = json.Unmarshal(raw, &a.Id)
+		if err != nil {
+			return fmt.Errorf("error reading 'id': %w", err)
+		}
+		delete(object, "id")
+	}
+
+	if raw, found := object["members"]; found {
+		err = json.Unmarshal(raw, &a.Members)
+		if err != nil {
+			return fmt.Errorf("error reading 'members': %w", err)
+		}
+		delete(object, "members")
+	}
+
+	if raw, found := object["schemas"]; found {
+		err = json.Unmarshal(raw, &a.Schemas)
+		if err != nil {
+			return fmt.Errorf("error reading 'schemas': %w", err)
+		}
+		delete(object, "schemas")
+	}
+
+	if len(object) != 0 {
+		a.AdditionalProperties = make(map[string]interface{})
+		for fieldName, fieldBuf := range object {
+			var fieldVal interface{}
+			err := json.Unmarshal(fieldBuf, &fieldVal)
+			if err != nil {
+				return fmt.Errorf("error unmarshaling field %s: %w", fieldName, err)
+			}
+			a.AdditionalProperties[fieldName] = fieldVal
+		}
+	}
+	return nil
+}
+
+// Override default JSON handling for ScimGroup to handle AdditionalProperties
+func (a ScimGroup) MarshalJSON() ([]byte, error) {
+	var err error
+	object := make(map[string]json.RawMessage)
+
+	if a.DisplayName != nil {
+		object["displayName"], err = json.Marshal(a.DisplayName)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'displayName': %w", err)
+		}
+	}
+
+	if a.ExternalId != nil {
+		object["externalId"], err = json.Marshal(a.ExternalId)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'externalId': %w", err)
+		}
+	}
+
+	if a.Id != nil {
+		object["id"], err = json.Marshal(a.Id)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'id': %w", err)
+		}
+	}
+
+	if a.Members != nil {
+		object["members"], err = json.Marshal(a.Members)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'members': %w", err)
+		}
+	}
+
+	if a.Schemas != nil {
+		object["schemas"], err = json.Marshal(a.Schemas)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'schemas': %w", err)
+		}
+	}
+
+	for fieldName, field := range a.AdditionalProperties {
+		object[fieldName], err = json.Marshal(field)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling '%s': %w", fieldName, err)
+		}
+	}
+	return json.Marshal(object)
+}
+
 // Getter for additional properties for ScimPatch. Returns the specified
 // element and whether it was found
 func (a ScimPatch) Get(fieldName string) (value interface{}, found bool) {
@@ -3582,6 +3780,24 @@ type ServerInterface interface {
 	// GetSAMLMetadata Service provider metadata for a connection
 	// (GET /saml/{connection_id}/metadata)
 	GetSAMLMetadata(w http.ResponseWriter, r *http.Request, connectionId ConnectionId)
+	// ScimListGroups List or find groups
+	// (GET /scim/v2/Groups)
+	ScimListGroups(w http.ResponseWriter, r *http.Request, params ScimListGroupsParams)
+	// ScimCreateGroup Push a group
+	// (POST /scim/v2/Groups)
+	ScimCreateGroup(w http.ResponseWriter, r *http.Request)
+	// ScimDeleteGroup Delete a group
+	// (DELETE /scim/v2/Groups/{group_id})
+	ScimDeleteGroup(w http.ResponseWriter, r *http.Request, groupId openapi_types.UUID)
+	// ScimGetGroup Get a group
+	// (GET /scim/v2/Groups/{group_id})
+	ScimGetGroup(w http.ResponseWriter, r *http.Request, groupId openapi_types.UUID)
+	// ScimPatchGroup Rename a group or change its members
+	// (PATCH /scim/v2/Groups/{group_id})
+	ScimPatchGroup(w http.ResponseWriter, r *http.Request, groupId openapi_types.UUID)
+	// ScimReplaceGroup Replace a group
+	// (PUT /scim/v2/Groups/{group_id})
+	ScimReplaceGroup(w http.ResponseWriter, r *http.Request, groupId openapi_types.UUID)
 	// ScimResourceTypes SCIM resource types
 	// (GET /scim/v2/ResourceTypes)
 	ScimResourceTypes(w http.ResponseWriter, r *http.Request)
@@ -4119,6 +4335,42 @@ func (_ Unimplemented) SamlACS(w http.ResponseWriter, r *http.Request, connectio
 // GetSAMLMetadata Service provider metadata for a connection
 // (GET /saml/{connection_id}/metadata)
 func (_ Unimplemented) GetSAMLMetadata(w http.ResponseWriter, r *http.Request, connectionId ConnectionId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ScimListGroups List or find groups
+// (GET /scim/v2/Groups)
+func (_ Unimplemented) ScimListGroups(w http.ResponseWriter, r *http.Request, params ScimListGroupsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ScimCreateGroup Push a group
+// (POST /scim/v2/Groups)
+func (_ Unimplemented) ScimCreateGroup(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ScimDeleteGroup Delete a group
+// (DELETE /scim/v2/Groups/{group_id})
+func (_ Unimplemented) ScimDeleteGroup(w http.ResponseWriter, r *http.Request, groupId openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ScimGetGroup Get a group
+// (GET /scim/v2/Groups/{group_id})
+func (_ Unimplemented) ScimGetGroup(w http.ResponseWriter, r *http.Request, groupId openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ScimPatchGroup Rename a group or change its members
+// (PATCH /scim/v2/Groups/{group_id})
+func (_ Unimplemented) ScimPatchGroup(w http.ResponseWriter, r *http.Request, groupId openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ScimReplaceGroup Replace a group
+// (PUT /scim/v2/Groups/{group_id})
+func (_ Unimplemented) ScimReplaceGroup(w http.ResponseWriter, r *http.Request, groupId openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -5372,6 +5624,196 @@ func (siw *ServerInterfaceWrapper) GetSAMLMetadata(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetSAMLMetadata(w, r, connectionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ScimListGroups operation middleware
+func (siw *ServerInterfaceWrapper) ScimListGroups(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ScimListGroupsParams
+
+	// ------------- Optional query parameter "filter" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "filter", r.URL.Query(), &params.Filter, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "filter"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "filter", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "startIndex" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "startIndex", r.URL.Query(), &params.StartIndex, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "startIndex"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "startIndex", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "count" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "count", r.URL.Query(), &params.Count, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "count"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "count", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "excludedAttributes" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "excludedAttributes", r.URL.Query(), &params.ExcludedAttributes, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "excludedAttributes"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "excludedAttributes", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ScimListGroups(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ScimCreateGroup operation middleware
+func (siw *ServerInterfaceWrapper) ScimCreateGroup(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ScimCreateGroup(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ScimDeleteGroup operation middleware
+func (siw *ServerInterfaceWrapper) ScimDeleteGroup(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "group_id" -------------
+	var groupId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "group_id", chi.URLParam(r, "group_id"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "group_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ScimDeleteGroup(w, r, groupId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ScimGetGroup operation middleware
+func (siw *ServerInterfaceWrapper) ScimGetGroup(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "group_id" -------------
+	var groupId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "group_id", chi.URLParam(r, "group_id"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "group_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ScimGetGroup(w, r, groupId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ScimPatchGroup operation middleware
+func (siw *ServerInterfaceWrapper) ScimPatchGroup(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "group_id" -------------
+	var groupId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "group_id", chi.URLParam(r, "group_id"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "group_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ScimPatchGroup(w, r, groupId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ScimReplaceGroup operation middleware
+func (siw *ServerInterfaceWrapper) ScimReplaceGroup(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "group_id" -------------
+	var groupId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "group_id", chi.URLParam(r, "group_id"), &groupId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "group_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ScimReplaceGroup(w, r, groupId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -9694,6 +10136,24 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/scim/v2/Users/{user_id}", wrapper.ScimReplaceUser)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/scim/v2/Groups", wrapper.ScimListGroups)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/scim/v2/Groups", wrapper.ScimCreateGroup)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/scim/v2/Groups/{group_id}", wrapper.ScimDeleteGroup)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/scim/v2/Groups/{group_id}", wrapper.ScimGetGroup)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/scim/v2/Groups/{group_id}", wrapper.ScimPatchGroup)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/scim/v2/Groups/{group_id}", wrapper.ScimReplaceGroup)
 	})
 	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/v1/admin/sso/connections/{connection_id}/scim-token", wrapper.AdminDisableSCIM)

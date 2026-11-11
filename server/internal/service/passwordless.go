@@ -37,6 +37,9 @@ func (s *Service) RequestMagicLink(ctx context.Context, meta RequestMeta, appID 
 	if err != nil {
 		return err
 	}
+	if err := s.refuseIfSSOEnforced(ctx, meta, app.ProjectID, email); err != nil {
+		return err
+	}
 	if err := s.allow(ctx, "magic:acct", acctKey(ctx, email), 3, 10*time.Minute); err != nil {
 		return nil //nolint:nilerr // do not reveal per-address throttling
 	}

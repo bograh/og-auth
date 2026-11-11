@@ -175,16 +175,17 @@ RETURNING id;
 
 -- name: CreateSAMLConnection :one
 INSERT INTO saml_connections (id, project_id, name, idp_entity_id, idp_sso_url, idp_certificates, email_attribute,
-                              org_id, default_role_id, enabled, created_at, updated_at)
+                              org_id, default_role_id, enabled, enforce, groups_attribute, group_roles, created_at, updated_at)
 VALUES (@id, @project_id, @name, @idp_entity_id, @idp_sso_url, @idp_certificates, sqlc.narg('email_attribute'),
-        sqlc.narg('org_id'), sqlc.narg('default_role_id'), @enabled, @now, @now)
+        sqlc.narg('org_id'), sqlc.narg('default_role_id'), @enabled, @enforce, sqlc.narg('groups_attribute'), @group_roles, @now, @now)
 RETURNING *;
 
 -- name: UpdateSAMLConnection :one
 UPDATE saml_connections SET
     name = @name, idp_entity_id = @idp_entity_id, idp_sso_url = @idp_sso_url, idp_certificates = @idp_certificates,
     email_attribute = sqlc.narg('email_attribute'), org_id = sqlc.narg('org_id'),
-    default_role_id = sqlc.narg('default_role_id'), enabled = @enabled, updated_at = @now
+    default_role_id = sqlc.narg('default_role_id'), enabled = @enabled, enforce = @enforce,
+    groups_attribute = sqlc.narg('groups_attribute'), group_roles = @group_roles, updated_at = @now
 WHERE id = @id AND project_id = @project_id
 RETURNING *;
 
@@ -202,8 +203,13 @@ SELECT * FROM saml_connections WHERE project_id = @project_id ORDER BY created_a
 -- name: DeleteSAMLConnection :execrows
 DELETE FROM saml_connections WHERE id = @id AND project_id = @project_id;
 
--- name: SetSAMLConnectionDomains :exec
-WITH cleared AS (DELETE FROM saml_connection_domains WHERE connection_id = @connection_id)
+-- name: ClearSAMLConnectionDomains :exec
+-- A separate statement from AddSAMLConnectionDomains: in one statement the
+-- unique check would still see the rows being deleted, so re-saving a
+-- connection with its own domains would conflict with itself.
+DELETE FROM saml_connection_domains WHERE project_id = @project_id AND connection_id = @connection_id;
+
+-- name: AddSAMLConnectionDomains :exec
 INSERT INTO saml_connection_domains (project_id, domain, connection_id)
 SELECT @project_id, unnest(@domains::text[]), @connection_id;
 
@@ -275,3 +281,11 @@ WHERE id = @id;
 
 -- name: FailAuditSink :exec
 UPDATE audit_sinks SET last_error = @last_error, updated_at = @now WHERE id = @id;
+
+-- name: SSOEnforcedForDomain :one
+-- Whether an enabled connection that enforces SSO covers this email domain.
+SELECT EXISTS (
+    SELECT 1 FROM saml_connection_domains d
+    JOIN saml_connections c ON c.project_id = d.project_id AND c.id = d.connection_id
+    WHERE d.project_id = @project_id AND d.domain = @domain AND c.enabled AND c.enforce
+) AS enforced;

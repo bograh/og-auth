@@ -348,6 +348,9 @@ func (s *Service) FinishPasskeySignIn(ctx context.Context, meta RequestMeta, cha
 		return nil, errPasskeyFailed
 	}
 	amr := []string{amrHardwareKey}
+	if err := s.refuseIfSSOEnforced(ctx, meta, user.ProjectID, user.Email); err != nil {
+		return nil, err
+	}
 	if userVerified {
 		amr = append(amr, amrMFA)
 		var tokens *Tokens

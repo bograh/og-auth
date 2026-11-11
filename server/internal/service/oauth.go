@@ -307,7 +307,9 @@ func (s *Service) CompleteOAuth(ctx context.Context, meta RequestMeta, providerT
 	}
 
 	res, err := s.completeFirstFactor(ctx, meta, user, app, []string{amrFederated})
-	if err != nil {
+	if errors.Is(err, ErrSSORequired) {
+		return fail("sso_required")
+	} else if err != nil {
 		return nil, err
 	}
 	if res.MFAEnrollment != nil {

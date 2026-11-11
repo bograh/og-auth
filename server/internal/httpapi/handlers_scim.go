@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/og-auth/og-auth/server/internal/api"
@@ -17,13 +18,18 @@ import (
 
 const (
 	scimUserSchema  = "urn:ietf:params:scim:schemas:core:2.0:User"
+	scimGroupSchema = "urn:ietf:params:scim:schemas:core:2.0:Group"
 	scimListSchema  = "urn:ietf:params:scim:api:messages:2.0:ListResponse"
 	scimErrorSchema = "urn:ietf:params:scim:api:messages:2.0:Error"
 	scimContentType = "application/scim+json"
 )
 
-// The one filter IdPs send to find a user before creating them.
-var scimUserNameFilter = regexp.MustCompile(`(?i)^\s*userName\s+eq\s+"([^"]*)"\s*$`)
+// The filters IdPs send to find a user before creating them: userName,
+// externalId, or the email (emails, emails.value, emails[type eq "work"].value).
+var scimUserFilter = regexp.MustCompile(`(?i)^\s*(userName|externalId|emails(?:\[[^\]]*\])?(?:\.value)?)\s+eq\s+"([^"]*)"\s*$`)
+
+// And for groups: displayName or externalId.
+var scimGroupFilter = regexp.MustCompile(`(?i)^\s*(displayName|externalId)\s+eq\s+"([^"]*)"\s*$`)
 
 func writeSCIM(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", scimContentType)
@@ -156,10 +162,13 @@ func (s *Server) ScimResourceTypes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeSCIM(w, http.StatusOK, map[string]any{
-		"schemas": []string{scimListSchema}, "totalResults": 1, "itemsPerPage": 1, "startIndex": 1,
+		"schemas": []string{scimListSchema}, "totalResults": 2, "itemsPerPage": 2, "startIndex": 1,
 		"Resources": []map[string]any{{
 			"schemas": []string{"urn:ietf:params:scim:schemas:core:2.0:ResourceType"},
 			"id":      "User", "name": "User", "endpoint": "/Users", "schema": scimUserSchema,
+		}, {
+			"schemas": []string{"urn:ietf:params:scim:schemas:core:2.0:ResourceType"},
+			"id":      "Group", "name": "Group", "endpoint": "/Groups", "schema": scimGroupSchema,
 		}},
 	})
 }
@@ -173,11 +182,15 @@ func (s *Server) ScimSchemas(w http.ResponseWriter, r *http.Request) {
 		return map[string]any{"name": name, "type": typ, "multiValued": false, "required": required, "mutability": "readWrite", "returned": "default"}
 	}
 	writeSCIM(w, http.StatusOK, map[string]any{
-		"schemas": []string{scimListSchema}, "totalResults": 1, "itemsPerPage": 1, "startIndex": 1,
+		"schemas": []string{scimListSchema}, "totalResults": 2, "itemsPerPage": 2, "startIndex": 1,
 		"Resources": []map[string]any{{
 			"id": scimUserSchema, "name": "User",
 			"attributes": []map[string]any{attr("userName", "string", true), attr("displayName", "string", false),
 				attr("externalId", "string", false), attr("active", "boolean", false)},
+		}, {
+			"id": scimGroupSchema, "name": "Group",
+			"attributes": []map[string]any{attr("displayName", "string", true), attr("externalId", "string", false),
+				{"name": "members", "type": "complex", "multiValued": true, "required": false, "mutability": "readWrite", "returned": "default"}},
 		}},
 	})
 }
@@ -188,14 +201,34 @@ func (s *Server) ScimListUsers(w http.ResponseWriter, r *http.Request, params ap
 	if !ok {
 		return
 	}
-	email := ""
+	email, externalID, byExternalID := "", "", false
 	if params.Filter != nil && *params.Filter != "" {
-		m := scimUserNameFilter.FindStringSubmatch(*params.Filter)
+		m := scimUserFilter.FindStringSubmatch(*params.Filter)
 		if m == nil {
-			s.scimFail(w, r, &service.SCIMError{Status: http.StatusBadRequest, ScimType: "invalidFilter", Detail: `Only userName eq "..." filters are supported.`})
+			s.scimFail(w, r, &service.SCIMError{Status: http.StatusBadRequest, ScimType: "invalidFilter",
+				Detail: `Supported filters: userName, externalId or emails eq "...".`})
 			return
 		}
-		email = m[1]
+		if strings.EqualFold(m[1], "externalId") {
+			externalID, byExternalID = m[2], true
+		} else if email = m[2]; email == "" {
+			email = "\x00" // matches nothing, rather than everyone
+		}
+	}
+	if byExternalID {
+		users, err := s.deps.Service.SCIMFindUserByExternalID(r.Context(), conn, externalID)
+		if err != nil {
+			s.scimFail(w, r, err)
+			return
+		}
+		res := make([]map[string]any, len(users))
+		for i, u := range users {
+			res[i] = s.scimUserJSON(u)
+		}
+		writeSCIM(w, http.StatusOK, map[string]any{
+			"schemas": []string{scimListSchema}, "totalResults": len(res), "itemsPerPage": len(res), "startIndex": 1, "Resources": res,
+		})
+		return
 	}
 	start, count := 1, 100
 	if params.StartIndex != nil {

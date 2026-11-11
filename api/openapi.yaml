@@ -2676,7 +2676,7 @@ paths:
       tags: [scim]
       operationId: scimListUsers
       summary: List or find users
-      description: Supports `filter=userName eq "..."`, `startIndex` and `count`.
+      description: Supports `filter` with `userName eq "..."`, `externalId eq "..."` or `emails eq "..."` (also `emails.value` and `emails[type eq "work"].value`), plus `startIndex` and `count`.
       security: [{ scimToken: [] }]
       parameters:
         - { name: filter, in: query, schema: { type: string } }
@@ -2776,6 +2776,123 @@ paths:
       tags: [scim]
       operationId: scimDeleteUser
       summary: Delete a user
+      security: [{ scimToken: [] }]
+      responses:
+        "204": { description: Deleted. }
+        "401": { $ref: "#/components/responses/ScimError" }
+        "404": { $ref: "#/components/responses/ScimError" }
+
+  /scim/v2/Groups:
+    get:
+      tags: [scim]
+      operationId: scimListGroups
+      summary: List or find groups
+      description: Supports `filter=displayName eq "..."` or `externalId eq "..."`, `startIndex` and `count`.
+      security: [{ scimToken: [] }]
+      parameters:
+        - { name: filter, in: query, schema: { type: string } }
+        - { name: startIndex, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: count, in: query, schema: { type: integer, minimum: 0, maximum: 200 } }
+        - { name: excludedAttributes, in: query, schema: { type: string }, description: "`members` leaves members out." }
+      responses:
+        "200":
+          description: A ListResponse.
+          content:
+            application/scim+json:
+              schema: { type: object, additionalProperties: true }
+        "400": { $ref: "#/components/responses/ScimError" }
+        "401": { $ref: "#/components/responses/ScimError" }
+    post:
+      tags: [scim]
+      operationId: scimCreateGroup
+      summary: Push a group
+      description: |
+        Members must be users of this connection. When the connection maps
+        groups to roles (`group_roles`), members' roles in its organization
+        follow their groups.
+      security: [{ scimToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/scim+json:
+            schema: { $ref: "#/components/schemas/ScimGroup" }
+          application/json:
+            schema: { $ref: "#/components/schemas/ScimGroup" }
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/scim+json:
+              schema: { $ref: "#/components/schemas/ScimGroup" }
+        "400": { $ref: "#/components/responses/ScimError" }
+        "401": { $ref: "#/components/responses/ScimError" }
+        "409": { $ref: "#/components/responses/ScimError" }
+
+  /scim/v2/Groups/{group_id}:
+    parameters:
+      - { name: group_id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [scim]
+      operationId: scimGetGroup
+      summary: Get a group
+      security: [{ scimToken: [] }]
+      responses:
+        "200":
+          description: The group.
+          content:
+            application/scim+json:
+              schema: { $ref: "#/components/schemas/ScimGroup" }
+        "401": { $ref: "#/components/responses/ScimError" }
+        "404": { $ref: "#/components/responses/ScimError" }
+    put:
+      tags: [scim]
+      operationId: scimReplaceGroup
+      summary: Replace a group
+      security: [{ scimToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/scim+json:
+            schema: { $ref: "#/components/schemas/ScimGroup" }
+          application/json:
+            schema: { $ref: "#/components/schemas/ScimGroup" }
+      responses:
+        "200":
+          description: The group.
+          content:
+            application/scim+json:
+              schema: { $ref: "#/components/schemas/ScimGroup" }
+        "400": { $ref: "#/components/responses/ScimError" }
+        "401": { $ref: "#/components/responses/ScimError" }
+        "404": { $ref: "#/components/responses/ScimError" }
+        "409": { $ref: "#/components/responses/ScimError" }
+    patch:
+      tags: [scim]
+      operationId: scimPatchGroup
+      summary: Rename a group or change its members
+      description: "`add`/`remove` on `members` (also `members[value eq \"...\"]`), `replace` on `members` or `displayName`."
+      security: [{ scimToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/scim+json:
+            schema: { $ref: "#/components/schemas/ScimPatch" }
+          application/json:
+            schema: { $ref: "#/components/schemas/ScimPatch" }
+      responses:
+        "200":
+          description: The group.
+          content:
+            application/scim+json:
+              schema: { $ref: "#/components/schemas/ScimGroup" }
+        "204": { description: Updated. }
+        "400": { $ref: "#/components/responses/ScimError" }
+        "401": { $ref: "#/components/responses/ScimError" }
+        "404": { $ref: "#/components/responses/ScimError" }
+    delete:
+      tags: [scim]
+      operationId: scimDeleteGroup
+      summary: Delete a group
       security: [{ scimToken: [] }]
       responses:
         "204": { description: Deleted. }
@@ -4704,8 +4821,34 @@ components:
           type: [string, "null"]
           format: uuid
           description: People signing in through this connection join this organization...
-        default_role: { type: [string, "null"], description: ...with this role key. }
+        default_role:
+          type: [string, "null"]
+          description: ...with this role key, unless a group mapping applies. With group mappings it may be null.
         enabled: { type: boolean }
+        enforce:
+          type: boolean
+          description: |
+            People in these domains must sign in through this connection.
+            Passwords, magic links, codes, social sign-in and passkeys are
+            refused with `sso_required`, as are password sign-ups.
+        groups_attribute:
+          type: [string, "null"]
+          maxLength: 256
+          description: Attribute listing the user's IdP groups, e.g. `groups`.
+        group_roles:
+          type: array
+          maxItems: 50
+          description: |
+            Ordered group-to-role mappings for `org_id`. On every sign-in the
+            user's role follows their groups: the first mapped group they are
+            in, else `default_role`, else they leave the organization.
+          items: { $ref: "#/components/schemas/SAMLGroupRole" }
+    SAMLGroupRole:
+      type: object
+      required: [group, role]
+      properties:
+        group: { type: string, maxLength: 256 }
+        role: { type: string, description: A role key. }
     SAMLConnection:
       type: object
       required: [id, name, domains, idp_entity_id, idp_sso_url, enabled, sp_entity_id, acs_url, metadata_url, created_at, updated_at]
@@ -4717,7 +4860,11 @@ components:
         idp_sso_url: { type: string }
         email_attribute: { type: [string, "null"] }
         org_id: { type: [string, "null"], format: uuid }
+        default_role: { type: [string, "null"], description: A role key. }
         enabled: { type: boolean }
+        enforce: { type: boolean }
+        groups_attribute: { type: [string, "null"] }
+        group_roles: { type: array, items: { $ref: "#/components/schemas/SAMLGroupRole" } }
         scim_enabled: { type: boolean }
         scim_base_url: { type: string }
         sp_entity_id: { type: string, description: Give these three to the IdP admin. }
@@ -4821,6 +4968,22 @@ components:
             givenName: { type: string }
             familyName: { type: string }
             formatted: { type: string }
+    ScimGroup:
+      type: object
+      additionalProperties: true
+      description: RFC 7643 §4.2 Group.
+      properties:
+        schemas: { type: array, items: { type: string } }
+        id: { type: string }
+        externalId: { type: string }
+        displayName: { type: string, maxLength: 256 }
+        members:
+          type: array
+          items:
+            type: object
+            properties:
+              value: { type: string, description: A user ID. }
+              display: { type: string }
     ScimPatch:
       type: object
       required: [Operations]

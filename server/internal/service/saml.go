@@ -55,7 +55,23 @@ var (
 // SAMLConnection is a connection as the service hands it out.
 type SAMLConnection struct {
 	dbgen.SamlConnection
-	Domains []string
+	Domains    []string
+	GroupRoles []GroupRole
+	// DefaultRole is the key of DefaultRoleID, or "".
+	DefaultRole string
+}
+
+// GroupRole maps an IdP group to a role key in the connection's
+// organization. The first group a user is in wins.
+type GroupRole struct {
+	Group string `json:"group"`
+	Role  string `json:"role"`
+}
+
+func groupRoles(raw []byte) []GroupRole {
+	out := []GroupRole{}
+	_ = json.Unmarshal(raw, &out)
+	return out
 }
 
 // SAMLConnectionInput creates or replaces a connection. IDPMetadataXML, when
@@ -71,6 +87,12 @@ type SAMLConnectionInput struct {
 	OrgID          *uuid.UUID
 	DefaultRole    *string
 	Enabled        *bool
+	// Enforce refuses every other sign-in method for the domains.
+	Enforce bool
+	// GroupsAttribute names the attribute listing the user's groups;
+	// GroupRoles maps them to roles in OrgID.
+	GroupsAttribute *string
+	GroupRoles      []GroupRole
 }
 
 func (s *Service) samlEntityID(id uuid.UUID) string {
@@ -283,14 +305,18 @@ func (s *Service) CompleteSSO(ctx context.Context, meta RequestMeta, connectionI
 		strings.TrimSpace(info.Values.Get("givenName")+" "+info.Values.Get("surname")),
 		info.Values.Get("http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name"))
 
-	user, failure, err := s.resolveSAMLUser(ctx, meta, app, conn, nameID, email, name)
+	var groups []string
+	if conn.GroupsAttribute != nil {
+		groups = info.Values.GetAll(*conn.GroupsAttribute)
+	}
+	user, failure, err := s.resolveSAMLUser(ctx, meta, app, conn, nameID, email, name, groups)
 	if err != nil {
 		return nil, err
 	}
 	if failure != "" {
 		return fail(failure, nil)
 	}
-	res, err := s.completeFirstFactor(ctx, meta, user, app, []string{amrFederated})
+	res, err := s.completeSSOFirstFactor(ctx, meta, user, app, []string{amrFederated})
 	if err != nil {
 		return nil, err
 	}
@@ -332,7 +358,7 @@ func (s *Service) connectionDomains(ctx context.Context, conn dbgen.SamlConnecti
 // address is linked. If Og-Auth never verified that account's address,
 // whoever registered it may not own it: its password is removed before
 // linking (account pre-hijacking), as for magic links.
-func (s *Service) resolveSAMLUser(ctx context.Context, meta RequestMeta, app dbgen.App, conn dbgen.SamlConnection, nameID, email, name string) (dbgen.User, string, error) {
+func (s *Service) resolveSAMLUser(ctx context.Context, meta RequestMeta, app dbgen.App, conn dbgen.SamlConnection, nameID, email, name string, groups []string) (dbgen.User, string, error) {
 	provider := samlProviderPrefix + conn.ID.String()
 	project := conn.ProjectID
 	var user dbgen.User
@@ -402,17 +428,26 @@ func (s *Service) resolveSAMLUser(ctx context.Context, meta RequestMeta, app dbg
 			failure = "account_disabled"
 			return nil
 		}
-		// Members of the connection's organization, with its default role.
-		if conn.OrgID != nil && conn.DefaultRoleID != nil {
-			if _, err := t.q.GetMembership(ctx, dbgen.GetMembershipParams{ProjectID: project, OrgID: *conn.OrgID, UserID: user.ID}); notFound(err) {
-				if _, err := t.q.UpsertMembership(ctx, dbgen.UpsertMembershipParams{ProjectID: project,
-					OrgID: *conn.OrgID, UserID: user.ID, RoleID: *conn.DefaultRoleID, Now: now}); err != nil {
-					return fmt.Errorf("service: add sso member: %w", err)
-				}
-				t.emit(ctx, EventOrgMemberAdded, map[string]any{"org_id": *conn.OrgID, "user_id": user.ID, "via": "sso"})
-			} else if err != nil {
-				return fmt.Errorf("service: load membership: %w", err)
+		// The IdP is the source of truth for the name it sends.
+		if name != "" && (user.DisplayName == nil || *user.DisplayName != name) {
+			if user, err = t.q.UpdateUser(ctx, dbgen.UpdateUserParams{ProjectID: project, ID: user.ID, Now: now,
+				Email: user.Email, Status: user.Status, SetDisplayName: true, DisplayName: &name}); err != nil {
+				return fmt.Errorf("service: update name: %w", err)
 			}
+		}
+		if conn.OrgID != nil {
+			// Groups pushed over SCIM, when there are any, take precedence
+			// over the assertion's: they are kept current between sign-ins.
+			hasSCIM, err := t.q.ConnectionHasSCIMGroups(ctx, dbgen.ConnectionHasSCIMGroupsParams{ProjectID: project, ConnectionID: conn.ID})
+			if err != nil {
+				return fmt.Errorf("service: check scim groups: %w", err)
+			}
+			if hasSCIM {
+				if groups, err = t.q.UserSCIMGroupNames(ctx, dbgen.UserSCIMGroupNamesParams{ProjectID: project, UserID: user.ID, ConnectionID: conn.ID}); err != nil {
+					return fmt.Errorf("service: load scim groups: %w", err)
+				}
+			}
+			return s.syncSAMLMembership(ctx, t, conn, user.ID, groups, now)
 		}
 		return nil
 	})
@@ -420,6 +455,80 @@ func (s *Service) resolveSAMLUser(ctx context.Context, meta RequestMeta, app dbg
 		return dbgen.User{}, "account_exists", nil
 	}
 	return user, failure, err
+}
+
+// ErrSSORequired refuses other sign-in methods for a domain whose
+// connection enforces single sign-on.
+var ErrSSORequired = newError(http.StatusForbidden, "sso_required",
+	"Your organization signs you in with single sign-on. Use “Sign in with SSO”.")
+
+// refuseIfSSOEnforced returns ErrSSORequired when email's domain belongs to
+// a connection that enforces SSO. It depends only on the domain, so it
+// reveals nothing about which addresses have accounts.
+func (s *Service) refuseIfSSOEnforced(ctx context.Context, meta RequestMeta, project uuid.UUID, email string) error {
+	enforced, err := s.q.SSOEnforcedForDomain(ctx, dbgen.SSOEnforcedForDomainParams{ProjectID: project, Domain: emailDomain(email)})
+	if err != nil {
+		return fmt.Errorf("service: check sso enforcement: %w", err)
+	}
+	if enforced {
+		s.audit(ctx, meta, auditEntry{Actor: anonymous, Action: "signin.sso_required", Result: resultDenied,
+			Details: map[string]any{"domain": emailDomain(email)}})
+		return ErrSSORequired
+	}
+	return nil
+}
+
+// syncSAMLMembership places the user in the connection's organization. With
+// group mappings, the role follows the IdP groups on every sign-in: the
+// first mapped group the user is in, else the default role, else they leave
+// the organization. Without them, the user joins once with the default role
+// and later changes made in Og-Auth are kept.
+func (s *Service) syncSAMLMembership(ctx context.Context, t *txScope, conn dbgen.SamlConnection, userID uuid.UUID, groups []string, now time.Time) error {
+	project, org := conn.ProjectID, *conn.OrgID
+	current, err := t.q.GetMembership(ctx, dbgen.GetMembershipParams{ProjectID: project, OrgID: org, UserID: userID})
+	member := err == nil
+	if err != nil && !notFound(err) {
+		return fmt.Errorf("service: load membership: %w", err)
+	}
+	mapped := conn.GroupsAttribute != nil && len(groupRoles(conn.GroupRoles)) > 0
+	if !mapped && member {
+		return nil
+	}
+	want := conn.DefaultRoleID
+	if mapped {
+		for _, gr := range groupRoles(conn.GroupRoles) {
+			if !slices.Contains(groups, gr.Group) {
+				continue
+			}
+			role, err := t.q.GetRoleByKey(ctx, dbgen.GetRoleByKeyParams{ProjectID: project, Key: gr.Role})
+			if notFound(err) {
+				continue // the role was deleted since; try the next mapping
+			} else if err != nil {
+				return fmt.Errorf("service: load role: %w", err)
+			}
+			want = &role.ID
+			break
+		}
+	}
+	payload := map[string]any{"org_id": org, "user_id": userID, "via": "sso"}
+	switch {
+	case want == nil && member:
+		if _, err := t.q.DeleteMembership(ctx, dbgen.DeleteMembershipParams{ProjectID: project, OrgID: org, UserID: userID}); err != nil {
+			return fmt.Errorf("service: remove sso member: %w", err)
+		}
+		t.emit(ctx, EventOrgMemberRemoved, payload)
+	case want == nil, member && current.RoleID == *want:
+	default:
+		if _, err := t.q.UpsertMembership(ctx, dbgen.UpsertMembershipParams{ProjectID: project, OrgID: org, UserID: userID, RoleID: *want, Now: now}); err != nil {
+			return fmt.Errorf("service: save sso member: %w", err)
+		}
+		event := EventOrgMemberAdded
+		if member {
+			event = EventOrgMemberUpdated
+		}
+		t.emit(ctx, event, payload)
+	}
+	return nil
 }
 
 // SAMLMetadata is the SP metadata XML for a connection, for the IdP admin.
@@ -515,17 +624,45 @@ func (s *Service) checkSAMLInput(ctx context.Context, project uuid.UUID, in *SAM
 	if len(in.Domains) == 0 || len(in.Domains) > 50 {
 		fields = append(fields, FieldError{Field: "domains", Message: "List 1–50 email domains this IdP signs in."})
 	}
-	if (in.OrgID == nil) != (in.DefaultRole == nil) {
-		fields = append(fields, FieldError{Field: "org_id", Message: "Set both org_id and default_role, or neither."})
+	if in.DefaultRole != nil && in.OrgID == nil {
+		fields = append(fields, FieldError{Field: "org_id", Message: "A default role needs an organization."})
+	}
+	if in.OrgID != nil && in.DefaultRole == nil && len(in.GroupRoles) == 0 {
+		fields = append(fields, FieldError{Field: "default_role", Message: "Set a default role, group mappings, or both."})
+	}
+	if in.GroupsAttribute != nil && (strings.TrimSpace(*in.GroupsAttribute) == "" || len(*in.GroupsAttribute) > 256) {
+		fields = append(fields, FieldError{Field: "groups_attribute", Message: "The groups attribute is 1–256 characters."})
+	}
+	if len(in.GroupRoles) > 0 && (in.OrgID == nil || in.GroupsAttribute == nil) {
+		fields = append(fields, FieldError{Field: "group_roles", Message: "Group mappings need an organization and a groups attribute."})
+	}
+	if len(in.GroupRoles) > 50 {
+		fields = append(fields, FieldError{Field: "group_roles", Message: "At most 50 group mappings."})
+	}
+	for _, gr := range in.GroupRoles {
+		if strings.TrimSpace(gr.Group) == "" || len(gr.Group) > 256 || gr.Role == "" {
+			fields = append(fields, FieldError{Field: "group_roles", Message: "Each mapping needs a group (up to 256 characters) and a role."})
+			break
+		}
 	}
 	if len(fields) > 0 {
 		return nil, validationError(fields...)
+	}
+	for _, gr := range in.GroupRoles {
+		if _, err := s.q.GetRoleByKey(ctx, dbgen.GetRoleByKeyParams{ProjectID: project, Key: gr.Role}); notFound(err) {
+			return nil, validationError(FieldError{Field: "group_roles", Message: fmt.Sprintf("No role %q in this project.", truncate(gr.Role, 64))})
+		} else if err != nil {
+			return nil, fmt.Errorf("service: load role: %w", err)
+		}
 	}
 	if in.OrgID != nil {
 		if _, err := s.q.GetOrganization(ctx, dbgen.GetOrganizationParams{ID: *in.OrgID, ProjectID: project}); notFound(err) {
 			return nil, validationError(FieldError{Field: "org_id", Message: "No such organization in this project."})
 		} else if err != nil {
 			return nil, fmt.Errorf("service: load organization: %w", err)
+		}
+		if in.DefaultRole == nil {
+			return nil, nil //nolint:nilnil // group mappings only
 		}
 		role, err := s.q.GetRoleByKey(ctx, dbgen.GetRoleByKeyParams{ProjectID: project, Key: *in.DefaultRole})
 		if notFound(err) {
@@ -551,7 +688,13 @@ func (s *Service) samlConnection(ctx context.Context, c dbgen.SamlConnection) (S
 	if domains == nil {
 		domains = []string{}
 	}
-	return SAMLConnection{SamlConnection: c, Domains: domains}, nil
+	out := SAMLConnection{SamlConnection: c, Domains: domains, GroupRoles: groupRoles(c.GroupRoles)}
+	if c.DefaultRoleID != nil {
+		if role, err := s.q.GetRole(ctx, dbgen.GetRoleParams{ID: *c.DefaultRoleID, ProjectID: c.ProjectID}); err == nil {
+			out.DefaultRole = role.Key
+		}
+	}
+	return out, nil
 }
 
 // AdminCreateSAMLConnection adds a connection to the current project.
@@ -574,6 +717,10 @@ func (s *Service) saveSAMLConnection(ctx context.Context, meta RequestMeta, acto
 		return SAMLConnection{}, err
 	}
 	enabled := in.Enabled == nil || *in.Enabled
+	if in.GroupRoles == nil {
+		in.GroupRoles = []GroupRole{}
+	}
+	mappings, _ := json.Marshal(in.GroupRoles)
 	var out dbgen.SamlConnection
 	err = s.inTx(ctx, func(t *txScope) error {
 		now := s.now()
@@ -581,13 +728,13 @@ func (s *Service) saveSAMLConnection(ctx context.Context, meta RequestMeta, acto
 			out, err = t.q.CreateSAMLConnection(ctx, dbgen.CreateSAMLConnectionParams{
 				ID: newID(), ProjectID: project, Name: in.Name, IdpEntityID: in.IDPEntityID, IdpSsoUrl: in.IDPSSOURL,
 				IdpCertificates: in.IDPCertificate, EmailAttribute: in.EmailAttribute, OrgID: in.OrgID, DefaultRoleID: roleID,
-				Enabled: enabled, Now: now,
+				Enabled: enabled, Enforce: in.Enforce, GroupsAttribute: in.GroupsAttribute, GroupRoles: mappings, Now: now,
 			})
 		} else {
 			out, err = t.q.UpdateSAMLConnection(ctx, dbgen.UpdateSAMLConnectionParams{
 				ID: *id, ProjectID: project, Name: in.Name, IdpEntityID: in.IDPEntityID, IdpSsoUrl: in.IDPSSOURL,
 				IdpCertificates: in.IDPCertificate, EmailAttribute: in.EmailAttribute, OrgID: in.OrgID, DefaultRoleID: roleID,
-				Enabled: enabled, Now: now,
+				Enabled: enabled, Enforce: in.Enforce, GroupsAttribute: in.GroupsAttribute, GroupRoles: mappings, Now: now,
 			})
 			if notFound(err) {
 				return ErrNotFound
@@ -596,7 +743,10 @@ func (s *Service) saveSAMLConnection(ctx context.Context, meta RequestMeta, acto
 		if err != nil {
 			return fmt.Errorf("service: save connection: %w", err)
 		}
-		if err := t.q.SetSAMLConnectionDomains(ctx, dbgen.SetSAMLConnectionDomainsParams{ProjectID: project, ConnectionID: out.ID, Domains: in.Domains}); err != nil {
+		if err := t.q.ClearSAMLConnectionDomains(ctx, dbgen.ClearSAMLConnectionDomainsParams{ProjectID: project, ConnectionID: out.ID}); err != nil {
+			return fmt.Errorf("service: clear domains: %w", err)
+		}
+		if err := t.q.AddSAMLConnectionDomains(ctx, dbgen.AddSAMLConnectionDomainsParams{ProjectID: project, ConnectionID: out.ID, Domains: in.Domains}); err != nil {
 			if isUniqueViolation(err) {
 				return validationError(FieldError{Field: "domains", Message: "Another connection already signs in one of these domains."})
 			}
@@ -613,7 +763,7 @@ func (s *Service) saveSAMLConnection(ctx context.Context, meta RequestMeta, acto
 	}
 	s.audit(ctx, meta, auditEntry{Actor: actor, Action: action, TargetType: "saml_connection", TargetID: out.ID.String(),
 		Details: map[string]any{"domains": in.Domains}})
-	return SAMLConnection{SamlConnection: out, Domains: in.Domains}, nil
+	return s.samlConnection(ctx, out)
 }
 
 // AdminListSAMLConnections lists the project's connections.

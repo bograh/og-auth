@@ -97,6 +97,9 @@ func (s *Service) RequestSignInCode(ctx context.Context, meta RequestMeta, appID
 			return "", validationError(FieldError{Field: "email", Message: "Enter a valid email address."})
 		}
 		st.Channel, st.Dest = "email", email
+		if err := s.refuseIfSSOEnforced(ctx, meta, app.ProjectID, email); err != nil {
+			return "", err
+		}
 		if err := s.allow(ctx, "code:dest", acctKey(ctx, email), 5, codeTTL); err != nil {
 			return s.storeCode(ctx, st) // throttled quietly: a token, but no code
 		}

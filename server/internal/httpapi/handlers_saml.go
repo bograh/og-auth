@@ -61,6 +61,8 @@ func (s *Server) toSAMLConnection(c service.SAMLConnection) api.SAMLConnection {
 	return api.SAMLConnection{
 		Id: c.ID, Name: c.Name, Domains: c.Domains, IdpEntityId: c.IdpEntityID, IdpSsoUrl: c.IdpSsoUrl,
 		EmailAttribute: c.EmailAttribute, OrgId: c.OrgID, Enabled: c.Enabled,
+		Enforce: &c.Enforce, GroupsAttribute: c.GroupsAttribute, GroupRoles: groupRolesOut(c.GroupRoles),
+		DefaultRole: nilIfEmpty(c.DefaultRole),
 		ScimEnabled: boolPtr(c.ScimTokenHash != nil), ScimBaseUrl: strPtrOf(s.deps.Service.SCIMBaseURL()),
 		SpEntityId: entity, AcsUrl: acs, MetadataUrl: md, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
 	}
@@ -74,6 +76,13 @@ func samlInput(req api.SAMLConnectionInput) service.SAMLConnectionInput {
 	}
 	if req.IdpCertificate != nil {
 		in.IDPCertificate = *req.IdpCertificate
+	}
+	in.Enforce = req.Enforce != nil && *req.Enforce
+	in.GroupsAttribute = req.GroupsAttribute
+	if req.GroupRoles != nil {
+		for _, gr := range *req.GroupRoles {
+			in.GroupRoles = append(in.GroupRoles, service.GroupRole{Group: gr.Group, Role: gr.Role})
+		}
 	}
 	return in
 }
@@ -158,3 +167,18 @@ func (s *Server) AdminDeleteSAMLConnection(w http.ResponseWriter, r *http.Reques
 }
 
 func strPtrOf(v string) *string { return &v }
+
+func groupRolesOut(in []service.GroupRole) *[]api.SAMLGroupRole {
+	out := make([]api.SAMLGroupRole, len(in))
+	for i, gr := range in {
+		out[i] = api.SAMLGroupRole{Group: gr.Group, Role: gr.Role}
+	}
+	return &out
+}
+
+func nilIfEmpty(v string) *string {
+	if v == "" {
+		return nil
+	}
+	return &v
+}

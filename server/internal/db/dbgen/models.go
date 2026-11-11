@@ -275,12 +275,31 @@ type SamlConnection struct {
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
 	ScimTokenHash   []byte
+	Enforce         bool
+	GroupsAttribute *string
+	GroupRoles      []byte
 }
 
 type SamlConnectionDomain struct {
 	ProjectID    uuid.UUID
 	Domain       string
 	ConnectionID uuid.UUID
+}
+
+type ScimGroup struct {
+	ID           uuid.UUID
+	ProjectID    uuid.UUID
+	ConnectionID uuid.UUID
+	DisplayName  string
+	ExternalID   *string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
+type ScimGroupMember struct {
+	ProjectID uuid.UUID
+	GroupID   uuid.UUID
+	UserID    uuid.UUID
 }
 
 type Session struct {
