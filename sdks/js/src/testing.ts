@@ -115,7 +115,7 @@ export class FakeOgAuth {
       case "GET /v1/csrf":
         return json(200, { csrf_token: "csrf-token-1" });
       case `GET /v1/apps/${this.appId}`:
-        return json(200, { id: this.appId, name: "Acme", providers: ["google"] });
+        return json(200, { id: this.appId, name: "Acme", providers: ["google", "microsoft"], oidc_providers: [{ slug: "acme-id", name: "Acme ID" }] });
       case "POST /v1/signup":
         if (String(body?.["password"]).length < 10) {
           return problem(422, "validation_failed", "Some fields are invalid.", {}, [{ field: "password", message: "Password must be at least 10 characters." }]);

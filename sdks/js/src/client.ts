@@ -472,7 +472,7 @@ export class OgAuthClient {
   /** The URL that starts sign-in with a social provider. */
   socialSignInUrl(provider: Provider, redirectUri: string): string {
     const q = new URLSearchParams({ app_id: this.appId, redirect_uri: redirectUri });
-    return `${this.issuer}/v1/oauth/${provider}/authorize?${q.toString()}`;
+    return `${this.issuer}/v1/oauth/${encodeURIComponent(provider)}/authorize?${q.toString()}`;
   }
 
   /** Sends the browser to a social provider. `redirectUri` must be registered on the app. */

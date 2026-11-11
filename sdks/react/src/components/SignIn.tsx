@@ -39,7 +39,7 @@ export function SignIn({ onSignedIn, signUpUrl, redirectUri, magicLink = true, p
   const [code, setCode] = useState("");
   const [useRecovery, setUseRecovery] = useState(false);
   const [newPassword, setNewPassword] = useState("");
-  const [providers, setProviders] = useState<Provider[]>([]);
+  const [providers, setProviders] = useState<{ key: Provider; label: string }[]>([]);
   const [busy, setBusy] = useState(false);
   const [flowError, setFlowError] = useState<OgAuthError | null>(null);
   const [resent, setResent] = useState(false);
@@ -49,7 +49,14 @@ export function SignIn({ onSignedIn, signUpUrl, redirectUri, magicLink = true, p
     let cancelled = false;
     client
       .getApp()
-      .then((app) => !cancelled && setProviders(app.providers))
+      .then((app) => {
+        if (cancelled) return;
+        // Built-in providers by type, then generic OIDC ones by slug and name.
+        setProviders([
+          ...app.providers.filter((p) => p !== "oidc").map((p) => ({ key: p, label: providerLabels[p] ?? p })),
+          ...(app.oidc_providers ?? []).map((p) => ({ key: p.slug, label: p.name })),
+        ]);
+      })
       .catch(() => undefined); // social buttons are optional; the form still works
     return () => {
       cancelled = true;
@@ -393,8 +400,8 @@ export function SignIn({ onSignedIn, signUpUrl, redirectUri, magicLink = true, p
                 </button>
               )}
               {providers.map((p) => (
-                <button key={p} type="button" className="ogauth-button ogauth-button-secondary" onClick={() => signIn.signInWith(p, redirectUri)}>
-                  {t.continueWith(providerLabels[p] ?? p)}
+                <button key={p.key} type="button" className="ogauth-button ogauth-button-secondary" onClick={() => signIn.signInWith(p.key, redirectUri)}>
+                  {t.continueWith(p.label)}
                 </button>
               ))}
             </div>

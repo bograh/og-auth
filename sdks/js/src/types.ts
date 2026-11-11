@@ -8,7 +8,8 @@ export type Session = Schemas["Session"];
 export type MfaFactor = Schemas["MfaFactor"];
 export type TotpEnrollment = Schemas["TotpEnrollment"];
 export type PublicApp = Schemas["PublicApp"];
-export type Provider = Schemas["ProviderType"];
+/** A built-in provider type, or a generic OIDC provider's slug. */
+export type Provider = Exclude<Schemas["ProviderType"], "oidc"> | (string & {});
 
 /** Claims carried by an access token, decoded for convenience (not verified in the browser). */
 export interface TokenClaims {

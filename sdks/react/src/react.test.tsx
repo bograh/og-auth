@@ -212,6 +212,10 @@ test("social providers enabled for the app get a button", async () => {
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: "Continue with Google" }));
   expect(assign).toHaveBeenCalledWith("google", "https://app.example.com/callback");
+  expect(screen.getByRole("button", { name: "Continue with Microsoft" })).toBeInTheDocument();
+  // Generic OIDC providers use their name for the label and their slug in the URL.
+  await user.click(screen.getByRole("button", { name: "Continue with Acme ID" }));
+  expect(assign).toHaveBeenCalledWith("acme-id", "https://app.example.com/callback");
   expect(screen.getByRole("link", { name: "Create an account" })).toHaveAttribute("href", "/signup");
 });
 

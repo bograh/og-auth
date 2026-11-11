@@ -57,4 +57,4 @@ export function SubmitButton({ loading, children }: { loading: boolean; children
   );
 }
 
-export const providerLabels: Record<string, string> = { google: "Google", github: "GitHub" };
+export const providerLabels: Record<string, string> = { google: "Google", github: "GitHub", microsoft: "Microsoft", apple: "Apple" };
