@@ -41,6 +41,7 @@ type App struct {
 	MfaPolicy          string
 	Audience           *string
 	AllowedScopes      []string
+	Appearance         []byte
 }
 
 type AuditEvent struct {
@@ -214,14 +215,15 @@ type Permission struct {
 }
 
 type Project struct {
-	ID          uuid.UUID
-	Slug        string
-	Name        string
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
-	PortalAppID *uuid.UUID
-	Settings    []byte
-	OwnIssuer   bool
+	ID           uuid.UUID
+	Slug         string
+	Name         string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+	PortalAppID  *uuid.UUID
+	Settings     []byte
+	OwnIssuer    bool
+	CustomDomain *string
 }
 
 type ProjectHook struct {

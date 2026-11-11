@@ -123,7 +123,11 @@ func (s *Server) GetPublicApp(w http.ResponseWriter, r *http.Request, appID api.
 	for i, p := range app.OIDCProviders {
 		oidcProviders[i].Slug, oidcProviders[i].Name = p[0], p[1]
 	}
-	writeJSON(w, http.StatusOK, api.PublicApp{Id: app.ID, Name: app.Name, Providers: providers, OidcProviders: &oidcProviders})
+	out := struct {
+		api.PublicApp
+		Appearance service.Appearance `json:"appearance"`
+	}{PublicApp: api.PublicApp{Id: app.ID, Name: app.Name, Providers: providers, OidcProviders: &oidcProviders}, Appearance: app.Appearance}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // RefreshToken handles POST /v1/token/refresh.

@@ -305,3 +305,13 @@ UPDATE projects SET settings = @settings, updated_at = @now WHERE id = @id RETUR
 
 -- name: SetProjectOwnIssuer :one
 UPDATE projects SET own_issuer = @own_issuer, updated_at = @now WHERE id = @id RETURNING *;
+
+-- name: SetProjectCustomDomain :one
+UPDATE projects SET custom_domain = sqlc.narg('custom_domain'), updated_at = @now WHERE id = @id RETURNING *;
+
+-- name: SetAppURLAndOrigins :exec
+UPDATE apps SET app_url = @app_url, allowed_origins = @allowed_origins, updated_at = @now
+WHERE id = @id AND project_id = @project_id;
+
+-- name: SetAppAppearance :one
+UPDATE apps SET appearance = @appearance, updated_at = @now WHERE id = @id AND project_id = @project_id RETURNING *;

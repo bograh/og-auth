@@ -64,6 +64,9 @@ func (s *Service) relyingParty(ctx context.Context, q *dbgen.Queries) (*webauthn
 	if u, err := url.Parse(s.Config.Issuer()); err == nil {
 		origins = append(origins, u.Scheme+"://"+u.Host)
 	}
+	if o := s.IssuerOrigin(ctx); o != "" && !slices.Contains(origins, o) {
+		origins = append(origins, o) // the project's custom domain
+	}
 	rp, err := webauthn.New(&webauthn.Config{
 		RPID: s.settings(ctx).WebAuthnRPID, RPDisplayName: s.Config.WebAuthn.RPName, RPOrigins: origins,
 		AttestationPreference: protocol.PreferNoAttestation,

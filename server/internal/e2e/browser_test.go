@@ -142,7 +142,7 @@ func TestPublicAppInfo(t *testing.T) {
 	info := c.expect(200, "GET", "/v1/apps/"+appID.String(), nil).json(t)
 	// Only what a sign-in screen needs: no origins, redirect URIs or settings.
 	for k := range info {
-		if k != "id" && k != "name" && k != "providers" && k != "oidc_providers" {
+		if k != "id" && k != "name" && k != "providers" && k != "oidc_providers" && k != "appearance" {
 			t.Fatalf("public app info exposes %q: %v", k, info)
 		}
 	}

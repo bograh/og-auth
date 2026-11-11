@@ -136,6 +136,7 @@ type projectConf struct {
 	id        uuid.UUID
 	slug      string
 	ownIssuer bool
+	domain    string // custom domain, lower case; "" for none
 	settings  ProjectSettings
 }
 
@@ -197,6 +198,9 @@ func (s *Service) loadProjectConfs(ctx context.Context) (map[uuid.UUID]*projectC
 
 func toProjectConf(r dbgen.Project) *projectConf {
 	pc := &projectConf{id: r.ID, slug: r.Slug, ownIssuer: r.OwnIssuer}
+	if r.CustomDomain != nil {
+		pc.domain = strings.ToLower(*r.CustomDomain)
+	}
 	_ = json.Unmarshal(r.Settings, &pc.settings)
 	return pc
 }
@@ -241,11 +245,15 @@ func (s *Service) settings(ctx context.Context) EffectiveSettings {
 }
 
 // projectHosts are the host names a project is served on.
-func (s *Service) projectHosts(_ context.Context, _ uuid.UUID) []string {
+func (s *Service) projectHosts(ctx context.Context, project uuid.UUID) []string {
+	var out []string
 	if u, err := url.Parse(s.Config.Issuer()); err == nil && u.Hostname() != "" {
-		return []string{strings.ToLower(u.Hostname())}
+		out = append(out, strings.ToLower(u.Hostname()))
 	}
-	return nil
+	if pc := s.projectConf(ctx, project); pc != nil && pc.domain != "" {
+		out = append(out, pc.domain)
+	}
+	return out
 }
 
 // ProjectSettingsView is a project's overrides with the values in force

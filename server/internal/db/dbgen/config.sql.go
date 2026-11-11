@@ -201,7 +201,7 @@ INSERT INTO apps (id, project_id, name, type, redirect_uris, allowed_origins, to
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
         $9, COALESCE($10, 'evict_oldest'),
         COALESCE($11, 'optional'), $12, $13, $14, $14)
-RETURNING id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id, max_sessions, session_limit_policy, mfa_policy, audience, allowed_scopes
+RETURNING id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id, max_sessions, session_limit_policy, mfa_policy, audience, allowed_scopes, appearance
 `
 
 type CreateAppParams struct {
@@ -256,6 +256,7 @@ func (q *Queries) CreateApp(ctx context.Context, arg CreateAppParams) (App, erro
 		&i.MfaPolicy,
 		&i.Audience,
 		&i.AllowedScopes,
+		&i.Appearance,
 	)
 	return i, err
 }
@@ -368,7 +369,7 @@ func (q *Queries) CreateOAuthProvider(ctx context.Context, arg CreateOAuthProvid
 
 const createProject = `-- name: CreateProject :one
 INSERT INTO projects (id, slug, name, created_at, updated_at) VALUES ($1, $2, $3, $4, $4)
-RETURNING id, slug, name, created_at, updated_at, portal_app_id, settings, own_issuer
+RETURNING id, slug, name, created_at, updated_at, portal_app_id, settings, own_issuer, custom_domain
 `
 
 type CreateProjectParams struct {
@@ -395,6 +396,7 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 		&i.PortalAppID,
 		&i.Settings,
 		&i.OwnIssuer,
+		&i.CustomDomain,
 	)
 	return i, err
 }
@@ -635,7 +637,7 @@ func (q *Queries) GetApiKeyByPrefix(ctx context.Context, prefix string) (ApiKey,
 }
 
 const getApp = `-- name: GetApp :one
-SELECT id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id, max_sessions, session_limit_policy, mfa_policy, audience, allowed_scopes FROM apps WHERE id = $1
+SELECT id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id, max_sessions, session_limit_policy, mfa_policy, audience, allowed_scopes, appearance FROM apps WHERE id = $1
 `
 
 // Public flows start from an app ID, and the app decides the project. Admin
@@ -660,6 +662,7 @@ func (q *Queries) GetApp(ctx context.Context, id uuid.UUID) (App, error) {
 		&i.MfaPolicy,
 		&i.Audience,
 		&i.AllowedScopes,
+		&i.Appearance,
 	)
 	return i, err
 }
@@ -810,7 +813,7 @@ func (q *Queries) GetOAuthProviderByType(ctx context.Context, arg GetOAuthProvid
 }
 
 const getProject = `-- name: GetProject :one
-SELECT id, slug, name, created_at, updated_at, portal_app_id, settings, own_issuer FROM projects WHERE id = $1
+SELECT id, slug, name, created_at, updated_at, portal_app_id, settings, own_issuer, custom_domain FROM projects WHERE id = $1
 `
 
 func (q *Queries) GetProject(ctx context.Context, id uuid.UUID) (Project, error) {
@@ -825,12 +828,13 @@ func (q *Queries) GetProject(ctx context.Context, id uuid.UUID) (Project, error)
 		&i.PortalAppID,
 		&i.Settings,
 		&i.OwnIssuer,
+		&i.CustomDomain,
 	)
 	return i, err
 }
 
 const getProjectApp = `-- name: GetProjectApp :one
-SELECT id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id, max_sessions, session_limit_policy, mfa_policy, audience, allowed_scopes FROM apps WHERE id = $1 AND project_id = $2
+SELECT id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id, max_sessions, session_limit_policy, mfa_policy, audience, allowed_scopes, appearance FROM apps WHERE id = $1 AND project_id = $2
 `
 
 type GetProjectAppParams struct {
@@ -858,12 +862,13 @@ func (q *Queries) GetProjectApp(ctx context.Context, arg GetProjectAppParams) (A
 		&i.MfaPolicy,
 		&i.Audience,
 		&i.AllowedScopes,
+		&i.Appearance,
 	)
 	return i, err
 }
 
 const getProjectBySlug = `-- name: GetProjectBySlug :one
-SELECT id, slug, name, created_at, updated_at, portal_app_id, settings, own_issuer FROM projects WHERE slug = $1
+SELECT id, slug, name, created_at, updated_at, portal_app_id, settings, own_issuer, custom_domain FROM projects WHERE slug = $1
 `
 
 func (q *Queries) GetProjectBySlug(ctx context.Context, slug string) (Project, error) {
@@ -878,6 +883,7 @@ func (q *Queries) GetProjectBySlug(ctx context.Context, slug string) (Project, e
 		&i.PortalAppID,
 		&i.Settings,
 		&i.OwnIssuer,
+		&i.CustomDomain,
 	)
 	return i, err
 }
@@ -1111,7 +1117,7 @@ func (q *Queries) ListApiKeys(ctx context.Context, projectID uuid.UUID) ([]ApiKe
 }
 
 const listApps = `-- name: ListApps :many
-SELECT id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id, max_sessions, session_limit_policy, mfa_policy, audience, allowed_scopes FROM apps WHERE project_id = $1 ORDER BY created_at
+SELECT id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id, max_sessions, session_limit_policy, mfa_policy, audience, allowed_scopes, appearance FROM apps WHERE project_id = $1 ORDER BY created_at
 `
 
 func (q *Queries) ListApps(ctx context.Context, projectID uuid.UUID) ([]App, error) {
@@ -1140,6 +1146,7 @@ func (q *Queries) ListApps(ctx context.Context, projectID uuid.UUID) ([]App, err
 			&i.MfaPolicy,
 			&i.Audience,
 			&i.AllowedScopes,
+			&i.Appearance,
 		); err != nil {
 			return nil, err
 		}
@@ -1345,7 +1352,7 @@ func (q *Queries) ListOAuthProviders(ctx context.Context, projectID uuid.UUID) (
 }
 
 const listProjects = `-- name: ListProjects :many
-SELECT id, slug, name, created_at, updated_at, portal_app_id, settings, own_issuer FROM projects ORDER BY created_at
+SELECT id, slug, name, created_at, updated_at, portal_app_id, settings, own_issuer, custom_domain FROM projects ORDER BY created_at
 `
 
 func (q *Queries) ListProjects(ctx context.Context) ([]Project, error) {
@@ -1366,6 +1373,7 @@ func (q *Queries) ListProjects(ctx context.Context) ([]Project, error) {
 			&i.PortalAppID,
 			&i.Settings,
 			&i.OwnIssuer,
+			&i.CustomDomain,
 		); err != nil {
 			return nil, err
 		}
@@ -1628,6 +1636,47 @@ func (q *Queries) SSOEnforcedForDomain(ctx context.Context, arg SSOEnforcedForDo
 	return enforced, err
 }
 
+const setAppAppearance = `-- name: SetAppAppearance :one
+UPDATE apps SET appearance = $1, updated_at = $2 WHERE id = $3 AND project_id = $4 RETURNING id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id, max_sessions, session_limit_policy, mfa_policy, audience, allowed_scopes, appearance
+`
+
+type SetAppAppearanceParams struct {
+	Appearance []byte
+	Now        time.Time
+	ID         uuid.UUID
+	ProjectID  uuid.UUID
+}
+
+func (q *Queries) SetAppAppearance(ctx context.Context, arg SetAppAppearanceParams) (App, error) {
+	row := q.db.QueryRow(ctx, setAppAppearance,
+		arg.Appearance,
+		arg.Now,
+		arg.ID,
+		arg.ProjectID,
+	)
+	var i App
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.Type,
+		&i.RedirectUris,
+		&i.AllowedOrigins,
+		&i.TokenSettings,
+		&i.ClientSecretHash,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.AppUrl,
+		&i.ProjectID,
+		&i.MaxSessions,
+		&i.SessionLimitPolicy,
+		&i.MfaPolicy,
+		&i.Audience,
+		&i.AllowedScopes,
+		&i.Appearance,
+	)
+	return i, err
+}
+
 const setAppClientSecret = `-- name: SetAppClientSecret :exec
 UPDATE apps SET client_secret_hash = $1, updated_at = $2
 WHERE id = $3 AND project_id = $4
@@ -1643,6 +1692,30 @@ type SetAppClientSecretParams struct {
 func (q *Queries) SetAppClientSecret(ctx context.Context, arg SetAppClientSecretParams) error {
 	_, err := q.db.Exec(ctx, setAppClientSecret,
 		arg.ClientSecretHash,
+		arg.Now,
+		arg.ID,
+		arg.ProjectID,
+	)
+	return err
+}
+
+const setAppURLAndOrigins = `-- name: SetAppURLAndOrigins :exec
+UPDATE apps SET app_url = $1, allowed_origins = $2, updated_at = $3
+WHERE id = $4 AND project_id = $5
+`
+
+type SetAppURLAndOriginsParams struct {
+	AppUrl         *string
+	AllowedOrigins []string
+	Now            time.Time
+	ID             uuid.UUID
+	ProjectID      uuid.UUID
+}
+
+func (q *Queries) SetAppURLAndOrigins(ctx context.Context, arg SetAppURLAndOriginsParams) error {
+	_, err := q.db.Exec(ctx, setAppURLAndOrigins,
+		arg.AppUrl,
+		arg.AllowedOrigins,
 		arg.Now,
 		arg.ID,
 		arg.ProjectID,
@@ -1688,8 +1761,35 @@ func (q *Queries) SetAuditSinkEnabled(ctx context.Context, arg SetAuditSinkEnabl
 	return i, err
 }
 
+const setProjectCustomDomain = `-- name: SetProjectCustomDomain :one
+UPDATE projects SET custom_domain = $1, updated_at = $2 WHERE id = $3 RETURNING id, slug, name, created_at, updated_at, portal_app_id, settings, own_issuer, custom_domain
+`
+
+type SetProjectCustomDomainParams struct {
+	CustomDomain *string
+	Now          time.Time
+	ID           uuid.UUID
+}
+
+func (q *Queries) SetProjectCustomDomain(ctx context.Context, arg SetProjectCustomDomainParams) (Project, error) {
+	row := q.db.QueryRow(ctx, setProjectCustomDomain, arg.CustomDomain, arg.Now, arg.ID)
+	var i Project
+	err := row.Scan(
+		&i.ID,
+		&i.Slug,
+		&i.Name,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.PortalAppID,
+		&i.Settings,
+		&i.OwnIssuer,
+		&i.CustomDomain,
+	)
+	return i, err
+}
+
 const setProjectOwnIssuer = `-- name: SetProjectOwnIssuer :one
-UPDATE projects SET own_issuer = $1, updated_at = $2 WHERE id = $3 RETURNING id, slug, name, created_at, updated_at, portal_app_id, settings, own_issuer
+UPDATE projects SET own_issuer = $1, updated_at = $2 WHERE id = $3 RETURNING id, slug, name, created_at, updated_at, portal_app_id, settings, own_issuer, custom_domain
 `
 
 type SetProjectOwnIssuerParams struct {
@@ -1710,13 +1810,14 @@ func (q *Queries) SetProjectOwnIssuer(ctx context.Context, arg SetProjectOwnIssu
 		&i.PortalAppID,
 		&i.Settings,
 		&i.OwnIssuer,
+		&i.CustomDomain,
 	)
 	return i, err
 }
 
 const setProjectPortal = `-- name: SetProjectPortal :one
 UPDATE projects SET portal_app_id = $1, updated_at = $2 WHERE id = $3
-RETURNING id, slug, name, created_at, updated_at, portal_app_id, settings, own_issuer
+RETURNING id, slug, name, created_at, updated_at, portal_app_id, settings, own_issuer, custom_domain
 `
 
 type SetProjectPortalParams struct {
@@ -1737,12 +1838,13 @@ func (q *Queries) SetProjectPortal(ctx context.Context, arg SetProjectPortalPara
 		&i.PortalAppID,
 		&i.Settings,
 		&i.OwnIssuer,
+		&i.CustomDomain,
 	)
 	return i, err
 }
 
 const setProjectSettings = `-- name: SetProjectSettings :one
-UPDATE projects SET settings = $1, updated_at = $2 WHERE id = $3 RETURNING id, slug, name, created_at, updated_at, portal_app_id, settings, own_issuer
+UPDATE projects SET settings = $1, updated_at = $2 WHERE id = $3 RETURNING id, slug, name, created_at, updated_at, portal_app_id, settings, own_issuer, custom_domain
 `
 
 type SetProjectSettingsParams struct {
@@ -1763,6 +1865,7 @@ func (q *Queries) SetProjectSettings(ctx context.Context, arg SetProjectSettings
 		&i.PortalAppID,
 		&i.Settings,
 		&i.OwnIssuer,
+		&i.CustomDomain,
 	)
 	return i, err
 }
@@ -1817,7 +1920,7 @@ UPDATE apps SET
     allowed_scopes  = COALESCE($13::text[], allowed_scopes),
     updated_at      = $14
 WHERE id = $15 AND project_id = $16
-RETURNING id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id, max_sessions, session_limit_policy, mfa_policy, audience, allowed_scopes
+RETURNING id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id, max_sessions, session_limit_policy, mfa_policy, audience, allowed_scopes, appearance
 `
 
 type UpdateAppParams struct {
@@ -1876,6 +1979,7 @@ func (q *Queries) UpdateApp(ctx context.Context, arg UpdateAppParams) (App, erro
 		&i.MfaPolicy,
 		&i.Audience,
 		&i.AllowedScopes,
+		&i.Appearance,
 	)
 	return i, err
 }
@@ -1941,7 +2045,7 @@ func (q *Queries) UpdateOAuthProvider(ctx context.Context, arg UpdateOAuthProvid
 
 const updateProject = `-- name: UpdateProject :one
 UPDATE projects SET name = COALESCE($1, name), updated_at = $2 WHERE id = $3
-RETURNING id, slug, name, created_at, updated_at, portal_app_id, settings, own_issuer
+RETURNING id, slug, name, created_at, updated_at, portal_app_id, settings, own_issuer, custom_domain
 `
 
 type UpdateProjectParams struct {
@@ -1962,6 +2066,7 @@ func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (P
 		&i.PortalAppID,
 		&i.Settings,
 		&i.OwnIssuer,
+		&i.CustomDomain,
 	)
 	return i, err
 }
@@ -2038,7 +2143,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)
 ON CONFLICT (id) DO UPDATE
 SET redirect_uris = EXCLUDED.redirect_uris, allowed_origins = EXCLUDED.allowed_origins,
     app_url = EXCLUDED.app_url, updated_at = EXCLUDED.updated_at
-RETURNING id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id, max_sessions, session_limit_policy, mfa_policy, audience, allowed_scopes
+RETURNING id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id, max_sessions, session_limit_policy, mfa_policy, audience, allowed_scopes, appearance
 `
 
 type UpsertAppParams struct {
@@ -2084,6 +2189,7 @@ func (q *Queries) UpsertApp(ctx context.Context, arg UpsertAppParams) (App, erro
 		&i.MfaPolicy,
 		&i.Audience,
 		&i.AllowedScopes,
+		&i.Appearance,
 	)
 	return i, err
 }

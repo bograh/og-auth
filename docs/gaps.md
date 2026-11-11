@@ -172,18 +172,19 @@ Severity:
   and embed `<MfaEnrollment>` in `<OAuthConsent>` (that needs a
   session-bound enrollment endpoint).
 
+## Closed
+
 ### GAP-031: Hosted pages are not brandable
 
-- **Severity:** Low
-- **PRD:** UI-3.
-- **Status:** The hosted pages (GAP-007, closed) show the project's name and
-  follow the browser's light or dark theme. There's no logo, colour, custom
-  domain per project, or translation choice.
-- **Next steps:** Store an `appearance` object on the hosted app (logo URL,
-  primary colour, locale) and pass it to `<OgAuthProvider>`. Custom domains
-  need per-project issuers (GAP-022).
-
-## Closed
+Closed in the Low-gaps work. Apps carry an `appearance` (logo, colours,
+language tag and replacement texts with `{n}` placeholders), published with
+the app's public information and applied by the hosted pages before their
+first paint; the dashboard edits it per browser app. Projects with their
+own issuer can have a custom domain: the issuer becomes that domain,
+requests are routed by Host, the domain's origin may call the API, passkeys
+accept it, and the hosted pages move there. Og-Auth still ships English
+texts only; other languages are supplied as texts. See [hosted-
+pages.md](hosted-pages.md#branding).
 
 ### GAP-022: Shared issuer and signing keys across projects
 

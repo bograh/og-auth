@@ -65,8 +65,11 @@ func (i issuers) IssuerFor(_ context.Context, p uuid.UUID) (string, uuid.UUID) {
 	return "https://auth.example.com", keys.Shared
 }
 
-func (i issuers) RingIssuer(_ context.Context, ring uuid.UUID) (string, bool) {
-	return "https://auth.example.com/p/acme", ring == i.projectID
+func (i issuers) RingIssuers(_ context.Context, ring uuid.UUID) []string {
+	if ring != i.projectID {
+		return nil
+	}
+	return []string{"https://auth.example.com/p/acme"}
 }
 
 func TestProjectIssuers(t *testing.T) {

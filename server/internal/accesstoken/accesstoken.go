@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/go-jose/go-jose/v4"
@@ -91,8 +92,9 @@ type KeySource interface {
 type Issuers interface {
 	// IssuerFor is the issuer and ring a project's tokens are signed with.
 	IssuerFor(ctx context.Context, project uuid.UUID) (issuer string, ring uuid.UUID)
-	// RingIssuer is the issuer whose tokens ring's keys sign.
-	RingIssuer(ctx context.Context, ring uuid.UUID) (string, bool)
+	// RingIssuers are the issuers whose tokens ring's keys may sign: a
+	// project's path issuer and, while it has one, its custom domain.
+	RingIssuers(ctx context.Context, ring uuid.UUID) []string
 }
 
 // Service issues and verifies access tokens.
@@ -122,15 +124,15 @@ func (s *Service) issuerFor(ctx context.Context, project uuid.UUID) (string, uui
 	return s.issuers.IssuerFor(ctx, project)
 }
 
-// ringIssuer returns the issuer ring's keys sign for.
-func (s *Service) ringIssuer(ctx context.Context, ring uuid.UUID) (string, bool) {
+// ringIssuers returns the issuers ring's keys sign for.
+func (s *Service) ringIssuers(ctx context.Context, ring uuid.UUID) []string {
 	if ring == keys.Shared {
-		return s.issuer, true
+		return []string{s.issuer}
 	}
 	if s.issuers == nil {
-		return "", false
+		return nil
 	}
-	return s.issuers.RingIssuer(ctx, ring)
+	return s.issuers.RingIssuers(ctx, ring)
 }
 
 // newSigner returns a JOSE signer for the project's ring, and its issuer.
@@ -217,10 +219,7 @@ func (s *Service) Verify(ctx context.Context, token string) (*Claims, error) {
 	}
 	// The key's ring fixes the issuer: a project's key never vouches for a
 	// token claiming another issuer.
-	issuer, ok := s.ringIssuer(ctx, ring)
-	if !ok {
-		return nil, ErrInvalid
-	}
+	allowed := s.ringIssuers(ctx, ring)
 	var wc wireClaims
 	if err := parsed.Claims(jwk.Key, &wc); err != nil {
 		return nil, ErrInvalid
@@ -229,10 +228,10 @@ func (s *Service) Verify(ctx context.Context, token string) (*Claims, error) {
 	// new tokens carry iat = tokens_valid_after, which is rounded up to the
 	// next whole second (see service.issueTokens), so iat may lead the clock
 	// by under a second. The cost is that tokens expire one second early.
-	if err := wc.ValidateWithLeeway(jwt.Expected{Issuer: issuer, Time: s.now().Add(iatLead)}, 0); err != nil {
+	if err := wc.ValidateWithLeeway(jwt.Expected{Time: s.now().Add(iatLead)}, 0); err != nil {
 		return nil, ErrInvalid
 	}
-	if wc.Expiry == nil || wc.IssuedAt == nil || len(wc.Audience) != 1 {
+	if wc.Expiry == nil || wc.IssuedAt == nil || len(wc.Audience) != 1 || !slices.Contains(allowed, wc.Issuer) {
 		return nil, ErrInvalid
 	}
 	sub, err1 := uuid.Parse(wc.Subject)

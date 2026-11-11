@@ -1532,6 +1532,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/apps/{app_id}/appearance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                app_id: components["parameters"]["AppId"];
+            };
+            cookie?: never;
+        };
+        /** Get an app's appearance */
+        get: operations["adminGetAppAppearance"];
+        /**
+         * Brand an app's sign-in pages
+         * @description Logo, colours, language and text for the hosted pages (and any
+         *     page that applies the public app's appearance). Replaces the whole
+         *     appearance. Public: anyone can read it with the app's information.
+         *     Scope `apps:write`.
+         */
+        put: operations["adminSetAppAppearance"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/project-issuer": {
         parameters: {
             query?: never;
@@ -1550,9 +1576,12 @@ export interface paths {
          * @description With `own_issuer`, the project's tokens are issued by
          *     `{public_url}/p/{slug}`, signed with a key ring of its own and
          *     published at that issuer's JWKS; the whole API is also served under
-         *     that prefix. Tokens issued before a change stay valid until they
-         *     expire, so configure resource servers for the new issuer first.
-         *     Scope `apps:write`.
+         *     that prefix. With `custom_domain` as well (TLS terminated in front
+         *     of Og-Auth, DNS pointing at it), the issuer is that domain and the
+         *     API is served there too. The request replaces both settings.
+         *     Tokens issued before a change stay valid until they expire, so
+         *     configure resource servers for the new issuer first. Scope
+         *     `apps:write`.
          */
         put: operations["adminSetProjectIssuer"];
         post?: never;
@@ -3017,10 +3046,24 @@ export interface components {
         CsrfTokenResponse: {
             csrf_token: string;
         };
+        Appearance: {
+            /** @description https URL of the logo. */
+            logo_url?: string;
+            color_primary?: string;
+            color_primary_text?: string;
+            color_background?: string;
+            /** @description Language tag (BCP 47), e.g. fr or pt-BR. */
+            locale?: string;
+            /** @description Replacement texts by key (the React SDK's strings). Texts with values use {1}, {2}… placeholders. */
+            strings?: {
+                [key: string]: string;
+            };
+        };
         PublicApp: {
             /** Format: uuid */
             id: string;
             name: string;
+            appearance?: components["schemas"]["Appearance"];
             /** @description Enabled built-in social login providers. */
             providers: components["schemas"]["ProviderType"][];
             /** @description Enabled generic OIDC providers. Start sign-in with their slug as {provider}. */
@@ -3699,6 +3742,7 @@ export interface components {
         };
         ProjectIssuer: {
             own_issuer: boolean;
+            custom_domain?: string | null;
             /** Format: uri */
             issuer: string;
             /** Format: uri */
@@ -6626,6 +6670,61 @@ export interface operations {
             422: components["responses"]["Unprocessable"];
         };
     };
+    adminGetAppAppearance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                app_id: components["parameters"]["AppId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Appearance. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Appearance"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    adminSetAppAppearance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                app_id: components["parameters"]["AppId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Appearance"];
+            };
+        };
+        responses: {
+            /** @description Appearance. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Appearance"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
     adminGetProjectIssuer: {
         parameters: {
             query?: never;
@@ -6659,6 +6758,8 @@ export interface operations {
             content: {
                 "application/json": {
                     own_issuer: boolean;
+                    /** @description A host name such as auth.acme.com; needs own_issuer. */
+                    custom_domain?: string | null;
                 };
             };
         };

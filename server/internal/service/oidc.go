@@ -722,10 +722,54 @@ type ProviderSettings struct {
 }
 
 // hostedPrefix is the start of the app URL of a hosted-pages portal.
-func (s *Service) hostedPrefix() string { return s.Config.Issuer() + "/hosted/?app=" }
+func (s *Service) hostedPrefix(ctx context.Context) string {
+	return s.hostedBase(ctx) + "/hosted/?app="
+}
 
+// hostedBase is where a project's hosted pages live: its custom domain if
+// it has one (so people see the project's own address), else the server.
+func (s *Service) hostedBase(ctx context.Context) string {
+	if pc := s.projectConf(ctx, mustProject(ctx)); pc != nil && pc.domain != "" && pc.ownIssuer {
+		return s.domainIssuerURL(pc)
+	}
+	return s.Config.Issuer()
+}
+
+// isHosted reports whether app is the project's hosted pages, wherever
+// they are served.
 func (s *Service) isHosted(app dbgen.App) bool {
-	return app.AppUrl != nil && *app.AppUrl == s.hostedPrefix()+app.ID.String()
+	return app.AppUrl != nil && strings.HasSuffix(*app.AppUrl, "/hosted/?app="+app.ID.String())
+}
+
+func originOf(raw string) string {
+	if u, err := url.Parse(raw); err == nil {
+		return u.Scheme + "://" + u.Host
+	}
+	return raw
+}
+
+// moveHostedPages points the project's hosted pages at its current base
+// (custom domain or server), after a domain change.
+func (s *Service) moveHostedPages(ctx context.Context, t *txScope, project uuid.UUID) error {
+	apps, err := t.q.ListApps(ctx, project)
+	if err != nil {
+		return err
+	}
+	base := s.hostedBase(ctx)
+	for _, a := range apps {
+		if !s.isHosted(a) {
+			continue
+		}
+		appURL := base + "/hosted/?app=" + a.ID.String()
+		origins := []string{originOf(base)}
+		if o := originOf(s.Config.Issuer()); o != origins[0] {
+			origins = append(origins, o)
+		}
+		if err := t.q.SetAppURLAndOrigins(ctx, dbgen.SetAppURLAndOriginsParams{ID: a.ID, ProjectID: project, AppUrl: &appURL, AllowedOrigins: origins, Now: s.now()}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // enableHostedPages makes Og-Auth's hosted pages the project's portal,
@@ -744,12 +788,9 @@ func (s *Service) enableHostedPages(ctx context.Context, meta RequestMeta, actor
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("service: load project: %w", err)
 	}
-	origin := s.Config.Issuer()
-	if u, err := url.Parse(origin); err == nil {
-		origin = u.Scheme + "://" + u.Host
-	}
+	origin := originOf(s.hostedBase(ctx))
 	id := newID()
-	appURL := s.hostedPrefix() + id.String()
+	appURL := s.hostedPrefix(ctx) + id.String()
 	app, err := s.q.CreateApp(ctx, dbgen.CreateAppParams{ProjectID: project,
 		ID: id, Name: proj.Name, Type: "spa", RedirectUris: []string{}, AllowedOrigins: []string{origin},
 		TokenSettings: []byte("{}"), AppUrl: &appURL, AllowedScopes: []string{}, Now: s.now(),

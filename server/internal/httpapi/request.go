@@ -366,6 +366,15 @@ type originCache struct {
 	fetched time.Time
 }
 
+// projectOrigin reports whether origin is the custom domain the request
+// arrived on (its hosted pages calling the API).
+func (s *Server) projectOrigin(r *http.Request, origin string) bool {
+	if _, ok := issuerProject(r); !ok {
+		return false
+	}
+	return origin == s.deps.Service.IssuerOrigin(r.Context())
+}
+
 // originAllowed reports whether origin is this server's own origin or one
 // an app has allow-listed. Matching is exact (SEC-9).
 func (s *Server) originAllowed(ctx context.Context, origin string) bool {
@@ -410,7 +419,7 @@ func (s *Server) cors(next http.Handler) http.Handler {
 			// Keys, discovery and the OIDC protocol endpoints never use
 			// cookies: any origin may call them, without credentials.
 			h.Set("Access-Control-Allow-Origin", "*")
-		case s.originAllowed(r.Context(), origin):
+		case s.originAllowed(r.Context(), origin) || s.projectOrigin(r, origin):
 			h.Set("Access-Control-Allow-Origin", origin)
 			h.Set("Access-Control-Allow-Credentials", "true")
 			h.Set("Access-Control-Expose-Headers", "X-Request-Id, Retry-After")

@@ -1871,6 +1871,49 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/Unprocessable" }
 
+  /v1/admin/apps/{app_id}/appearance:
+    parameters:
+      - $ref: "#/components/parameters/AppId"
+    get:
+      tags: [admin-config]
+      operationId: adminGetAppAppearance
+      summary: Get an app's appearance
+      security: *adminSecurity
+      responses:
+        "200":
+          description: Appearance.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Appearance" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      tags: [admin-config]
+      operationId: adminSetAppAppearance
+      summary: Brand an app's sign-in pages
+      description: |
+        Logo, colours, language and text for the hosted pages (and any
+        page that applies the public app's appearance). Replaces the whole
+        appearance. Public: anyone can read it with the app's information.
+        Scope `apps:write`.
+      security: *adminSecurity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Appearance" }
+      responses:
+        "200":
+          description: Appearance.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Appearance" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
   /v1/admin/project-issuer:
     get:
       tags: [admin-config]
@@ -1896,9 +1939,12 @@ paths:
         With `own_issuer`, the project's tokens are issued by
         `{public_url}/p/{slug}`, signed with a key ring of its own and
         published at that issuer's JWKS; the whole API is also served under
-        that prefix. Tokens issued before a change stay valid until they
-        expire, so configure resource servers for the new issuer first.
-        Scope `apps:write`.
+        that prefix. With `custom_domain` as well (TLS terminated in front
+        of Og-Auth, DNS pointing at it), the issuer is that domain and the
+        API is served there too. The request replaces both settings.
+        Tokens issued before a change stay valid until they expire, so
+        configure resource servers for the new issuer first. Scope
+        `apps:write`.
       security: *adminSecurity
       requestBody:
         required: true
@@ -1909,6 +1955,7 @@ paths:
               required: [own_issuer]
               properties:
                 own_issuer: { type: boolean }
+                custom_domain: { type: [string, "null"], maxLength: 253, description: "A host name such as auth.acme.com; needs own_issuer." }
       responses:
         "200":
           description: Issuer.
@@ -4172,12 +4219,27 @@ components:
       required: [csrf_token]
       properties:
         csrf_token: { type: string }
+    Appearance:
+      type: object
+      additionalProperties: false
+      properties:
+        logo_url: { type: string, maxLength: 2048, description: https URL of the logo. }
+        color_primary: { type: string, pattern: "^#[0-9a-fA-F]{6}$" }
+        color_primary_text: { type: string, pattern: "^#[0-9a-fA-F]{6}$" }
+        color_background: { type: string, pattern: "^#[0-9a-fA-F]{6}$" }
+        locale: { type: string, maxLength: 35, description: "Language tag (BCP 47), e.g. fr or pt-BR." }
+        strings:
+          type: object
+          maxProperties: 200
+          additionalProperties: { type: string, maxLength: 500 }
+          description: "Replacement texts by key (the React SDK's strings). Texts with values use {1}, {2}… placeholders."
     PublicApp:
       type: object
       required: [id, name, providers]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
+        appearance: { $ref: "#/components/schemas/Appearance" }
         providers:
           type: array
           description: Enabled built-in social login providers.
@@ -5081,6 +5143,7 @@ components:
       required: [own_issuer, issuer, discovery_url, jwks_url]
       properties:
         own_issuer: { type: boolean }
+        custom_domain: { type: [string, "null"] }
         issuer: { type: string, format: uri }
         discovery_url: { type: string, format: uri }
         jwks_url: { type: string, format: uri }

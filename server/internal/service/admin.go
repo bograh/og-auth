@@ -1244,6 +1244,7 @@ type PublicApp struct {
 	Providers []string
 	// OIDCProviders are generic providers: slug and name.
 	OIDCProviders [][2]string
+	Appearance    Appearance
 }
 
 // GetPublicApp returns an app's name and enabled social providers.
@@ -1259,6 +1260,7 @@ func (s *Service) GetPublicApp(ctx context.Context, id uuid.UUID) (*PublicApp, e
 		return nil, fmt.Errorf("service: list providers: %w", err)
 	}
 	out := &PublicApp{ID: app.ID, Name: app.Name, Providers: []string{}}
+	_ = json.Unmarshal(app.Appearance, &out.Appearance)
 	for _, p := range providers {
 		switch {
 		case !p.Enabled:

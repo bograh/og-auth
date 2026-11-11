@@ -6,6 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test } from "vitest";
 
 import { HostedApp } from "./App";
+import { toBrand } from "./brand";
 
 let server: FakeOgAuth;
 
@@ -47,4 +48,22 @@ test("signed in without a request: the account page", async () => {
   server.cookie = true;
   renderApp();
   expect(await screen.findByRole("heading", { name: "Your account" })).toBeInTheDocument();
+});
+
+test("branded: logo, colours, language and the app's own texts", async () => {
+  const brand = toBrand({
+    logo_url: "https://cdn.acme.example/logo.svg", color_primary: "#1d4ed8", locale: "fr",
+    strings: { signInTitle: "Connexion", continueWith: "Continuer avec {1}", notAKey: "ignored" },
+  });
+  const client = createOgAuth({ issuer: server.issuer, appId: server.appId, fetch: server.fetch });
+  render(
+    <OgAuthProvider client={client} appearance={brand.appearance} localization={brand.localization}>
+      <HostedApp brand={brand} />
+    </OgAuthProvider>,
+  );
+  expect(await screen.findByRole("heading", { name: "Connexion" })).toBeInTheDocument();
+  expect(screen.getByRole("img")).toHaveAttribute("src", "https://cdn.acme.example/logo.svg");
+  await waitFor(() => expect(document.documentElement.lang).toBe("fr"));
+  expect(brand.localization.continueWith?.("Google")).toBe("Continuer avec Google");
+  expect(document.querySelector(".ogauth-root")?.getAttribute("style")).toContain("#1d4ed8");
 });

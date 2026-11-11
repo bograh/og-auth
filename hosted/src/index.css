@@ -1,12 +1,12 @@
 :root {
   color-scheme: light dark;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-  background: #f5f6f8;
+  background: var(--hosted-background, #f5f6f8);
   color: #111827;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    background: #0f1115;
+    background: var(--hosted-background, #0f1115);
     color: #e5e7eb;
   }
 }
@@ -34,4 +34,10 @@ main {
   align-items: center;
   margin-bottom: 16px;
   gap: 12px;
+}
+.hosted-logo {
+  display: block;
+  max-height: 48px;
+  max-width: 200px;
+  margin: 0 auto 12px;
 }

@@ -28,8 +28,17 @@ func issuerProject(r *http.Request) (uuid.UUID, bool) {
 // token must belong to it. Other slugs are not found.
 func (s *Server) issuerPrefix(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.deps.Service == nil {
+			next.ServeHTTP(w, r)
+			return
+		}
+		// A project's custom domain: the whole host is the project's.
+		if id, ok := s.deps.Service.DomainProject(r.Context(), r.Host); ok {
+			next.ServeHTTP(w, r.WithContext(context.WithValue(service.WithProject(r.Context(), id), issuerProjectKey{}, id)))
+			return
+		}
 		m := issuerPathRE.FindStringSubmatch(r.URL.Path)
-		if m == nil || s.deps.Service == nil {
+		if m == nil {
 			next.ServeHTTP(w, r)
 			return
 		}

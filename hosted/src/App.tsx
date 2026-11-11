@@ -1,6 +1,8 @@
 import { OAuthConsent, SignedIn, SignedOut, SignIn, SignUp, UserButton, UserProfile, useOgAuth } from "@og-auth/react";
 import { useEffect, useState } from "react";
 
+import type { Brand } from "./brand";
+
 // "#sign-up" switches to the sign-up form; links in the forms use it.
 function useHashMode(): "sign-in" | "sign-up" {
   const read = (): "sign-in" | "sign-up" => (window.location.hash === "#sign-up" ? "sign-up" : "sign-in");
@@ -23,8 +25,12 @@ function SignInOrUp() {
  * and consent; otherwise the person can sign in, sign up, reset their
  * password from the emailed link, and manage their account.
  */
-export function HostedApp() {
+export function HostedApp({ brand }: { brand?: Brand }) {
   const client = useOgAuth();
+  useEffect(() => {
+    if (brand?.locale) document.documentElement.lang = brand.locale;
+    if (brand?.background) document.documentElement.style.setProperty("--hosted-background", brand.background);
+  }, [brand]);
   const [name, setName] = useState("");
   // Decided once, from the URL as it arrived (the SDK then removes og_*), so
   // the page doesn't swap forms while the request is being picked up.
@@ -46,6 +52,7 @@ export function HostedApp() {
 
   return (
     <>
+      {brand?.logo && <img className="hosted-logo" src={brand.logo} alt={name || "Logo"} />}
       {name && <p className="hosted-title">{name}</p>}
       {authorizing ? (
         <OAuthConsent signIn={<SignInOrUp />} />

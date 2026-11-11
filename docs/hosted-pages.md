@@ -43,5 +43,38 @@ project's name at the top, and follow the browser's light or dark setting.
 They are served with a strict Content Security Policy (scripts and API
 calls from Og-Auth's own origin only, no framing) and `no-referrer`.
 
-Branding beyond the name (logo, colours) is not configurable yet; see
-GAP-031 in [gaps.md](gaps.md).
+## Branding
+
+Give the hosted pages' app an appearance (Apps → Appearance, or
+`PUT /v1/admin/apps/{id}/appearance`):
+
+| Field | Effect |
+|---|---|
+| `logo_url` | An https image shown above the forms. |
+| `color_primary`, `color_primary_text` | Button colour and its text, as `#rrggbb`. |
+| `color_background` | The page background. |
+| `locale` | The page's language tag, such as `fr`. |
+| `strings` | Replacement texts by key, the same keys as the React SDK's `localization` (for example `signInTitle`). Texts with values use `{1}`, `{2}`…: `"continueWith": "Continuer avec {1}"`. |
+
+The appearance is public: it comes with the app's public information
+(`GET /v1/apps/{id}`), so your own pages can apply it too. Unknown text
+keys are ignored. Og-Auth ships English texts only, so for another
+language supply every text you use.
+
+## Custom domains
+
+A project with [its own issuer](projects.md#a-projects-own-issuer) can be
+served on a domain of its own, such as `auth.acme.com`. Its issuer then
+becomes `https://auth.acme.com` and the whole API answers there.
+
+1. Point the domain's DNS at Og-Auth, and terminate TLS for it in front of
+   Og-Auth (your ingress or load balancer), passing the `Host` header
+   through.
+2. Set it under Settings → Token issuer, or
+   `PUT /v1/admin/project-issuer {"own_issuer": true, "custom_domain": "auth.acme.com"}`.
+
+The hosted pages move to the domain, so people see the project's own
+address, and passkeys can use the domain (set `webauthn_rp_id` in the
+[project settings](projects.md#project-settings)). Tokens issued under the
+project's `/p/{slug}` issuer stay valid until they expire. Each domain
+belongs to one project.

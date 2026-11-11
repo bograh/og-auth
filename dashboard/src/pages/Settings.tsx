@@ -58,6 +58,7 @@ export function SettingsPage() {
 
 interface Issuer {
   own_issuer: boolean;
+  custom_domain?: string | null;
   issuer: string;
   discovery_url: string;
   jwks_url: string;
@@ -69,10 +70,16 @@ function IssuerCard() {
   const can = useCan();
   const qc = useQueryClient();
   const issuer = useQuery({ queryKey: ["project-issuer"], queryFn: () => api<Issuer>("/project-issuer") });
-  const set = (own: boolean) =>
-    api<Issuer>("/project-issuer", { method: "PUT", body: { own_issuer: own } }).then((v) => qc.setQueryData(["project-issuer"], v));
+  const set = (own: boolean, domain: string | null) =>
+    api<Issuer>("/project-issuer", { method: "PUT", body: { own_issuer: own, custom_domain: domain } }).then((v) => qc.setQueryData(["project-issuer"], v));
   const v = issuer.data;
   if (!v) return null;
+  return <IssuerDetails v={v} canWrite={can("apps:write")} set={set} />;
+}
+
+function IssuerDetails({ v, canWrite, set }: { v: Issuer; canWrite: boolean; set: (own: boolean, domain: string | null) => Promise<unknown> }) {
+  const [domain, setDomain] = useState(v.custom_domain ?? "");
+  const [error, setError] = useState("");
   return (
     <div className="mt-6">
       <Card title="Token issuer">
@@ -90,7 +97,14 @@ function IssuerCard() {
             <p className="mb-1 font-medium">JWKS</p>
             <Copyable value={v.jwks_url} label="JWKS URL" />
           </div>
-          {can("apps:write") && (
+          {canWrite && v.own_issuer && (
+            <form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); setError(""); set(true, domain.trim() || null).catch((err: unknown) => setError(errorMessage(err))); }}>
+              <TextField className="flex-1" label="Custom domain" hint="Point its DNS at this server and terminate TLS for it first." placeholder="auth.acme.com" value={domain} onChange={(e) => setDomain(e.target.value)} />
+              <Button type="submit">Save domain</Button>
+            </form>
+          )}
+          <ErrorNote>{error}</ErrorNote>
+          {canWrite && (
             <div>
               <ConfirmButton
                 variant="secondary"
@@ -98,7 +112,7 @@ function IssuerCard() {
                 title={v.own_issuer ? "Go back to the shared issuer?" : "Give this project its own issuer?"}
                 body="New tokens will carry the new issuer. Tokens already issued keep working until they expire. Point your APIs' SDKs at the new issuer first, or they will refuse the new tokens."
                 confirmLabel="Change issuer"
-                onConfirm={() => set(!v.own_issuer)}
+                onConfirm={() => set(!v.own_issuer, null)}
               />
             </div>
           )}

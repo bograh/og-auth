@@ -1149,7 +1149,8 @@ func (s *Server) AdminSetProjectIssuer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		OwnIssuer *bool `json:"own_issuer"`
+		OwnIssuer    *bool   `json:"own_issuer"`
+		CustomDomain *string `json:"custom_domain"`
 	}
 	if !s.decode(w, r, &req) {
 		return
@@ -1158,10 +1159,41 @@ func (s *Server) AdminSetProjectIssuer(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, &service.Error{Status: http.StatusUnprocessableEntity, Code: "validation_failed", Detail: "own_issuer is required."})
 		return
 	}
-	v, err := s.deps.Service.AdminSetOwnIssuer(r.Context(), s.meta(r), a.Actor, *req.OwnIssuer)
+	v, err := s.deps.Service.AdminSetOwnIssuer(r.Context(), s.meta(r), a.Actor, *req.OwnIssuer, req.CustomDomain)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, v)
+}
+
+// AdminGetAppAppearance handles GET /v1/admin/apps/{app_id}/appearance.
+func (s *Server) AdminGetAppAppearance(w http.ResponseWriter, r *http.Request, id api.AppId) {
+	if _, ok := s.admin(w, r, service.ScopeAppsRead); !ok {
+		return
+	}
+	a, err := s.deps.Service.AdminGetAppAppearance(r.Context(), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, a)
+}
+
+// AdminSetAppAppearance handles PUT /v1/admin/apps/{app_id}/appearance.
+func (s *Server) AdminSetAppAppearance(w http.ResponseWriter, r *http.Request, id api.AppId) {
+	a, ok := s.admin(w, r, service.ScopeAppsWrite)
+	if !ok {
+		return
+	}
+	var in service.Appearance
+	if !s.decode(w, r, &in) {
+		return
+	}
+	out, err := s.deps.Service.AdminSetAppAppearance(r.Context(), s.meta(r), a.Actor, id, in)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
 }

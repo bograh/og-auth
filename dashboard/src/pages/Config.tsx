@@ -5,6 +5,8 @@ import { useState, type FormEvent } from "react";
 import { adminApi, ALL_SCOPES, DASHBOARD_APP_ID, errorMessage, formatDate, type ApiKey, type App, type OAuthProvider } from "../api";
 import { Badge, Button, Card, cell, ConfirmButton, Copyable, Dialog, Empty, ErrorNote, PageHeader, Table, TextArea, TextField } from "../ui";
 
+import { AppearanceButton } from "./Appearance";
+
 const lines = (s: string) => s.split("\n").map((l) => l.trim()).filter(Boolean);
 
 const appTypes: Record<string, string> = {
@@ -248,6 +250,7 @@ export function AppsPage() {
               <div className="flex items-center gap-2">
                 <Badge>{appTypes[a.type] ?? a.type}</Badge>
                 {(a.type === "oidc" || a.type === "m2m") && <ClientSecretButton app={a} />}
+                {(a.type === "spa" || a.type === "web") && <AppearanceButton app={a} />}
                 <Button onClick={() => setEditing(a)}>Edit</Button>
                 {a.id !== DASHBOARD_APP_ID && (
                   <ConfirmButton

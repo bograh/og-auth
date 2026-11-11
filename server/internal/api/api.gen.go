@@ -1165,6 +1165,22 @@ type AppUpdateMfaPolicy string
 // AppUpdateSessionLimitPolicy At the limit, sign the oldest session out, or refuse the new sign-in.
 type AppUpdateSessionLimitPolicy string
 
+// Appearance defines model for Appearance.
+type Appearance struct {
+	ColorBackground  *string `json:"color_background,omitempty"`
+	ColorPrimary     *string `json:"color_primary,omitempty"`
+	ColorPrimaryText *string `json:"color_primary_text,omitempty"`
+
+	// Locale Language tag (BCP 47), e.g. fr or pt-BR.
+	Locale *string `json:"locale,omitempty"`
+
+	// LogoUrl https URL of the logo.
+	LogoUrl *string `json:"logo_url,omitempty"`
+
+	// Strings Replacement texts by key (the React SDK's strings). Texts with values use {1}, {2}… placeholders.
+	Strings *map[string]string `json:"strings,omitempty"`
+}
+
 // AuditEvent defines model for AuditEvent.
 type AuditEvent struct {
 	// Action Examples: session.revoked
@@ -2018,10 +2034,11 @@ type ProjectInput struct {
 
 // ProjectIssuer defines model for ProjectIssuer.
 type ProjectIssuer struct {
-	DiscoveryUrl string `json:"discovery_url"`
-	Issuer       string `json:"issuer"`
-	JwksUrl      string `json:"jwks_url"`
-	OwnIssuer    bool   `json:"own_issuer"`
+	CustomDomain *string `json:"custom_domain,omitempty"`
+	DiscoveryUrl string  `json:"discovery_url"`
+	Issuer       string  `json:"issuer"`
+	JwksUrl      string  `json:"jwks_url"`
+	OwnIssuer    bool    `json:"own_issuer"`
 }
 
 // ProjectList defines model for ProjectList.
@@ -2119,8 +2136,9 @@ type ProviderUpdate struct {
 
 // PublicApp defines model for PublicApp.
 type PublicApp struct {
-	Id   openapi_types.UUID `json:"id"`
-	Name string             `json:"name"`
+	Appearance *Appearance        `json:"appearance,omitempty"`
+	Id         openapi_types.UUID `json:"id"`
+	Name       string             `json:"name"`
 
 	// OidcProviders Enabled generic OIDC providers. Start sign-in with their slug as {provider}.
 	OidcProviders *[]struct {
@@ -2794,7 +2812,9 @@ type AdminListOrgsParams struct {
 
 // AdminSetProjectIssuerJSONBody defines parameters for AdminSetProjectIssuer.
 type AdminSetProjectIssuerJSONBody struct {
-	OwnIssuer bool `json:"own_issuer"`
+	// CustomDomain A host name such as auth.acme.com; needs own_issuer.
+	CustomDomain *string `json:"custom_domain,omitempty"`
+	OwnIssuer    bool    `json:"own_issuer"`
 }
 
 // AdminCreateProviderParams defines parameters for AdminCreateProvider.
@@ -3009,6 +3029,9 @@ type AdminCreateAppJSONRequestBody = AppInput
 
 // AdminUpdateAppJSONRequestBody defines body for AdminUpdateApp for application/json ContentType.
 type AdminUpdateAppJSONRequestBody = AppUpdate
+
+// AdminSetAppAppearanceJSONRequestBody defines body for AdminSetAppAppearance for application/json ContentType.
+type AdminSetAppAppearanceJSONRequestBody = Appearance
 
 // AdminCreateAuditSinkJSONRequestBody defines body for AdminCreateAuditSink for application/json ContentType.
 type AdminCreateAuditSinkJSONRequestBody = AuditSinkInput
@@ -4127,6 +4150,12 @@ type ServerInterface interface {
 	// AdminUpdateApp Update an app
 	// (PATCH /v1/admin/apps/{app_id})
 	AdminUpdateApp(w http.ResponseWriter, r *http.Request, appId AppId)
+	// AdminGetAppAppearance Get an app's appearance
+	// (GET /v1/admin/apps/{app_id}/appearance)
+	AdminGetAppAppearance(w http.ResponseWriter, r *http.Request, appId AppId)
+	// AdminSetAppAppearance Brand an app's sign-in pages
+	// (PUT /v1/admin/apps/{app_id}/appearance)
+	AdminSetAppAppearance(w http.ResponseWriter, r *http.Request, appId AppId)
 	// AdminRotateClientSecret Issue a relying party a new client secret
 	// (POST /v1/admin/apps/{app_id}/client-secret)
 	AdminRotateClientSecret(w http.ResponseWriter, r *http.Request, appId AppId)
@@ -4796,6 +4825,18 @@ func (_ Unimplemented) AdminGetApp(w http.ResponseWriter, r *http.Request, appId
 // AdminUpdateApp Update an app
 // (PATCH /v1/admin/apps/{app_id})
 func (_ Unimplemented) AdminUpdateApp(w http.ResponseWriter, r *http.Request, appId AppId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminGetAppAppearance Get an app's appearance
+// (GET /v1/admin/apps/{app_id}/appearance)
+func (_ Unimplemented) AdminGetAppAppearance(w http.ResponseWriter, r *http.Request, appId AppId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminSetAppAppearance Brand an app's sign-in pages
+// (PUT /v1/admin/apps/{app_id}/appearance)
+func (_ Unimplemented) AdminSetAppAppearance(w http.ResponseWriter, r *http.Request, appId AppId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -6699,6 +6740,58 @@ func (siw *ServerInterfaceWrapper) AdminUpdateApp(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AdminUpdateApp(w, r, appId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminGetAppAppearance operation middleware
+func (siw *ServerInterfaceWrapper) AdminGetAppAppearance(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "app_id" -------------
+	var appId AppId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "app_id", chi.URLParam(r, "app_id"), &appId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "app_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminGetAppAppearance(w, r, appId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminSetAppAppearance operation middleware
+func (siw *ServerInterfaceWrapper) AdminSetAppAppearance(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "app_id" -------------
+	var appId AppId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "app_id", chi.URLParam(r, "app_id"), &appId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "app_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminSetAppAppearance(w, r, appId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -10586,6 +10679,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/admin/users/import", wrapper.AdminImportUsers)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/admin/apps/{app_id}/appearance", wrapper.AdminGetAppAppearance)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/v1/admin/apps/{app_id}/appearance", wrapper.AdminSetAppAppearance)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/admin/project-issuer", wrapper.AdminGetProjectIssuer)
