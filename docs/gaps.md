@@ -93,17 +93,6 @@ Severity:
   needs a client secret signed as a JWT, and its name is only sent on the
   first sign-in.
 
-### GAP-009: No client credentials grant
-
-- **Severity:** Medium
-- **PRD:** M2M-2.
-- **Status:** Service-to-service calls use Admin API keys. There is no
-  OAuth 2.0 client credentials flow for scoped service tokens.
-- **Next steps:** Add machine clients (an ID plus a hashed secret, with
-  allowed scopes and audience) and `POST /oauth/token` with
-  `grant_type=client_credentials`. Issue short-lived JWTs with no `sid`,
-  verified by the same SDK verifier.
-
 ### GAP-011: Email goes through SMTP only
 
 - **Severity:** Low
@@ -401,6 +390,17 @@ Severity:
   session-bound enrollment endpoint).
 
 ## Closed
+
+### GAP-009: No client credentials grant
+
+Closed in the Medium-gaps work, milestone 1. Machine apps (type `m2m`)
+have a client secret, an audience and allowed scopes, and use
+`grant_type=client_credentials` at `/oauth2/token`. Tokens have no `sid`,
+and the Go, Node and Python verifiers accept them only with an explicit
+opt-in. The Go SDK has a caching `ClientCredentials` token source. See
+[machine-to-machine.md](machine-to-machine.md). Not done: one audience per
+app (no RFC 8707 `resource` parameter), no revocation of individual machine
+tokens, and no `private_key_jwt` client authentication.
 
 ### GAP-006: No MFA enforcement policies
 

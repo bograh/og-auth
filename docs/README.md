@@ -16,6 +16,7 @@ later; the site generator is still to be chosen.
 | [Single sign-on](sso.md) | SAML 2.0 connections to enterprise identity providers |
 | [Organizations and roles](organizations.md) | Multi-tenancy, RBAC, token claims, invitations |
 | [Two-step verification policies](mfa-policies.md) | Requiring MFA per app, role or organization |
+| [Machine-to-machine](machine-to-machine.md) | Client credentials tokens for services calling your APIs |
 | [Webhooks](webhooks.md) | Events, signatures, delivery guarantees |
 | [Hooks](hooks.md) | pre_sign_up and pre_token callouts; session limits |
 | [Audit streaming](audit-streaming.md) | The audit log to a SIEM, over HTTP or into S3 |

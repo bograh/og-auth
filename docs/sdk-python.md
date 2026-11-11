@@ -103,3 +103,7 @@ issuer = FakeIssuer()
 verifier = issuer.verifier("app-1")
 token = issuer.token(sub="user-1", roles=["admin"])
 ```
+
+## Machine tokens
+
+To accept client credentials tokens from services, turn on `accept_machine_tokens` and check scopes (`require_scope`, `Claims.has_scope`). See [machine-to-machine.md](machine-to-machine.md).

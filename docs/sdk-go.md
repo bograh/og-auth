@@ -157,3 +157,10 @@ On a laptop (go test -bench):
 The PRD target is < 50 µs p99. Busy APIs see mostly repeat tokens, but a
 cold token is slower than the target on this hardware. This is tracked as a
 known gap.
+
+## Machine tokens
+
+To accept client credentials tokens from services, set
+`AcceptMachineTokens` and check scopes with `RequireScope` (or
+`ScopeCheck` for gRPC). To get such tokens, use `ogauth.ClientCredentials`.
+See [machine-to-machine.md](machine-to-machine.md).

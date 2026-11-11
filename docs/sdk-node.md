@@ -55,3 +55,7 @@ Idempotency-Key across all retries.
 
 `verifyWebhook(secret, signatureHeader, rawBody)` returns the event or
 throws. See [webhooks.md](webhooks.md).
+
+## Machine tokens
+
+To accept client credentials tokens from services, turn on `acceptMachineTokens` and check scopes (`requireScope`). See [machine-to-machine.md](machine-to-machine.md).
