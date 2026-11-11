@@ -195,6 +195,8 @@ export class FakeOgAuth {
       case "POST /v1/me/mfa/totp/f-totp/confirm":
         if (body?.["code"] !== "123456") return problem(400, "invalid_mfa_code", "That code is incorrect. Check your authenticator app and try again.");
         this.user.mfa_enabled = true;
+        // As on the server: the session is now two-step verified.
+        if (this.authorization) this.authorization = { ...this.authorization, mfa_required: false };
         this.factors.push({ id: "f-totp", type: "totp", name: "Phone", verified: true, created_at: "2026-11-10T12:00:00Z" });
         return json(200, { factor: this.factors.at(-1), recovery_codes: ["aaaa-bbbb-cccc-dddd", "eeee-ffff-gggg-hhhh"] });
       case "GET /v1/me/identities":

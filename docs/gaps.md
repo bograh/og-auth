@@ -95,26 +95,18 @@ Severity:
   5. Add an S3 signature test against a server that checks SigV4
      (SeaweedFS with identities).
 
+## Closed
+
 ### GAP-030: MFA policy follow-ups
 
-- **Severity:** Low
-- **PRD:** AUTH-11.
-- **Status:** Policies per app, role and organization work (see
-  [mfa-policies.md](mfa-policies.md)). The following are missing:
-  - **Enrollment uses an authenticator app only.** Users who must enroll
-    during sign-in can't choose a passkey at that step. They can add one
-    afterwards.
-  - **No inline enrollment for relying parties.** When a relying party's
-    policy applies and the portal session isn't two-step verified, the
-    consent screen asks the user to turn it on in their account settings,
-    then try again.
-  - **Changes apply at the next refresh, not at once.** Access tokens that
-    were already issued stay valid for their lifetime.
-- **Next steps:** Offer passkey registration with the enrollment token,
-  and embed `<MfaEnrollment>` in `<OAuthConsent>` (that needs a
-  session-bound enrollment endpoint).
-
-## Closed
+Closed in the Low-gaps work. Required enrollment at sign-in can register a
+passkey instead of an authenticator app (`/v1/mfa/enrollment/passkey`,
+offered by `<SignIn>`). `<OAuthConsent>` lets the user set up two-step
+verification in place: confirming an authenticator, or now registering a
+passkey, makes the current session two-step verified. Policies apply at
+once: turning one on, or granting a role or membership it covers, revokes
+the affected unverified sessions (audited as `mfa.policy_enforced`). See
+[mfa-policies.md](mfa-policies.md).
 
 ### GAP-027: SCIM gaps
 

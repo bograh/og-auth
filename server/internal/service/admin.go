@@ -790,6 +790,9 @@ func (s *Service) AdminUpdateApp(ctx context.Context, meta RequestMeta, actor Ac
 		return dbgen.App{}, fmt.Errorf("service: update app: %w", err)
 	}
 	s.audit(ctx, meta, auditEntry{Actor: actor, Action: "app.updated", TargetType: "app", TargetID: id.String()})
+	if in.MFAPolicy != nil && *in.MFAPolicy == MFAPolicyRequired {
+		s.enforceMFAPolicies(ctx, meta, actor, nil)
+	}
 	return app, nil
 }
 

@@ -153,6 +153,10 @@ func (s *Service) BeginPasskeyRegistration(ctx context.Context, p *Principal, na
 	if err := forbidImpersonation(p); err != nil {
 		return nil, err
 	}
+	return s.beginPasskeyRegistration(ctx, p.User, name)
+}
+
+func (s *Service) beginPasskeyRegistration(ctx context.Context, user dbgen.User, name string) (*PasskeyOptions, error) {
 	if len(name) > 100 {
 		return nil, validationError(FieldError{Field: "name", Message: "That name is too long."})
 	}
@@ -160,7 +164,7 @@ func (s *Service) BeginPasskeyRegistration(ctx context.Context, p *Principal, na
 	if err != nil {
 		return nil, err
 	}
-	wu, rows, err := s.loadWebAuthnUser(ctx, s.q, p.User)
+	wu, rows, err := s.loadWebAuthnUser(ctx, s.q, user)
 	if err != nil {
 		return nil, err
 	}
@@ -171,7 +175,7 @@ func (s *Service) BeginPasskeyRegistration(ctx context.Context, p *Principal, na
 	if err != nil {
 		return nil, fmt.Errorf("service: begin registration: %w", err)
 	}
-	id, err := s.saveChallenge(ctx, webauthnState{Purpose: purposeRegister, UserID: &p.User.ID, Name: name, Session: *session})
+	id, err := s.saveChallenge(ctx, webauthnState{Purpose: purposeRegister, UserID: &user.ID, Name: name, Session: *session})
 	if err != nil {
 		return nil, err
 	}
@@ -184,22 +188,44 @@ func (s *Service) FinishPasskeyRegistration(ctx context.Context, meta RequestMet
 	if err := forbidImpersonation(p); err != nil {
 		return dbgen.MfaFactor{}, nil, err
 	}
+	var factor dbgen.MfaFactor
+	var recovery []string
+	err := s.inTx(ctx, func(t *txScope) (err error) {
+		if factor, recovery, err = s.finishPasskeyRegistrationTx(ctx, t, meta, p.User, challengeID, response); err != nil {
+			return err
+		}
+		// A user-verified passkey was just created and used: this session
+		// now counts as two-step verified, as after confirming a TOTP app.
+		amr := slices.Clone(p.Session.Amr)
+		for _, m := range []string{amrMFA, amrHardwareKey} {
+			if !slices.Contains(amr, m) {
+				amr = append(amr, m)
+			}
+		}
+		return t.q.SetSessionAmr(ctx, dbgen.SetSessionAmrParams{ID: p.Session.ID, Amr: amr})
+	})
+	return factor, recovery, err
+}
+
+// finishPasskeyRegistrationTx verifies a registration response and stores
+// the passkey for user.
+func (s *Service) finishPasskeyRegistrationTx(ctx context.Context, t *txScope, meta RequestMeta, user dbgen.User, challengeID string, response json.RawMessage) (dbgen.MfaFactor, []string, error) {
 	st, err := s.takeChallenge(ctx, challengeID, purposeRegister)
-	if err != nil || st.UserID == nil || *st.UserID != p.User.ID {
+	if err != nil || st.UserID == nil || *st.UserID != user.ID {
 		return dbgen.MfaFactor{}, nil, errPasskeyFailed
 	}
 	parsed, err := protocol.ParseCredentialCreationResponseBytes(response)
 	if err != nil {
 		return dbgen.MfaFactor{}, nil, errPasskeyFailed
 	}
-	rp, err := s.relyingParty(ctx, s.q)
+	rp, err := s.relyingParty(ctx, t.q)
 	if err != nil {
 		return dbgen.MfaFactor{}, nil, err
 	}
 	var factor dbgen.MfaFactor
 	var recovery []string
-	err = s.inTx(ctx, func(t *txScope) error {
-		wu, _, err := s.loadWebAuthnUser(ctx, t.q, p.User)
+	err = func() error {
+		wu, _, err := s.loadWebAuthnUser(ctx, t.q, user)
 		if err != nil {
 			return err
 		}
@@ -207,7 +233,7 @@ func (s *Service) FinishPasskeyRegistration(ctx context.Context, meta RequestMet
 		if err != nil {
 			return errPasskeyFailed
 		}
-		before, err := t.q.CountSecondFactors(ctx, p.User.ID)
+		before, err := t.q.CountSecondFactors(ctx, user.ID)
 		if err != nil {
 			return fmt.Errorf("service: count factors: %w", err)
 		}
@@ -217,7 +243,7 @@ func (s *Service) FinishPasskeyRegistration(ctx context.Context, meta RequestMet
 			name = "Passkey"
 		}
 		factor, err = t.q.CreatePasskey(ctx, dbgen.CreatePasskeyParams{
-			ID: newID(), UserID: p.User.ID, PublicKey: record, CredentialID: cred.ID,
+			ID: newID(), UserID: user.ID, PublicKey: record, CredentialID: cred.ID,
 			SignCount: int64(cred.Authenticator.SignCount), Name: &name, Now: ptrNow(s.now()),
 		})
 		if isUniqueViolation(err) {
@@ -226,18 +252,18 @@ func (s *Service) FinishPasskeyRegistration(ctx context.Context, meta RequestMet
 			return fmt.Errorf("service: store passkey: %w", err)
 		}
 		if before.Totp+before.Webauthn == 0 {
-			if recovery, err = s.replaceRecoveryCodes(ctx, t.q, p.User.ID); err != nil {
+			if recovery, err = s.replaceRecoveryCodes(ctx, t.q, user.ID); err != nil {
 				return err
 			}
 		}
-		t.emit(ctx, EventMFAEnrolled, map[string]any{"user_id": p.User.ID, "factor_id": factor.ID, "type": FactorWebAuthn})
+		t.emit(ctx, EventMFAEnrolled, map[string]any{"user_id": user.ID, "factor_id": factor.ID, "type": FactorWebAuthn})
 		t.onCommit(func(ctx context.Context) {
-			s.audit(ctx, meta, auditEntry{Actor: userActor(p.User.ID), Action: "mfa.enrolled", TargetType: "user",
-				TargetID: p.User.ID.String(), Details: map[string]any{"type": FactorWebAuthn, "factor_id": factor.ID}})
+			s.audit(ctx, meta, auditEntry{Actor: userActor(user.ID), Action: "mfa.enrolled", TargetType: "user",
+				TargetID: user.ID.String(), Details: map[string]any{"type": FactorWebAuthn, "factor_id": factor.ID}})
 		})
-		return s.Email.EnqueueEmail(ctx, t.tx, p.User.Email, ogmail.KindMFAChanged,
-			ogmail.Data{AppName: s.appNameFor(ctx, t.q, p.User.ID), Detail: "A passkey was added to your account."})
-	})
+		return s.Email.EnqueueEmail(ctx, t.tx, user.Email, ogmail.KindMFAChanged,
+			ogmail.Data{AppName: s.appNameFor(ctx, t.q, user.ID), Detail: "A passkey was added to your account."})
+	}()
 	return factor, recovery, err
 }
 

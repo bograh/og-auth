@@ -176,3 +176,71 @@ func (s *Service) CompleteRequiredMFAEnrollment(ctx context.Context, meta Reques
 	}
 	return tokens, recovery, nil
 }
+
+// BeginRequiredPasskeyEnrollment starts registering a passkey as the
+// second factor an enrollment challenge asks for.
+func (s *Service) BeginRequiredPasskeyEnrollment(ctx context.Context, meta RequestMeta, token, name string) (*PasskeyOptions, error) {
+	if err := s.allowIP(ctx, "mfa", meta, 20); err != nil {
+		return nil, err
+	}
+	_, user, _, ctx, err := s.loadEnrollment(ctx, token)
+	if err != nil {
+		return nil, err
+	}
+	return s.beginPasskeyRegistration(ctx, user, name)
+}
+
+// CompleteRequiredPasskeyEnrollment stores the passkey and starts a
+// session that counts as two-step verified.
+func (s *Service) CompleteRequiredPasskeyEnrollment(ctx context.Context, meta RequestMeta, token, challengeID string, response json.RawMessage) (*Tokens, []string, error) {
+	if err := s.allowIP(ctx, "mfa", meta, 20); err != nil {
+		return nil, nil, err
+	}
+	state, user, app, ctx, err := s.loadEnrollment(ctx, token)
+	if err != nil {
+		return nil, nil, err
+	}
+	// Claim the challenge: it completes once. A failed registration can be
+	// retried with a new sign-in, as passkey ceremonies can't be replayed.
+	if n, err := s.Redis.Del(ctx, mfaEnrollmentKey(token)).Result(); err != nil || n != 1 {
+		return nil, nil, errInvalidEnrollment
+	}
+	var tokens *Tokens
+	var recovery []string
+	err = s.inTx(ctx, func(t *txScope) (err error) {
+		ctx := t.enter(ctx, app.ProjectID)
+		if _, recovery, err = s.finishPasskeyRegistrationTx(ctx, t, meta, user, challengeID, response); err != nil {
+			return err
+		}
+		amr := append(slices.Clone(state.AMR), amrMFA, amrHardwareKey)
+		tokens, err = s.startSession(ctx, t, user, app, amr, meta)
+		return err
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return tokens, recovery, nil
+}
+
+// enforceMFAPolicies ends, at once, the sessions that a policy now
+// requires to be two-step verified but aren't (all of a project's, or one
+// user's). They sign in again and verify, or enroll. Strict-mode SDKs see
+// the revocations within seconds. Runs after the change has committed.
+func (s *Service) enforceMFAPolicies(ctx context.Context, meta RequestMeta, actor Actor, user *uuid.UUID) {
+	project := mustProject(ctx)
+	rows, err := s.q.RevokeSessionsNeedingMFA(ctx, dbgen.RevokeSessionsNeedingMFAParams{ProjectID: project, UserID: user, Now: ptrNow(s.now())})
+	if err != nil {
+		s.Logger.ErrorContext(ctx, "mfa policy: revoking sessions failed", "err", err)
+		return
+	}
+	if len(rows) == 0 {
+		return
+	}
+	ids := make([]uuid.UUID, len(rows))
+	for i, r := range rows {
+		ids[i] = r.ID
+	}
+	s.publishSessionRevocations(ctx, project, ids, ReasonKillSwitch)
+	s.audit(ctx, meta, auditEntry{Actor: actor, Action: "mfa.policy_enforced", TargetType: "project", TargetID: project.String(),
+		Details: map[string]any{"sessions_revoked": len(ids)}})
+}

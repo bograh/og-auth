@@ -72,7 +72,7 @@ func TestMFAPolicyRequiredByApp(t *testing.T) {
 	e.client().startMFASignIn(appID, email)
 }
 
-func TestMFAPolicyRequiredByRoleAtRefresh(t *testing.T) {
+func TestMFAPolicyRequiredByRoleAtOnce(t *testing.T) {
 	e := newEnv(t)
 	admin := e.adminClient()
 	appID := e.newApp("native")
@@ -88,11 +88,11 @@ func TestMFAPolicyRequiredByRoleAtRefresh(t *testing.T) {
 	}
 	admin.expect(204, "POST", "/v1/admin/users/"+userID+"/roles", map[string]any{"role": "finance-" + tag})
 
-	// The next refresh ends the session: it was not two-step verified.
-	if res := c.do("POST", "/v1/token/refresh", map[string]any{"refresh_token": c.refresh}, noAuth()); res.status != 401 || res.code(t) != "mfa_required" {
+	// The grant ended the session at once: it was not two-step verified.
+	c.expect(401, "GET", "/v1/me", nil)
+	if res := c.do("POST", "/v1/token/refresh", map[string]any{"refresh_token": c.refresh}, noAuth()); res.status != 401 {
 		t.Fatalf("refresh under a new policy: %d %s", res.status, res.body)
 	}
-	c.expect(401, "GET", "/v1/me", nil)
 	e.client().signInExpectingEnrollment(appID, email)
 
 	// Turning the requirement off on the role lifts it.

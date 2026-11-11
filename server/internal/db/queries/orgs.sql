@@ -152,3 +152,21 @@ SELECT EXISTS (
     JOIN roles r ON r.id = m.role_id
     WHERE m.project_id = @project_id AND m.user_id = @user_id AND (o.requires_mfa OR r.requires_mfa)
 ) AS required;
+
+-- name: RevokeSessionsNeedingMFA :many
+-- AUTH-11, applied at once: live sessions that aren't two-step verified,
+-- of users whom a policy now requires to be (the session's app, a global
+-- role, an organization or a role in one). Support sessions are left
+-- alone. user_id narrows it to one user.
+UPDATE sessions s SET revoked_at = @now, revoked_reason = 'policy'
+WHERE s.project_id = @project_id AND s.revoked_at IS NULL AND s.impersonator_id IS NULL
+  AND NOT ('mfa' = ANY (s.amr))
+  AND (sqlc.narg('user_id')::uuid IS NULL OR s.user_id = sqlc.narg('user_id'))
+  AND (
+    EXISTS (SELECT 1 FROM apps a WHERE a.id = s.app_id AND a.mfa_policy = 'required')
+    OR EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+               WHERE ur.project_id = s.project_id AND ur.user_id = s.user_id AND r.requires_mfa)
+    OR EXISTS (SELECT 1 FROM memberships m JOIN organizations o ON o.id = m.org_id JOIN roles r ON r.id = m.role_id
+               WHERE m.project_id = s.project_id AND m.user_id = s.user_id AND (o.requires_mfa OR r.requires_mfa))
+  )
+RETURNING s.id, s.user_id;

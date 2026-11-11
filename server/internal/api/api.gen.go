@@ -3114,6 +3114,19 @@ type RevokeMySessionsParams struct {
 // RevokeMySessionsParamsExcept defines parameters for RevokeMySessions.
 type RevokeMySessionsParamsExcept string
 
+// BeginRequiredPasskeyEnrollmentJSONBody defines parameters for BeginRequiredPasskeyEnrollment.
+type BeginRequiredPasskeyEnrollmentJSONBody struct {
+	MfaToken string  `json:"mfa_token"`
+	Name     *string `json:"name,omitempty"`
+}
+
+// ConfirmRequiredPasskeyEnrollmentJSONBody defines parameters for ConfirmRequiredPasskeyEnrollment.
+type ConfirmRequiredPasskeyEnrollmentJSONBody struct {
+	ChallengeId string                 `json:"challenge_id"`
+	Credential  map[string]interface{} `json:"credential"`
+	MfaToken    string                 `json:"mfa_token"`
+}
+
 // BeginOAuthParams defines parameters for BeginOAuth.
 type BeginOAuthParams struct {
 	AppId       openapi_types.UUID `form:"app_id" json:"app_id"`
@@ -3420,6 +3433,12 @@ type VerifyMfaChallengeJSONRequestBody = MfaVerifyRequest
 
 // BeginPasskeyMfaJSONRequestBody defines body for BeginPasskeyMfa for application/json ContentType.
 type BeginPasskeyMfaJSONRequestBody = MfaTokenRequest
+
+// BeginRequiredPasskeyEnrollmentJSONRequestBody defines body for BeginRequiredPasskeyEnrollment for application/json ContentType.
+type BeginRequiredPasskeyEnrollmentJSONRequestBody BeginRequiredPasskeyEnrollmentJSONBody
+
+// ConfirmRequiredPasskeyEnrollmentJSONRequestBody defines body for ConfirmRequiredPasskeyEnrollment for application/json ContentType.
+type ConfirmRequiredPasskeyEnrollmentJSONRequestBody ConfirmRequiredPasskeyEnrollmentJSONBody
 
 // BeginRequiredMfaEnrollmentJSONRequestBody defines body for BeginRequiredMfaEnrollment for application/json ContentType.
 type BeginRequiredMfaEnrollmentJSONRequestBody = RequiredMfaEnrollmentRequest
@@ -4905,6 +4924,12 @@ type ServerInterface interface {
 	// BeginPasskeyMfa Use a passkey as the second step
 	// (POST /v1/mfa/challenge/webauthn)
 	BeginPasskeyMfa(w http.ResponseWriter, r *http.Request)
+	// BeginRequiredPasskeyEnrollment Start required passkey enrollment during sign-in
+	// (POST /v1/mfa/enrollment/passkey)
+	BeginRequiredPasskeyEnrollment(w http.ResponseWriter, r *http.Request)
+	// ConfirmRequiredPasskeyEnrollment Finish required passkey enrollment and sign in
+	// (POST /v1/mfa/enrollment/passkey/confirm)
+	ConfirmRequiredPasskeyEnrollment(w http.ResponseWriter, r *http.Request)
 	// BeginRequiredMfaEnrollment Start required TOTP enrollment during sign-in
 	// (POST /v1/mfa/enrollment/totp)
 	BeginRequiredMfaEnrollment(w http.ResponseWriter, r *http.Request)
@@ -5997,6 +6022,18 @@ func (_ Unimplemented) VerifyMfaChallenge(w http.ResponseWriter, r *http.Request
 // BeginPasskeyMfa Use a passkey as the second step
 // (POST /v1/mfa/challenge/webauthn)
 func (_ Unimplemented) BeginPasskeyMfa(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// BeginRequiredPasskeyEnrollment Start required passkey enrollment during sign-in
+// (POST /v1/mfa/enrollment/passkey)
+func (_ Unimplemented) BeginRequiredPasskeyEnrollment(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ConfirmRequiredPasskeyEnrollment Finish required passkey enrollment and sign in
+// (POST /v1/mfa/enrollment/passkey/confirm)
+func (_ Unimplemented) ConfirmRequiredPasskeyEnrollment(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -10358,6 +10395,34 @@ func (siw *ServerInterfaceWrapper) BeginPasskeyMfa(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// BeginRequiredPasskeyEnrollment operation middleware
+func (siw *ServerInterfaceWrapper) BeginRequiredPasskeyEnrollment(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.BeginRequiredPasskeyEnrollment(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ConfirmRequiredPasskeyEnrollment operation middleware
+func (siw *ServerInterfaceWrapper) ConfirmRequiredPasskeyEnrollment(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ConfirmRequiredPasskeyEnrollment(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // BeginRequiredMfaEnrollment operation middleware
 func (siw *ServerInterfaceWrapper) BeginRequiredMfaEnrollment(w http.ResponseWriter, r *http.Request) {
 
@@ -11188,6 +11253,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/mfa/enrollment/totp/confirm", wrapper.ConfirmRequiredMfaEnrollment)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/mfa/enrollment/passkey", wrapper.BeginRequiredPasskeyEnrollment)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/mfa/enrollment/passkey/confirm", wrapper.ConfirmRequiredPasskeyEnrollment)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/oauth/{provider}/authorize", wrapper.BeginOAuth)

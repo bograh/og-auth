@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 
 import { useOgAuthContext, useSession, useStrings } from "../context";
 import { rootProps, type Appearance } from "../styles";
+import { MfaSetup } from "./MfaSetup";
 import { ErrorAlert } from "./parts";
 import { SignIn } from "./SignIn";
 
@@ -41,6 +42,8 @@ export function OAuthConsent({ appearance, navigate, children, signIn }: OAuthCo
   const [request, setRequest] = useState<Schemas["AuthorizationRequest"] | null>(null);
   const [error, setError] = useState<OgAuthError | null>(null);
   const [busy, setBusy] = useState(false);
+  // Bumped after the user sets up two-step verification here, to ask again.
+  const [attempt, setAttempt] = useState(0);
   const go = navigate ?? ((url: string) => window.location.assign(url));
 
   useEffect(() => {
@@ -90,7 +93,7 @@ export function OAuthConsent({ appearance, navigate, children, signIn }: OAuthCo
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- go is stable enough; re-running on it would re-approve
-  }, [client, requestId, isSignedIn, silent]);
+  }, [client, requestId, isSignedIn, silent, attempt]);
 
   if (!requestId) return <>{children}</>;
   if (!isLoaded) return null;
@@ -114,6 +117,8 @@ export function OAuthConsent({ appearance, navigate, children, signIn }: OAuthCo
           <div className="ogauth-stack">
             <h2 className="ogauth-title">{t.mfaTitle}</h2>
             <p className="ogauth-hint">{t.consentMfaRequired(request.client_name)}</p>
+            {/* Set up here; the session then counts as two-step verified. */}
+            <MfaSetup onDone={() => setAttempt((n) => n + 1)} />
             <button type="button" className="ogauth-button ogauth-button-secondary" disabled={busy} onClick={() => void decide(false)}>
               {t.deny}
             </button>

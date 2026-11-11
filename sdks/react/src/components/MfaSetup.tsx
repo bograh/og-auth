@@ -1,4 +1,4 @@
-import { OgAuthError, type TotpEnrollment } from "@og-auth/js";
+import { OgAuthError, passkeysSupported, type TotpEnrollment } from "@og-auth/js";
 import { useState, type FormEvent } from "react";
 
 import { useOgAuth, useStrings } from "../context";
@@ -72,6 +72,12 @@ export function MfaEnrollment({ mfaToken, onDone }: { mfaToken: string; onDone?:
         <button type="button" className="ogauth-button" disabled={busy} onClick={() => void run(async () => setEnrollment(await client.beginMfaEnrollment(mfaToken)))}>
           {t.addAuthenticator}
         </button>
+        {passkeysSupported() && (
+          <button type="button" className="ogauth-button ogauth-button-secondary" disabled={busy}
+            onClick={() => void run(async () => setDone(await client.enrollPasskeyForSignIn(mfaToken)))}>
+            {t.addPasskeyInstead}
+          </button>
+        )}
       </div>
     );
   }

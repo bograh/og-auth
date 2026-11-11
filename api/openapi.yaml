@@ -363,6 +363,63 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
 
+  /v1/mfa/enrollment/passkey:
+    post:
+      tags: [auth]
+      operationId: beginRequiredPasskeyEnrollment
+      summary: Start required passkey enrollment during sign-in
+      description: |
+        The passkey alternative to `/v1/mfa/enrollment/totp`: returns
+        options for `navigator.credentials.create()`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mfa_token]
+              properties:
+                mfa_token: { type: string }
+                name: { type: string, maxLength: 100 }
+      responses:
+        "200": { $ref: "#/components/responses/PasskeyChallenge" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /v1/mfa/enrollment/passkey/confirm:
+    post:
+      tags: [auth]
+      operationId: confirmRequiredPasskeyEnrollment
+      summary: Finish required passkey enrollment and sign in
+      description: |
+        Stores the new passkey and starts a session that counts as two-step
+        verified. The enrollment token is used up either way. Returns
+        recovery codes when this is the account's first second factor.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mfa_token, challenge_id, credential]
+              properties:
+                mfa_token: { type: string }
+                challenge_id: { type: string }
+                credential: { type: object, additionalProperties: true }
+      responses:
+        "200":
+          description: Signed in.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MfaEnrollmentComplete" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
   /v1/oauth/{provider}/authorize:
     get:
       tags: [auth]
@@ -1469,6 +1526,7 @@ paths:
       tags: [me]
       operationId: finishPasskeyRegistration
       summary: Finish adding a passkey
+      description: The session then counts as two-step verified, as after confirming an authenticator app.
       security: [{ accessToken: [] }]
       requestBody:
         required: true

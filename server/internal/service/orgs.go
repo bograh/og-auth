@@ -121,6 +121,9 @@ func (s *Service) AdminUpdateOrg(ctx context.Context, meta RequestMeta, actor Ac
 		return dbgen.Organization{}, fmt.Errorf("service: update org: %w", err)
 	}
 	s.audit(ctx, meta, auditEntry{Actor: actor, Action: "org.updated", TargetType: "org", TargetID: id.String()})
+	if in.RequiresMFA != nil && *in.RequiresMFA {
+		s.enforceMFAPolicies(ctx, meta, actor, nil)
+	}
 	return org, nil
 }
 
@@ -215,6 +218,9 @@ func (s *Service) AdminSetMember(ctx context.Context, meta RequestMeta, actor Ac
 		})
 		return nil
 	})
+	if err == nil {
+		s.enforceMFAPolicies(ctx, meta, actor, &userID)
+	}
 	return m, err
 }
 
@@ -530,6 +536,9 @@ func (s *Service) AdminUpdateRole(ctx context.Context, meta RequestMeta, actor A
 	})
 	if err == nil {
 		s.audit(ctx, meta, auditEntry{Actor: actor, Action: "role.updated", TargetType: "role", TargetID: id.String()})
+		if in.RequiresMFA != nil && *in.RequiresMFA {
+			s.enforceMFAPolicies(ctx, meta, actor, nil)
+		}
 	}
 	return err
 }
@@ -574,6 +583,7 @@ func (s *Service) AdminGrantRole(ctx context.Context, meta RequestMeta, actor Ac
 		return fmt.Errorf("service: grant role: %w", err)
 	}
 	s.audit(ctx, meta, auditEntry{Actor: actor, Action: "role.granted", TargetType: "user", TargetID: userID.String(), Details: map[string]any{"role": roleKey}})
+	s.enforceMFAPolicies(ctx, meta, actor, &userID)
 	return nil
 }
 

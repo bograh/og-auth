@@ -38,21 +38,33 @@ No session exists yet, so there is no half-privileged token to misuse. The
    "code"}` activates the factor and signs in. The answer is the usual
    tokens plus `recovery_codes`, which are shown once.
 
+Or with a passkey: `POST /v1/mfa/enrollment/passkey` with `{"mfa_token"}`
+returns options for `navigator.credentials.create()`, and
+`POST /v1/mfa/enrollment/passkey/confirm` with `{"mfa_token",
+"challenge_id", "credential"}` stores it and signs in. The token is used up
+by the confirm step either way.
+
 The React `<SignIn>` does this for you. With the JS SDK on its own,
 `signIn()` resolves to `{ status: "mfaEnrollmentRequired", mfaToken }`. Then
 call `beginMfaEnrollment(mfaToken)` and `completeMfaEnrollment(mfaToken,
-factorId, code)`. The second returns `{ recoveryCodes, finish }`: show the
-codes, then call `finish()` to enter the signed-in state. Social and SAML
+factorId, code)`, or `enrollPasskeyForSignIn(mfaToken)` for a passkey.
+Both return `{ recoveryCodes, finish }`: show the codes, then call
+`finish()` to enter the signed-in state. `<SignIn>` offers both. Social and SAML
 sign-ins come back with `og_action=mfa_enroll`, which `<SignIn>` picks up.
 
 ## Existing sessions
 
-A policy that starts to apply (a new role, joining an organization, the
-app's setting turned on) takes effect at the session's next refresh. A
-session that was not two-step verified is revoked, and the refresh fails
-with `401 mfa_required`. The user signs in again and enrolls. Access tokens
-already issued live out their lifetime, at most `access_ttl`, unless your
-API checks revocations (the SDK verifiers do in strict mode).
+A policy that starts to apply takes effect at once: turning on an app's
+setting, or `requires_mfa` on a role or organization, or granting such a
+role or membership, revokes the affected sessions that weren't two-step
+verified. Strict-mode SDK verifiers refuse their tokens within seconds;
+elsewhere access tokens already issued live out their lifetime, at most
+`access_ttl`. The user signs in again and verifies, or enrolls. Each
+enforcement is audited as `mfa.policy_enforced`. As a backstop, a refresh
+of such a session also fails with `401 mfa_required`.
+
+Setting up a second factor from the account page (an authenticator app or
+a passkey) makes the current session two-step verified.
 
 Support sessions started by an operator (impersonation) are not affected.
 
@@ -61,6 +73,8 @@ Support sessions started by an operator (impersonation) are not affected.
 The policy of a relying party (an `oidc` app) also applies. When it requires
 two-step verification and the user's portal session was not verified, the
 authorization request reports `mfa_required: true`. Approving fails with
-`403 mfa_required`, and `<OAuthConsent>` explains why. Once the user turns
-two-step verification on in their account, the same request can be
-approved.
+`403 mfa_required`. `<OAuthConsent>` (and the hosted pages) let the user
+set up an authenticator app right there; the portal session then counts as
+two-step verified and the sign-in continues. A custom portal can do the
+same with `POST /v1/me/mfa/totp` and its confirm step, or a passkey
+registration, then ask for the request again.

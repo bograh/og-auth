@@ -269,6 +269,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/mfa/enrollment/passkey": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start required passkey enrollment during sign-in
+         * @description The passkey alternative to `/v1/mfa/enrollment/totp`: returns
+         *     options for `navigator.credentials.create()`.
+         */
+        post: operations["beginRequiredPasskeyEnrollment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/mfa/enrollment/passkey/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish required passkey enrollment and sign in
+         * @description Stores the new passkey and starts a session that counts as two-step
+         *     verified. The enrollment token is used up either way. Returns
+         *     recovery codes when this is the account's first second factor.
+         */
+        post: operations["confirmRequiredPasskeyEnrollment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/oauth/{provider}/authorize": {
         parameters: {
             query?: never;
@@ -1146,7 +1189,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Finish adding a passkey */
+        /**
+         * Finish adding a passkey
+         * @description The session then counts as two-step verified, as after confirming an authenticator app.
+         */
         post: operations["finishPasskeyRegistration"];
         delete?: never;
         options?: never;
@@ -5031,6 +5077,63 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ConfirmRequiredMfaEnrollmentRequest"];
+            };
+        };
+        responses: {
+            /** @description Signed in. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfaEnrollmentComplete"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    beginRequiredPasskeyEnrollment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    mfa_token: string;
+                    name?: string;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["PasskeyChallenge"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            409: components["responses"]["Conflict"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    confirmRequiredPasskeyEnrollment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    mfa_token: string;
+                    challenge_id: string;
+                    credential: {
+                        [key: string]: unknown;
+                    };
+                };
             };
         };
         responses: {

@@ -725,6 +725,56 @@ func (q *Queries) ListUserOrganizations(ctx context.Context, userID uuid.UUID) (
 	return items, nil
 }
 
+const revokeSessionsNeedingMFA = `-- name: RevokeSessionsNeedingMFA :many
+UPDATE sessions s SET revoked_at = $1, revoked_reason = 'policy'
+WHERE s.project_id = $2 AND s.revoked_at IS NULL AND s.impersonator_id IS NULL
+  AND NOT ('mfa' = ANY (s.amr))
+  AND ($3::uuid IS NULL OR s.user_id = $3)
+  AND (
+    EXISTS (SELECT 1 FROM apps a WHERE a.id = s.app_id AND a.mfa_policy = 'required')
+    OR EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+               WHERE ur.project_id = s.project_id AND ur.user_id = s.user_id AND r.requires_mfa)
+    OR EXISTS (SELECT 1 FROM memberships m JOIN organizations o ON o.id = m.org_id JOIN roles r ON r.id = m.role_id
+               WHERE m.project_id = s.project_id AND m.user_id = s.user_id AND (o.requires_mfa OR r.requires_mfa))
+  )
+RETURNING s.id, s.user_id
+`
+
+type RevokeSessionsNeedingMFAParams struct {
+	Now       *time.Time
+	ProjectID uuid.UUID
+	UserID    *uuid.UUID
+}
+
+type RevokeSessionsNeedingMFARow struct {
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+// AUTH-11, applied at once: live sessions that aren't two-step verified,
+// of users whom a policy now requires to be (the session's app, a global
+// role, an organization or a role in one). Support sessions are left
+// alone. user_id narrows it to one user.
+func (q *Queries) RevokeSessionsNeedingMFA(ctx context.Context, arg RevokeSessionsNeedingMFAParams) ([]RevokeSessionsNeedingMFARow, error) {
+	rows, err := q.db.Query(ctx, revokeSessionsNeedingMFA, arg.Now, arg.ProjectID, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RevokeSessionsNeedingMFARow{}
+	for rows.Next() {
+		var i RevokeSessionsNeedingMFARow
+		if err := rows.Scan(&i.ID, &i.UserID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const revokeUserRole = `-- name: RevokeUserRole :execrows
 DELETE FROM user_roles WHERE project_id = $1 AND user_id = $2 AND role_id = $3
 `

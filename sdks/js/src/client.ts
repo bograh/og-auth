@@ -437,6 +437,23 @@ export class OgAuthClient {
     return { recoveryCodes: res.recovery_codes, finish: () => this.finishSignIn(res) };
   }
 
+  /**
+   * The passkey alternative to beginMfaEnrollment: creates a passkey as the
+   * required second factor. Like completeMfaEnrollment, show the recovery
+   * codes (if any), then call `finish()`.
+   */
+  async enrollPasskeyForSignIn(mfaToken: string, name?: string): Promise<{ recoveryCodes: string[]; finish: () => Promise<User> }> {
+    const begin = await this.request<{ challenge_id: string; options: Record<string, unknown> }>("/v1/mfa/enrollment/passkey", {
+      body: { mfa_token: mfaToken, ...(name ? { name } : {}) },
+    });
+    const cred = (await navigator.credentials.create({ publicKey: creationOptions(begin.options) })) as PublicKeyCredential | null;
+    if (!cred) throw new OgAuthError(0, "passkey_cancelled", "Passkey creation was cancelled.");
+    const res = await this.request<Schemas["MfaEnrollmentComplete"]>("/v1/mfa/enrollment/passkey/confirm", {
+      body: { mfa_token: mfaToken, challenge_id: begin.challenge_id, credential: credentialJSON(cred) },
+    });
+    return { recoveryCodes: res.recovery_codes, finish: () => this.finishSignIn(res) };
+  }
+
   /** Completes sign-in with an authenticator or recovery code. */
   async verifyMfa(input: { mfaToken: string; code: string; method?: "totp" | "recovery_code" }): Promise<User> {
     const tokens = await this.request<Schemas["AuthTokens"]>("/v1/mfa/challenge/verify", {

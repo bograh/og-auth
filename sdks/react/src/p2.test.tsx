@@ -165,6 +165,21 @@ test("OAuthConsent explains when the app requires two-step verification", async 
   await waitFor(() => expect(navigate).toHaveBeenCalledWith("https://rp.example.com/cb?error=access_denied"));
 });
 
+test("OAuthConsent lets the user set up two-step verification in place, then continues", async () => {
+  server.authorization = { ...server.authorization, consent_required: false, new_scopes: [], mfa_required: true };
+  window.history.replaceState(null, "", "/?og_action=authorize&og_token=req-1");
+  const navigate = vi.fn<(url: string) => void>();
+  render(app(<OAuthConsent navigate={navigate}><p>Portal home</p></OAuthConsent>));
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Add authenticator app" }));
+  await user.type(await screen.findByLabelText("Code"), "123456");
+  await user.click(screen.getByRole("button", { name: "Turn on" }));
+  await user.click(await screen.findByRole("button", { name: "Done" }));
+  // Asked again: now allowed, and consent was already given.
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith("https://rp.example.com/cb?code=c-1&state=s"));
+  expect(server.decisions).toEqual([true]);
+});
+
 test("OAuthConsent skips the question when consent was already given", async () => {
   server.authorization = { ...server.authorization, consent_required: false, new_scopes: [] };
   window.history.replaceState(null, "", "/?og_action=authorize&og_token=req-1");
