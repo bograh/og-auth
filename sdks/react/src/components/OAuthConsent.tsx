@@ -12,6 +12,8 @@ export interface OAuthConsentProps {
   navigate?: (url: string) => void;
   /** Rendered when there is no third-party sign-in request in progress. */
   children?: React.ReactNode;
+  /** Shown instead of the default `<SignIn>` when someone must sign in first, e.g. to offer sign-up. */
+  signIn?: React.ReactNode;
 }
 
 /**
@@ -21,13 +23,17 @@ export interface OAuthConsentProps {
  * asks for consent, and sends them back. Consent already given is not asked
  * again. Without a request in progress it renders its children.
  */
-export function OAuthConsent({ appearance, navigate, children }: OAuthConsentProps) {
+export function OAuthConsent({ appearance, navigate, children, signIn }: OAuthConsentProps) {
   const { client, pendingAction, appearance: inherited } = useOgAuthContext();
   const t = useStrings();
   const { isLoaded, isSignedIn, signOut } = useSession();
   // Kept here once seen: <SignIn> may clear the pending action (e.g. on
   // "Forgot password"), and the request must survive that.
-  const [requestId, setRequestId] = useState<string | null>(null);
+  const [adopted, setAdopted] = useState<string | null>(null);
+  // Read straight from the pending action too, so the first render already
+  // shows the sign-in for the request instead of the children (which would
+  // remount the form as soon as the request is adopted).
+  const requestId = adopted ?? (pendingAction?.type === "authorize" ? pendingAction.requestId : null);
   const [request, setRequest] = useState<Schemas["AuthorizationRequest"] | null>(null);
   const [error, setError] = useState<OgAuthError | null>(null);
   const [busy, setBusy] = useState(false);
@@ -36,7 +42,7 @@ export function OAuthConsent({ appearance, navigate, children }: OAuthConsentPro
   useEffect(() => {
     // Adopting a request handed over by the provider's URL handling.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (pendingAction?.type === "authorize") setRequestId(pendingAction.requestId);
+    if (pendingAction?.type === "authorize") setAdopted(pendingAction.requestId);
   }, [pendingAction]);
 
   const decide = async (approve: boolean) => {
@@ -74,7 +80,7 @@ export function OAuthConsent({ appearance, navigate, children }: OAuthConsentPro
 
   if (!requestId) return <>{children}</>;
   if (!isLoaded) return null;
-  if (!isSignedIn) return <SignIn {...(appearance ? { appearance } : {})} />;
+  if (!isSignedIn) return <>{signIn ?? <SignIn {...(appearance ? { appearance } : {})} />}</>;
 
   const scopeText: Record<string, string> = {
     openid: t.scopeOpenid,
