@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 
 import { adminApi, errorMessage } from "../api";
-import { Button, Card, ErrorNote, PageHeader, TextField } from "../ui";
+import { Button, Card, ConfirmButton, Copyable, ErrorNote, PageHeader, TextField } from "../ui";
 import { useCan } from "../scopes";
 
 type Effective = {
@@ -48,7 +48,64 @@ export function SettingsPage() {
   const api = adminApi(useOgAuth());
   const view = useQuery({ queryKey: ["project-settings"], queryFn: () => api<View>("/project-settings") });
   if (!view.data) return <ErrorNote>{view.isError ? errorMessage(view.error) : null}</ErrorNote>;
-  return <SettingsForm key={JSON.stringify(view.data.overrides)} view={view.data} />;
+  return (
+    <>
+      <SettingsForm key={JSON.stringify(view.data.overrides)} view={view.data} />
+      <IssuerCard />
+    </>
+  );
+}
+
+interface Issuer {
+  own_issuer: boolean;
+  issuer: string;
+  discovery_url: string;
+  jwks_url: string;
+}
+
+/** The project's token issuer: the deployment's, or its own (GAP-022). */
+function IssuerCard() {
+  const api = adminApi(useOgAuth());
+  const can = useCan();
+  const qc = useQueryClient();
+  const issuer = useQuery({ queryKey: ["project-issuer"], queryFn: () => api<Issuer>("/project-issuer") });
+  const set = (own: boolean) =>
+    api<Issuer>("/project-issuer", { method: "PUT", body: { own_issuer: own } }).then((v) => qc.setQueryData(["project-issuer"], v));
+  const v = issuer.data;
+  if (!v) return null;
+  return (
+    <div className="mt-6">
+      <Card title="Token issuer">
+        <div className="flex max-w-xl flex-col gap-3 text-sm">
+          <p className="text-slate-600">
+            {v.own_issuer
+              ? "This project issues tokens under its own issuer, signed with its own keys."
+              : "This project shares the deployment's issuer and signing keys; tokens are kept apart by app."}
+          </p>
+          <div>
+            <p className="mb-1 font-medium">Issuer</p>
+            <Copyable value={v.issuer} label="issuer" />
+          </div>
+          <div>
+            <p className="mb-1 font-medium">JWKS</p>
+            <Copyable value={v.jwks_url} label="JWKS URL" />
+          </div>
+          {can("apps:write") && (
+            <div>
+              <ConfirmButton
+                variant="secondary"
+                label={v.own_issuer ? "Use the shared issuer" : "Use an issuer of its own"}
+                title={v.own_issuer ? "Go back to the shared issuer?" : "Give this project its own issuer?"}
+                body="New tokens will carry the new issuer. Tokens already issued keep working until they expire. Point your APIs' SDKs at the new issuer first, or they will refuse the new tokens."
+                confirmLabel="Change issuer"
+                onConfirm={() => set(!v.own_issuer)}
+              />
+            </div>
+          )}
+        </div>
+      </Card>
+    </div>
+  );
 }
 
 function SettingsForm({ view }: { view: View }) {

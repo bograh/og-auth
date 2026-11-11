@@ -302,3 +302,6 @@ SELECT EXISTS (
 
 -- name: SetProjectSettings :one
 UPDATE projects SET settings = @settings, updated_at = @now WHERE id = @id RETURNING *;
+
+-- name: SetProjectOwnIssuer :one
+UPDATE projects SET own_issuer = @own_issuer, updated_at = @now WHERE id = @id RETURNING *;

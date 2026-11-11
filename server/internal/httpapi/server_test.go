@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/go-jose/go-jose/v4"
+	"github.com/google/uuid"
 
 	"github.com/og-auth/og-auth/server/internal/logging"
 )
@@ -23,7 +24,9 @@ type fakeKeys struct {
 	err error
 }
 
-func (f fakeKeys) JWKS(context.Context) (*jose.JSONWebKeySet, error) { return f.set, f.err }
+func (f fakeKeys) JWKSFor(context.Context, uuid.UUID) (*jose.JSONWebKeySet, error) {
+	return f.set, f.err
+}
 
 func okPing(context.Context) error { return nil }
 
@@ -299,7 +302,7 @@ func TestPanicRecovery(t *testing.T) {
 
 type panicKeys struct{}
 
-func (panicKeys) JWKS(context.Context) (*jose.JSONWebKeySet, error) { panic("boom") }
+func (panicKeys) JWKSFor(context.Context, uuid.UUID) (*jose.JSONWebKeySet, error) { panic("boom") }
 
 func TestBodyLimit(t *testing.T) {
 	h := limitBody(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -210,8 +210,15 @@ func (s *Server) authContext(next http.Handler) http.Handler {
 		switch {
 		case isAdminPath(r.URL.Path):
 			c.admin, c.err = s.deps.Service.AuthenticateAdmin(ctx, token)
+			ref := r.Header.Get(service.ProjectHeader)
+			if id, ok := issuerProject(r); ok && ref == "" {
+				ref = id.String() // the issuer prefix names the project
+			}
 			if c.err == nil {
-				ctx, c.err = s.deps.Service.ScopeAdmin(ctx, c.admin, r.Header.Get(service.ProjectHeader))
+				ctx, c.err = s.deps.Service.ScopeAdmin(ctx, c.admin, ref)
+			}
+			if p, _ := service.ProjectFrom(ctx); c.err == nil && prefixMismatch(r, p) {
+				c.admin, c.err = nil, service.ErrUnauthenticated
 			}
 		case secrettoken.IsAPIKey(token):
 			c.err = service.ErrUnauthenticated // API keys only open the Admin API
@@ -220,6 +227,10 @@ func (s *Server) authContext(next http.Handler) http.Handler {
 			if c.err == nil && c.user.Session.Scopes != nil {
 				// Issued to a third-party relying party: userinfo only.
 				c.user, c.err = nil, service.ErrDelegatedToken
+			}
+			if c.err == nil && prefixMismatch(r, c.user.Session.ProjectID) {
+				// Another project's token, sent to this project's issuer.
+				c.user, c.err = nil, service.ErrUnauthenticated
 			}
 			if c.err == nil {
 				ctx = service.WithProject(ctx, c.user.Session.ProjectID)

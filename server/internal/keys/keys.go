@@ -5,6 +5,10 @@
 // in the JWKS before it ever signs, so resource servers have it cached by the
 // time it activates; a retired key stays published until every token it
 // signed has expired.
+//
+// Keys come in rings (GAP-022). The shared ring (uuid.Nil) signs for every
+// project that uses the deployment's issuer; a project with its own issuer
+// has a ring of its own, rotated and published separately.
 package keys
 
 import (
@@ -23,6 +27,7 @@ import (
 	"time"
 
 	"github.com/go-jose/go-jose/v4"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -81,13 +86,33 @@ type Manager struct {
 	sealer *envelope.Sealer
 	opts   Options
 
-	mu       sync.Mutex
-	jwks     *jose.JSONWebKeySet
-	jwksAt   time.Time
-	signer   *SigningKey
-	signerAt time.Time
-	// refreshing is set while a background reload of the signer runs.
+	mu          sync.Mutex
+	published   []publishedKey
+	publishedAt time.Time
+	signers     map[uuid.UUID]*signerEntry
+}
+
+// publishedKey is a public key of some ring.
+type publishedKey struct {
+	jwk  jose.JSONWebKey
+	ring uuid.UUID
+}
+
+type signerEntry struct {
+	key *SigningKey
+	at  time.Time
+	// refreshing is set while a background reload runs.
 	refreshing bool
+}
+
+// Shared is the shared ring.
+var Shared = uuid.Nil
+
+func ringArg(ring uuid.UUID) *uuid.UUID {
+	if ring == uuid.Nil {
+		return nil
+	}
+	return &ring
 }
 
 // NewManager returns a Manager. Call Bootstrap before serving.
@@ -104,71 +129,98 @@ func NewManager(pool *pgxpool.Pool, sealer *envelope.Sealer, opts Options) (*Man
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
-	return &Manager{pool: pool, q: dbgen.New(pool), sealer: sealer, opts: opts}, nil
+	return &Manager{pool: pool, q: dbgen.New(pool), sealer: sealer, opts: opts, signers: map[uuid.UUID]*signerEntry{}}, nil
 }
 
-// Bootstrap ensures an active key and a successor exist. It is idempotent
-// and safe to call concurrently from several nodes.
-func (m *Manager) Bootstrap(ctx context.Context) error {
+// Bootstrap ensures the shared ring has an active key and a successor.
+func (m *Manager) Bootstrap(ctx context.Context) error { return m.BootstrapRing(ctx, Shared) }
+
+// BootstrapRing ensures ring has an active key and a successor. It is
+// idempotent and safe to call concurrently from several nodes.
+func (m *Manager) BootstrapRing(ctx context.Context, ring uuid.UUID) error {
 	err := m.inLockedTx(ctx, func(q *dbgen.Queries) error {
 		now := m.opts.Now()
-		if _, err := q.GetSigningKeyByStatus(ctx, statusActive); errors.Is(err, pgx.ErrNoRows) {
-			if _, err := m.insertNew(ctx, q, statusActive, now); err != nil {
-				return err
+		for _, status := range []string{statusActive, statusNext} {
+			_, err := q.GetSigningKeyByStatus(ctx, dbgen.GetSigningKeyByStatusParams{Status: status, Ring: ringArg(ring)})
+			switch {
+			case errors.Is(err, pgx.ErrNoRows):
+				if _, err := m.insertNew(ctx, q, ring, status, now); err != nil {
+					return err
+				}
+			case err != nil:
+				return fmt.Errorf("keys: load %s key: %w", status, err)
 			}
-		} else if err != nil {
-			return fmt.Errorf("keys: load active key: %w", err)
-		}
-		if _, err := q.GetSigningKeyByStatus(ctx, statusNext); errors.Is(err, pgx.ErrNoRows) {
-			if _, err := m.insertNew(ctx, q, statusNext, now); err != nil {
-				return err
-			}
-		} else if err != nil {
-			return fmt.Errorf("keys: load next key: %w", err)
 		}
 		return nil
 	})
-	m.reload(ctx)
+	m.reload(ctx, ring)
 	return err
 }
 
-// Rotate retires the active key, activates its successor and generates a new
-// successor. It returns the kid of the newly active key.
-func (m *Manager) Rotate(ctx context.Context) (string, error) {
+// Rotate rotates the shared ring.
+func (m *Manager) Rotate(ctx context.Context) (string, error) { return m.RotateRing(ctx, Shared) }
+
+// RotateRing retires ring's active key, activates its successor and
+// generates a new successor. It returns the kid of the newly active key.
+func (m *Manager) RotateRing(ctx context.Context, ring uuid.UUID) (string, error) {
 	var activeKID string
 	err := m.inLockedTx(ctx, func(q *dbgen.Queries) (err error) {
-		activeKID, err = m.rotateLocked(ctx, q)
+		activeKID, err = m.rotateLocked(ctx, q, ring)
 		return err
 	})
-	m.reload(ctx)
+	m.reload(ctx, ring)
 	return activeKID, err
 }
 
-func (m *Manager) rotateLocked(ctx context.Context, q *dbgen.Queries) (string, error) {
+func (m *Manager) rotateLocked(ctx context.Context, q *dbgen.Queries, ring uuid.UUID) (string, error) {
 	now := m.opts.Now()
-	// Retire first: at most one key may be active at any instant.
-	if _, err := q.RetireActiveSigningKey(ctx, &now); err != nil {
+	// Retire first: at most one key per ring may be active at any instant.
+	if _, err := q.RetireActiveSigningKey(ctx, dbgen.RetireActiveSigningKeyParams{RetiredAt: &now, Ring: ringArg(ring)}); err != nil {
 		return "", fmt.Errorf("keys: retire active key: %w", err)
 	}
-	kid, err := q.ActivateNextSigningKey(ctx, &now)
+	kid, err := q.ActivateNextSigningKey(ctx, dbgen.ActivateNextSigningKeyParams{ActivatedAt: &now, Ring: ringArg(ring)})
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		// No successor was staged (never bootstrapped): activate a fresh key.
-		if kid, err = m.insertNew(ctx, q, statusActive, now); err != nil {
+		if kid, err = m.insertNew(ctx, q, ring, statusActive, now); err != nil {
 			return "", err
 		}
 	case err != nil:
 		return "", fmt.Errorf("keys: activate next key: %w", err)
 	}
-	_, err = m.insertNew(ctx, q, statusNext, now)
+	_, err = m.insertNew(ctx, q, ring, statusNext, now)
 	return kid, err
 }
 
-// RotateIfDue rotates when the active key has been signing for at least
-// interval (SEC-11). It reports whether a rotation happened. Safe to call
-// from several nodes: only one of them rotates.
+// RotateIfDue rotates every ring whose active key has been signing for at
+// least interval (SEC-11). It reports whether any rotation happened. Safe
+// to call from several nodes: only one of them rotates a ring.
 func (m *Manager) RotateIfDue(ctx context.Context, interval time.Duration) (bool, error) {
-	row, err := m.q.GetSigningKeyByStatus(ctx, statusActive)
+	rings, err := m.q.ListActiveKeyRings(ctx)
+	if err != nil {
+		return false, fmt.Errorf("keys: list rings: %w", err)
+	}
+	if len(rings) == 0 {
+		return false, ErrNoActiveKey
+	}
+	anyRotated := false
+	var errs []error
+	for _, r := range rings {
+		ring := Shared
+		if r != nil {
+			ring = *r
+		}
+		rotated, err := m.rotateRingIfDue(ctx, ring, interval)
+		anyRotated = anyRotated || rotated
+		if err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return anyRotated, errors.Join(errs...)
+}
+
+func (m *Manager) rotateRingIfDue(ctx context.Context, ring uuid.UUID, interval time.Duration) (bool, error) {
+	row, err := m.q.GetSigningKeyByStatus(ctx, dbgen.GetSigningKeyByStatusParams{Status: statusActive, Ring: ringArg(ring)})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, ErrNoActiveKey
 	} else if err != nil {
@@ -184,7 +236,7 @@ func (m *Manager) RotateIfDue(ctx context.Context, interval time.Duration) (bool
 	rotated := false
 	err = m.inLockedTx(ctx, func(q *dbgen.Queries) error {
 		// Re-check under the lock: another node may have just rotated.
-		current, err := q.GetSigningKeyByStatus(ctx, statusActive)
+		current, err := q.GetSigningKeyByStatus(ctx, dbgen.GetSigningKeyByStatusParams{Status: statusActive, Ring: ringArg(ring)})
 		if err != nil {
 			return fmt.Errorf("keys: load active key: %w", err)
 		}
@@ -192,19 +244,22 @@ func (m *Manager) RotateIfDue(ctx context.Context, interval time.Duration) (bool
 			return nil
 		}
 		rotated = true
-		_, err = m.rotateLocked(ctx, q)
+		_, err = m.rotateLocked(ctx, q, ring)
 		return err
 	})
-	m.reload(ctx)
+	m.reload(ctx, ring)
 	return rotated, err
 }
 
 // KeyInfo describes a signing key, without key material.
 type KeyInfo = dbgen.ListSigningKeysRow
 
-// List returns every signing key and its lifecycle state.
-func (m *Manager) List(ctx context.Context) ([]KeyInfo, error) {
-	keys, err := m.q.ListSigningKeys(ctx)
+// List returns every key of the shared ring and its lifecycle state.
+func (m *Manager) List(ctx context.Context) ([]KeyInfo, error) { return m.ListRing(ctx, Shared) }
+
+// ListRing returns every key of ring.
+func (m *Manager) ListRing(ctx context.Context, ring uuid.UUID) ([]KeyInfo, error) {
+	keys, err := m.q.ListSigningKeys(ctx, ringArg(ring))
 	if err != nil {
 		return nil, fmt.Errorf("keys: list: %w", err)
 	}
@@ -214,24 +269,42 @@ func (m *Manager) List(ctx context.Context) ([]KeyInfo, error) {
 // ErrUnknownKey is returned when revoking a key that does not exist.
 var ErrUnknownKey = errors.New("keys: no such key")
 
+// RingOf returns the ring a key belongs to.
+func (m *Manager) RingOf(ctx context.Context, kid string) (uuid.UUID, error) {
+	r, err := m.q.GetSigningKeyRing(ctx, kid)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Shared, ErrUnknownKey
+	} else if err != nil {
+		return Shared, fmt.Errorf("keys: load key: %w", err)
+	}
+	if r == nil {
+		return Shared, nil
+	}
+	return *r, nil
+}
+
 // Revoke withdraws a compromised key (REV-8): it leaves the JWKS at once,
-// so every token it signed stops verifying. If it is the active key, a
-// rotation happens first so signing continues with a fresh key.
+// so every token it signed stops verifying. If it is its ring's active
+// key, a rotation happens first so signing continues with a fresh key.
 func (m *Manager) Revoke(ctx context.Context, kid string) error {
-	err := m.inLockedTx(ctx, func(q *dbgen.Queries) error {
-		active, err := q.GetSigningKeyByStatus(ctx, statusActive)
+	ring, err := m.RingOf(ctx, kid)
+	if err != nil {
+		return err
+	}
+	err = m.inLockedTx(ctx, func(q *dbgen.Queries) error {
+		active, err := q.GetSigningKeyByStatus(ctx, dbgen.GetSigningKeyByStatusParams{Status: statusActive, Ring: ringArg(ring)})
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("keys: load active key: %w", err)
 		}
 		if err == nil && active.Kid == kid {
-			if _, err := m.rotateLocked(ctx, q); err != nil {
+			if _, err := m.rotateLocked(ctx, q, ring); err != nil {
 				return err
 			}
 		}
-		next, err := q.GetSigningKeyByStatus(ctx, statusNext)
+		next, err := q.GetSigningKeyByStatus(ctx, dbgen.GetSigningKeyByStatusParams{Status: statusNext, Ring: ringArg(ring)})
 		if err == nil && next.Kid == kid {
 			// Revoking the successor: stage a replacement.
-			defer func() { _, _ = m.insertNew(ctx, q, statusNext, m.opts.Now()) }()
+			defer func() { _, _ = m.insertNew(ctx, q, ring, statusNext, m.opts.Now()) }()
 		}
 		now := m.opts.Now()
 		n, err := q.RevokeSigningKey(ctx, dbgen.RevokeSigningKeyParams{Kid: kid, Now: &now})
@@ -243,11 +316,11 @@ func (m *Manager) Revoke(ctx context.Context, kid string) error {
 		}
 		return nil
 	})
-	m.reload(ctx)
+	m.reload(ctx, ring)
 	return err
 }
 
-// RevokedSince lists keys revoked at or after since.
+// RevokedSince lists keys of any ring revoked at or after since.
 func (m *Manager) RevokedSince(ctx context.Context, since time.Time) ([]dbgen.ListRevokedKeysSinceRow, error) {
 	rows, err := m.q.ListRevokedKeysSince(ctx, &since)
 	if err != nil {
@@ -256,14 +329,14 @@ func (m *Manager) RevokedSince(ctx context.Context, since time.Time) ([]dbgen.Li
 	return rows, nil
 }
 
-// JWKS returns the public keys resource servers need to verify tokens.
-func (m *Manager) JWKS(ctx context.Context) (*jose.JSONWebKeySet, error) {
+// allPublished returns every ring's published keys, cached for cacheTTL.
+func (m *Manager) allPublished(ctx context.Context) ([]publishedKey, error) {
 	m.mu.Lock()
 	now := m.opts.Now()
-	if m.jwks != nil && now.Sub(m.jwksAt) < cacheTTL {
-		set := m.jwks
+	if m.published != nil && now.Sub(m.publishedAt) < cacheTTL {
+		keys := m.published
 		m.mu.Unlock()
-		return set, nil
+		return keys, nil
 	}
 	// Not under the lock: Signer, called inside transactions, must never
 	// wait for a lock held across a database query.
@@ -273,7 +346,7 @@ func (m *Manager) JWKS(ctx context.Context) (*jose.JSONWebKeySet, error) {
 	if err != nil {
 		return nil, fmt.Errorf("keys: list published keys: %w", err)
 	}
-	set := &jose.JSONWebKeySet{Keys: make([]jose.JSONWebKey, 0, len(rows))}
+	keys := make([]publishedKey, 0, len(rows))
 	for _, row := range rows {
 		var jwk jose.JSONWebKey
 		if err := json.Unmarshal(row.PublicJwk, &jwk); err != nil {
@@ -283,54 +356,101 @@ func (m *Manager) JWKS(ctx context.Context) (*jose.JSONWebKeySet, error) {
 			// Defence in depth: never serve private key material.
 			return nil, fmt.Errorf("keys: stored JWK %s is not a public key", row.Kid)
 		}
-		set.Keys = append(set.Keys, jwk)
+		pk := publishedKey{jwk: jwk}
+		if row.ProjectID != nil {
+			pk.ring = *row.ProjectID
+		}
+		keys = append(keys, pk)
 	}
 	m.mu.Lock()
-	m.jwks, m.jwksAt = set, now
+	m.published, m.publishedAt = keys, now
 	m.mu.Unlock()
+	return keys, nil
+}
+
+// JWKS returns the shared ring's public keys.
+func (m *Manager) JWKS(ctx context.Context) (*jose.JSONWebKeySet, error) {
+	return m.JWKSFor(ctx, Shared)
+}
+
+// JWKSFor returns the public keys resource servers need to verify tokens
+// of ring's issuer.
+func (m *Manager) JWKSFor(ctx context.Context, ring uuid.UUID) (*jose.JSONWebKeySet, error) {
+	all, err := m.allPublished(ctx)
+	if err != nil {
+		return nil, err
+	}
+	set := &jose.JSONWebKeySet{Keys: []jose.JSONWebKey{}}
+	for _, k := range all {
+		if k.ring == ring {
+			set.Keys = append(set.Keys, k.jwk)
+		}
+	}
 	return set, nil
 }
 
-// Signer returns the active signing key.
+// Lookup finds a published key of any ring by its kid.
+func (m *Manager) Lookup(ctx context.Context, kid string) (jose.JSONWebKey, uuid.UUID, bool, error) {
+	all, err := m.allPublished(ctx)
+	if err != nil {
+		return jose.JSONWebKey{}, Shared, false, err
+	}
+	for _, k := range all {
+		if k.jwk.KeyID == kid {
+			return k.jwk, k.ring, true, nil
+		}
+	}
+	return jose.JSONWebKey{}, Shared, false, nil
+}
+
+// Signer returns the shared ring's active signing key.
+func (m *Manager) Signer(ctx context.Context) (*SigningKey, error) { return m.SignerFor(ctx, Shared) }
+
+// SignerFor returns ring's active signing key.
 //
-// Tokens are signed inside database transactions, so Signer must not wait
-// for a pool connection while its caller holds one: under load every
+// Tokens are signed inside database transactions, so SignerFor must not
+// wait for a pool connection while its caller holds one: under load every
 // connection would be held by a caller waiting here. A cached key is
 // returned at once; once it is older than cacheTTL it is still used while
 // one background reload runs, for up to 2*cacheTTL. Only a cold or very
 // stale cache loads synchronously, and never while holding the lock.
-func (m *Manager) Signer(ctx context.Context) (*SigningKey, error) {
+func (m *Manager) SignerFor(ctx context.Context, ring uuid.UUID) (*SigningKey, error) {
 	m.mu.Lock()
-	signer, age := m.signer, m.opts.Now().Sub(m.signerAt)
-	switch {
-	case signer != nil && age < cacheTTL:
-		m.mu.Unlock()
-		return signer, nil
-	case signer != nil && age < 2*cacheTTL:
-		if !m.refreshing {
-			m.refreshing = true
-			go m.refreshSigner(context.WithoutCancel(ctx))
+	e := m.signers[ring]
+	if e != nil && e.key != nil {
+		age := m.opts.Now().Sub(e.at)
+		switch {
+		case age < cacheTTL:
+			m.mu.Unlock()
+			return e.key, nil
+		case age < 2*cacheTTL:
+			if !e.refreshing {
+				e.refreshing = true
+				go m.refreshSigner(context.WithoutCancel(ctx), ring)
+			}
+			m.mu.Unlock()
+			return e.key, nil
 		}
-		m.mu.Unlock()
-		return signer, nil
 	}
 	m.mu.Unlock()
-	return m.loadSigner(ctx)
+	return m.loadSigner(ctx, ring)
 }
 
-func (m *Manager) refreshSigner(ctx context.Context) {
+func (m *Manager) refreshSigner(ctx context.Context, ring uuid.UUID) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	_, _ = m.loadSigner(ctx) // on failure the next call after 2*cacheTTL retries synchronously
+	_, _ = m.loadSigner(ctx, ring) // on failure the next call after 2*cacheTTL retries synchronously
 	m.mu.Lock()
-	m.refreshing = false
+	if e := m.signers[ring]; e != nil {
+		e.refreshing = false
+	}
 	m.mu.Unlock()
 }
 
-// loadSigner reads the active key from the database and caches it.
-func (m *Manager) loadSigner(ctx context.Context) (*SigningKey, error) {
+// loadSigner reads ring's active key from the database and caches it.
+func (m *Manager) loadSigner(ctx context.Context, ring uuid.UUID) (*SigningKey, error) {
 	now := m.opts.Now()
-	row, err := m.q.GetSigningKeyByStatus(ctx, statusActive)
+	row, err := m.q.GetSigningKeyByStatus(ctx, dbgen.GetSigningKeyByStatusParams{Status: statusActive, Ring: ringArg(ring)})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNoActiveKey
 	} else if err != nil {
@@ -351,7 +471,12 @@ func (m *Manager) loadSigner(ctx context.Context) (*SigningKey, error) {
 	}
 	key := &SigningKey{KID: row.Kid, Alg: row.Alg, Signer: signer}
 	m.mu.Lock()
-	m.signer, m.signerAt = key, now
+	e := m.signers[ring]
+	if e == nil {
+		e = &signerEntry{}
+		m.signers[ring] = e
+	}
+	e.key, e.at = key, now
 	m.mu.Unlock()
 	return key, nil
 }
@@ -363,17 +488,23 @@ func (m *Manager) retiredWindow() time.Duration {
 	return m.opts.AccessTokenTTL + cacheTTL + clockSkew
 }
 
-// reload drops the caches after a key change and loads the new signer at
-// once, outside any request's transaction, so token issuance never has to.
-func (m *Manager) reload(ctx context.Context) {
-	m.invalidate()
-	_, _ = m.loadSigner(ctx)
+// reload drops the caches after a key change and loads ring's new signer
+// at once, outside any request's transaction, so token issuance never has
+// to.
+func (m *Manager) reload(ctx context.Context, ring uuid.UUID) {
+	m.mu.Lock()
+	m.published = nil
+	delete(m.signers, ring)
+	m.mu.Unlock()
+	_, _ = m.loadSigner(ctx, ring)
 }
 
+// invalidate drops every cache.
 func (m *Manager) invalidate() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.jwks, m.signer = nil, nil
+	m.published = nil
+	clear(m.signers)
 }
 
 func (m *Manager) inLockedTx(ctx context.Context, fn func(q *dbgen.Queries) error) error {
@@ -395,8 +526,9 @@ func (m *Manager) inLockedTx(ctx context.Context, fn func(q *dbgen.Queries) erro
 	return nil
 }
 
-// insertNew generates a key pair and stores it with the private half sealed.
-func (m *Manager) insertNew(ctx context.Context, q *dbgen.Queries, status string, now time.Time) (string, error) {
+// insertNew generates a key pair for ring and stores it with the private
+// half sealed.
+func (m *Manager) insertNew(ctx context.Context, q *dbgen.Queries, ring uuid.UUID, status string, now time.Time) (string, error) {
 	priv, pub, err := generate(m.opts.Alg)
 	if err != nil {
 		return "", err
@@ -429,6 +561,7 @@ func (m *Manager) insertNew(ctx context.Context, q *dbgen.Queries, status string
 		PublicJwk:           publicJSON,
 		Status:              status,
 		CreatedAt:           now,
+		Ring:                ringArg(ring),
 	}
 	if status == statusActive {
 		params.ActivatedAt = &now

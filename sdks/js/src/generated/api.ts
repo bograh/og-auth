@@ -1532,6 +1532,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/project-issuer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the project's issuer
+         * @description The issuer the current project's tokens carry, with its discovery
+         *     document and JWKS (GAP-022).
+         */
+        get: operations["adminGetProjectIssuer"];
+        /**
+         * Use the shared issuer or the project's own
+         * @description With `own_issuer`, the project's tokens are issued by
+         *     `{public_url}/p/{slug}`, signed with a key ring of its own and
+         *     published at that issuer's JWKS; the whole API is also served under
+         *     that prefix. Tokens issued before a change stay valid until they
+         *     expire, so configure resource servers for the new issuer first.
+         *     Scope `apps:write`.
+         */
+        put: operations["adminSetProjectIssuer"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/project-settings": {
         parameters: {
             query?: never;
@@ -3666,6 +3696,15 @@ export interface components {
                 email?: string;
                 message: string;
             }[];
+        };
+        ProjectIssuer: {
+            own_issuer: boolean;
+            /** Format: uri */
+            issuer: string;
+            /** Format: uri */
+            discovery_url: string;
+            /** Format: uri */
+            jwks_url: string;
         };
         ProjectSettings: {
             /** @description Sender address for the project's email; the email provider must accept it. */
@@ -6585,6 +6624,56 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             422: components["responses"]["Unprocessable"];
+        };
+    };
+    adminGetProjectIssuer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Issuer. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectIssuer"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    adminSetProjectIssuer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    own_issuer: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Issuer. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectIssuer"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     adminGetProjectSettings: {

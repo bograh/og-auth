@@ -133,9 +133,10 @@ func (p ProjectSettings) validate(hosts []string) *Error {
 
 // projectConf is what the service caches about a project.
 type projectConf struct {
-	id       uuid.UUID
-	slug     string
-	settings ProjectSettings
+	id        uuid.UUID
+	slug      string
+	ownIssuer bool
+	settings  ProjectSettings
 }
 
 // projectCache holds every project's configuration. Settings are read on
@@ -195,7 +196,7 @@ func (s *Service) loadProjectConfs(ctx context.Context) (map[uuid.UUID]*projectC
 }
 
 func toProjectConf(r dbgen.Project) *projectConf {
-	pc := &projectConf{id: r.ID, slug: r.Slug}
+	pc := &projectConf{id: r.ID, slug: r.Slug, ownIssuer: r.OwnIssuer}
 	_ = json.Unmarshal(r.Settings, &pc.settings)
 	return pc
 }

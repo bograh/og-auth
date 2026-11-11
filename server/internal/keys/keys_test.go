@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/go-jose/go-jose/v4"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/og-auth/og-auth/server/internal/envelope"
@@ -370,5 +371,62 @@ func TestNewManagerValidation(t *testing.T) {
 	}
 	if _, err := NewManager(nil, nil, Options{}); err == nil {
 		t.Error("zero AccessTokenTTL accepted")
+	}
+}
+
+func TestRings(t *testing.T) {
+	pool := testutil.MigratedPostgres(t)
+	ctx := context.Background()
+	reset(t, pool)
+	project := uuid.New()
+	if _, err := pool.Exec(ctx, `INSERT INTO projects (id, slug, name) VALUES ($1, 'ring', 'Ring')`, project); err != nil {
+		t.Fatal(err)
+	}
+	c := &clock{t: time.Now()}
+	m := newManager(t, pool, newSealer(t), AlgEdDSA, c)
+	if err := m.Bootstrap(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.SignerFor(ctx, project); !errors.Is(err, ErrNoActiveKey) {
+		t.Fatalf("project ring before bootstrap: %v", err)
+	}
+	if err := m.BootstrapRing(ctx, project); err != nil {
+		t.Fatal(err)
+	}
+	shared, _ := m.Signer(ctx)
+	own, err := m.SignerFor(ctx, project)
+	if err != nil || own.KID == shared.KID {
+		t.Fatalf("project signer: %v %v", own, err)
+	}
+	// Each ring publishes only its own keys, and Lookup knows the ring.
+	sharedSet, _ := m.JWKS(ctx)
+	ownSet, _ := m.JWKSFor(ctx, project)
+	if len(sharedSet.Key(own.KID)) != 0 || len(ownSet.Key(own.KID)) != 1 || len(ownSet.Keys) != 2 {
+		t.Fatalf("published sets: shared %d own %d", len(sharedSet.Keys), len(ownSet.Keys))
+	}
+	if _, ring, ok, _ := m.Lookup(ctx, own.KID); !ok || ring != project {
+		t.Fatalf("lookup: %v %v", ring, ok)
+	}
+	// Rotating one ring leaves the other alone; RotateIfDue covers both.
+	if _, err := m.RotateRing(ctx, project); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := m.Signer(ctx); s.KID != shared.KID {
+		t.Fatal("rotating the project ring rotated the shared one")
+	}
+	c.Advance(100 * 24 * time.Hour)
+	if rotated, err := m.RotateIfDue(ctx, 90*24*time.Hour); err != nil || !rotated {
+		t.Fatalf("rotate if due: %v %v", rotated, err)
+	}
+	if s, _ := m.Signer(ctx); s.KID == shared.KID {
+		t.Fatal("shared ring not rotated")
+	}
+	// Revoking a project key replaces it within its ring.
+	cur, _ := m.SignerFor(ctx, project)
+	if err := m.Revoke(ctx, cur.KID); err != nil {
+		t.Fatal(err)
+	}
+	if next, _ := m.SignerFor(ctx, project); next.KID == cur.KID {
+		t.Fatal("revoked key still signing")
 	}
 }

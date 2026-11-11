@@ -25,8 +25,100 @@ type staticKeys struct {
 	set *jose.JSONWebKeySet
 }
 
-func (k staticKeys) Signer(context.Context) (*keys.SigningKey, error)  { return k.key, nil }
-func (k staticKeys) JWKS(context.Context) (*jose.JSONWebKeySet, error) { return k.set, nil }
+func (k staticKeys) SignerFor(context.Context, uuid.UUID) (*keys.SigningKey, error) {
+	return k.key, nil
+}
+func (k staticKeys) Lookup(_ context.Context, kid string) (jose.JSONWebKey, uuid.UUID, bool, error) {
+	if m := k.set.Key(kid); len(m) == 1 {
+		return m[0], keys.Shared, true, nil
+	}
+	return jose.JSONWebKey{}, keys.Shared, false, nil
+}
+
+// rings is a KeySource with a shared ring and one project ring.
+type rings struct {
+	shared, project staticKeys
+	projectID       uuid.UUID
+}
+
+func (r rings) SignerFor(_ context.Context, ring uuid.UUID) (*keys.SigningKey, error) {
+	if ring == r.projectID {
+		return r.project.key, nil
+	}
+	return r.shared.key, nil
+}
+
+func (r rings) Lookup(ctx context.Context, kid string) (jose.JSONWebKey, uuid.UUID, bool, error) {
+	if k, _, ok, _ := r.project.Lookup(ctx, kid); ok {
+		return k, r.projectID, true, nil
+	}
+	return r.shared.Lookup(ctx, kid)
+}
+
+// issuers gives projectID its own issuer.
+type issuers struct{ projectID uuid.UUID }
+
+func (i issuers) IssuerFor(_ context.Context, p uuid.UUID) (string, uuid.UUID) {
+	if p == i.projectID {
+		return "https://auth.example.com/p/acme", p
+	}
+	return "https://auth.example.com", keys.Shared
+}
+
+func (i issuers) RingIssuer(_ context.Context, ring uuid.UUID) (string, bool) {
+	return "https://auth.example.com/p/acme", ring == i.projectID
+}
+
+func TestProjectIssuers(t *testing.T) {
+	acme := uuid.New()
+	svc := New(rings{shared: edKeys(t, "shared"), project: edKeys(t, "acme"), projectID: acme}, "https://auth.example.com", func() time.Time { return t0 })
+	svc.SetIssuers(issuers{projectID: acme})
+
+	c := claims()
+	c.ProjectID = acme
+	tok, err := svc.Issue(context.Background(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.Verify(context.Background(), tok)
+	if err != nil || got.ProjectID != acme {
+		t.Fatalf("own-issuer token: %v %v", got, err)
+	}
+	if hdr := strings.Split(tok, ".")[0]; !strings.Contains(decodeSegment(t, hdr), `"kid":"acme"`) {
+		t.Fatal("signed with the shared ring")
+	}
+	if p := decodeSegment(t, strings.Split(tok, ".")[1]); !strings.Contains(p, `"iss":"https://auth.example.com/p/acme"`) {
+		t.Fatalf("issuer: %s", p)
+	}
+
+	other := claims()
+	other.ProjectID = uuid.New()
+	tok, _ = svc.Issue(context.Background(), other)
+	if p := decodeSegment(t, strings.Split(tok, ".")[1]); !strings.Contains(p, `"iss":"https://auth.example.com"`) {
+		t.Fatalf("shared issuer: %s", p)
+	}
+	if _, err := svc.Verify(context.Background(), tok); err != nil {
+		t.Fatal(err)
+	}
+
+	// A project's key can't vouch for another project's token.
+	sneaky := claims()
+	sneaky.ProjectID = uuid.New()
+	acmeOnly := New(staticKeys{key: svc.keys.(rings).project.key, set: svc.keys.(rings).project.set}, "https://auth.example.com/p/acme", func() time.Time { return t0 })
+	tok, _ = acmeOnly.Issue(context.Background(), sneaky) // acme's key, acme's issuer, another pid
+	if _, err := svc.Verify(context.Background(), tok); err == nil {
+		t.Fatal("a project key signed a token for another project")
+	}
+}
+
+func decodeSegment(t *testing.T, seg string) string {
+	t.Helper()
+	raw, err := base64.RawURLEncoding.DecodeString(seg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
 
 func edKeys(t *testing.T, kid string) staticKeys {
 	t.Helper()

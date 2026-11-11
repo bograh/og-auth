@@ -96,6 +96,32 @@ Two-step verification is set per app, role and organization with
 [MFA policies](mfa-policies.md). Settings are cached for 15 seconds, so
 other server nodes pick up a change within that time.
 
+## A project's own issuer
+
+By default every project shares the deployment's issuer
+(`server.public_url`) and signing keys: tokens are kept apart by `aud`
+(each app belongs to one project) and carry `pid`. A project can instead
+have an issuer of its own (Settings → Token issuer, or
+`PUT /v1/admin/project-issuer {"own_issuer": true}`):
+
+- **Issuer:** `{public_url}/p/{slug}`. Its tokens and ID tokens carry this
+  `iss`.
+- **Keys:** a key ring of its own, rotated on the same schedule, published
+  at `{public_url}/p/{slug}/.well-known/jwks.json`. Revoking or rotating
+  its keys doesn't touch other projects, and the shared JWKS never lists
+  them. The server refuses a project key that signs another project's
+  token.
+- **The whole API under the prefix:** discovery, the JWKS, `/v1/...`,
+  `/oauth2/...` and the revocation feed. Give SDKs the project's issuer as
+  their issuer URL and they find everything there. Through the prefix,
+  only the project's apps, tokens and API keys are accepted.
+- **Switching:** tokens already issued keep working until they expire.
+  Point resource servers at the new issuer before switching, or they will
+  refuse new tokens. Other server nodes follow within 15 seconds.
+
+Custom domains per project are described in
+[hosted-pages.md](hosted-pages.md).
+
 ## Isolation guarantees
 
 - **Queries.** Every lookup by ID or email is filtered by project. Asking

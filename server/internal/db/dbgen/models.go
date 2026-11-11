@@ -221,6 +221,7 @@ type Project struct {
 	UpdatedAt   time.Time
 	PortalAppID *uuid.UUID
 	Settings    []byte
+	OwnIssuer   bool
 }
 
 type ProjectHook struct {
@@ -344,6 +345,7 @@ type SigningKey struct {
 	ActivatedAt         *time.Time
 	RetiredAt           *time.Time
 	RevokedAt           *time.Time
+	ProjectID           *uuid.UUID
 }
 
 type User struct {

@@ -175,7 +175,7 @@ func (s *Service) Authorize(ctx context.Context, meta RequestMeta, p AuthorizePa
 	ctx = WithProject(ctx, client.ProjectID)
 	fail := func(code, desc string) (string, error) {
 		return redirectWithParams(p.RedirectURI, map[string]string{
-			"error": code, "error_description": desc, "state": p.State, "iss": s.Config.Issuer(),
+			"error": code, "error_description": desc, "state": p.State, "iss": s.issuer(ctx),
 		}), nil
 	}
 
@@ -369,7 +369,7 @@ func (s *Service) DecideAuthorization(ctx context.Context, meta RequestMeta, p *
 	if n, err := s.Redis.Del(ctx, authRequestKey(id)).Result(); err != nil || n == 0 {
 		return "", errAuthRequestGone
 	}
-	iss := s.Config.Issuer()
+	iss := s.issuer(ctx)
 	if !approve {
 		s.audit(ctx, meta, auditEntry{Actor: userActor(p.User.ID), Action: "oauth.consent_denied", TargetType: "app", TargetID: client.ID.String()})
 		return redirectWithParams(req.RedirectURI, map[string]string{"error": "access_denied", "state": req.State, "iss": iss}), nil
@@ -556,7 +556,7 @@ func (s *Service) idToken(ctx context.Context, user dbgen.User, client dbgen.App
 	return s.Tokens.IssueIDToken(ctx, accesstoken.IDToken{
 		Subject: user.ID, Audience: client.ID, SessionID: session.ID, IssuedAt: now,
 		ExpiresAt: now.Add(time.Duration(ttl) * time.Second), AuthTime: session.AuthTime, Nonce: nonce,
-		AMR: session.Amr, ACR: acr, Extra: userClaims(user, session.Scopes),
+		AMR: session.Amr, ACR: acr, ProjectID: client.ProjectID, Extra: userClaims(user, session.Scopes),
 	})
 }
 
@@ -832,11 +832,11 @@ func (s *Service) AdminRotateClientSecret(ctx context.Context, meta RequestMeta,
 
 // Discovery is the OpenID Provider metadata (OIDC Discovery §3).
 func (s *Service) Discovery(ctx context.Context) (map[string]any, error) {
-	alg, err := s.Tokens.SigningAlg(ctx)
+	alg, err := s.Tokens.SigningAlg(ctx, mustProject(ctx))
 	if err != nil {
 		return nil, err
 	}
-	iss := s.Config.Issuer()
+	iss := s.issuer(ctx)
 	return map[string]any{
 		"issuer":                                     iss,
 		"authorization_endpoint":                     iss + "/oauth2/authorize",

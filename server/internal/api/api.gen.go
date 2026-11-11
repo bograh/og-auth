@@ -2016,6 +2016,14 @@ type ProjectInput struct {
 	Slug string `json:"slug"`
 }
 
+// ProjectIssuer defines model for ProjectIssuer.
+type ProjectIssuer struct {
+	DiscoveryUrl string `json:"discovery_url"`
+	Issuer       string `json:"issuer"`
+	JwksUrl      string `json:"jwks_url"`
+	OwnIssuer    bool   `json:"own_issuer"`
+}
+
 // ProjectList defines model for ProjectList.
 type ProjectList struct {
 	Data []Project `json:"data"`
@@ -2784,6 +2792,11 @@ type AdminListOrgsParams struct {
 	Limit *Limit  `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// AdminSetProjectIssuerJSONBody defines parameters for AdminSetProjectIssuer.
+type AdminSetProjectIssuerJSONBody struct {
+	OwnIssuer bool `json:"own_issuer"`
+}
+
 // AdminCreateProviderParams defines parameters for AdminCreateProvider.
 type AdminCreateProviderParams struct {
 	// IdempotencyKey Unique value per logical request. Retrying with the same key returns
@@ -3038,6 +3051,9 @@ type AdminInviteOrgMemberJSONRequestBody = InvitationInput
 
 // AdminSetOrgMemberJSONRequestBody defines body for AdminSetOrgMember for application/json ContentType.
 type AdminSetOrgMemberJSONRequestBody = RoleRef
+
+// AdminSetProjectIssuerJSONRequestBody defines body for AdminSetProjectIssuer for application/json ContentType.
+type AdminSetProjectIssuerJSONRequestBody AdminSetProjectIssuerJSONBody
 
 // AdminSetProjectSettingsJSONRequestBody defines body for AdminSetProjectSettings for application/json ContentType.
 type AdminSetProjectSettingsJSONRequestBody = ProjectSettings
@@ -4204,6 +4220,12 @@ type ServerInterface interface {
 	// AdminSetOrgMember Add a member or change their role
 	// (PUT /v1/admin/orgs/{org_id}/members/{user_id})
 	AdminSetOrgMember(w http.ResponseWriter, r *http.Request, orgId OrgId, userId UserId)
+	// AdminGetProjectIssuer Get the project's issuer
+	// (GET /v1/admin/project-issuer)
+	AdminGetProjectIssuer(w http.ResponseWriter, r *http.Request)
+	// AdminSetProjectIssuer Use the shared issuer or the project's own
+	// (PUT /v1/admin/project-issuer)
+	AdminSetProjectIssuer(w http.ResponseWriter, r *http.Request)
 	// AdminGetProjectSettings Get the project's settings
 	// (GET /v1/admin/project-settings)
 	AdminGetProjectSettings(w http.ResponseWriter, r *http.Request)
@@ -4960,6 +4982,18 @@ func (_ Unimplemented) AdminRemoveOrgMember(w http.ResponseWriter, r *http.Reque
 // AdminSetOrgMember Add a member or change their role
 // (PUT /v1/admin/orgs/{org_id}/members/{user_id})
 func (_ Unimplemented) AdminSetOrgMember(w http.ResponseWriter, r *http.Request, orgId OrgId, userId UserId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminGetProjectIssuer Get the project's issuer
+// (GET /v1/admin/project-issuer)
+func (_ Unimplemented) AdminGetProjectIssuer(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminSetProjectIssuer Use the shared issuer or the project's own
+// (PUT /v1/admin/project-issuer)
+func (_ Unimplemented) AdminSetProjectIssuer(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -7509,6 +7543,34 @@ func (siw *ServerInterfaceWrapper) AdminSetOrgMember(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AdminSetOrgMember(w, r, orgId, userId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminGetProjectIssuer operation middleware
+func (siw *ServerInterfaceWrapper) AdminGetProjectIssuer(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminGetProjectIssuer(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminSetProjectIssuer operation middleware
+func (siw *ServerInterfaceWrapper) AdminSetProjectIssuer(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminSetProjectIssuer(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -10524,6 +10586,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/admin/users/import", wrapper.AdminImportUsers)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/admin/project-issuer", wrapper.AdminGetProjectIssuer)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/v1/admin/project-issuer", wrapper.AdminSetProjectIssuer)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/admin/project-settings", wrapper.AdminGetProjectSettings)

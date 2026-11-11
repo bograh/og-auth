@@ -428,7 +428,7 @@ func (s *Service) Introspect(ctx context.Context, token, hint string) (*Introspe
 		return &Introspection{
 			Active: true, TokenType: "access_token", Subject: p.User.ID.String(), ClientID: p.Session.AppID.String(),
 			SessionID: p.Session.ID.String(), ExpiresAt: claims.ExpiresAt.Unix(), IssuedAt: claims.IssuedAt.Unix(),
-			Issuer: s.Config.Issuer(), OrgID: claims.OrgID, Roles: claims.Roles, Perms: claims.Permissions, AMR: claims.AMR,
+			Issuer: s.issuer(ctx), OrgID: claims.OrgID, Roles: claims.Roles, Perms: claims.Permissions, AMR: claims.AMR,
 			Actor: claims.ActorID,
 		}, nil
 	}
@@ -452,7 +452,7 @@ func (s *Service) Introspect(ctx context.Context, token, hint string) (*Introspe
 	}
 	return &Introspection{
 		Active: true, TokenType: "refresh_token", Subject: session.UserID.String(), ClientID: session.AppID.String(),
-		SessionID: session.ID.String(), ExpiresAt: rt.ExpiresAt.Unix(), IssuedAt: rt.CreatedAt.Unix(), Issuer: s.Config.Issuer(),
+		SessionID: session.ID.String(), ExpiresAt: rt.ExpiresAt.Unix(), IssuedAt: rt.CreatedAt.Unix(), Issuer: s.issuer(ctx),
 	}, nil
 }
 

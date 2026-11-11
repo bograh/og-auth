@@ -80,20 +80,30 @@ type wireClaims struct {
 	Scope     string   `json:"scope,omitempty"`
 }
 
-// KeySource provides the signing key and the public key set.
+// KeySource provides signing keys and public keys, by key ring.
 type KeySource interface {
-	Signer(ctx context.Context) (*keys.SigningKey, error)
-	JWKS(ctx context.Context) (*jose.JSONWebKeySet, error)
+	SignerFor(ctx context.Context, ring uuid.UUID) (*keys.SigningKey, error)
+	Lookup(ctx context.Context, kid string) (jose.JSONWebKey, uuid.UUID, bool, error)
 }
 
-// Service issues and verifies access tokens for one issuer.
+// Issuers maps projects to their issuer and key ring (GAP-022). Without
+// one, every project uses the deployment's issuer and the shared ring.
+type Issuers interface {
+	// IssuerFor is the issuer and ring a project's tokens are signed with.
+	IssuerFor(ctx context.Context, project uuid.UUID) (issuer string, ring uuid.UUID)
+	// RingIssuer is the issuer whose tokens ring's keys sign.
+	RingIssuer(ctx context.Context, ring uuid.UUID) (string, bool)
+}
+
+// Service issues and verifies access tokens.
 type Service struct {
-	keys   KeySource
-	issuer string
-	now    func() time.Time
+	keys    KeySource
+	issuer  string // the deployment's issuer, for the shared ring
+	issuers Issuers
+	now     func() time.Time
 }
 
-// New returns a Service. now defaults to time.Now.
+// New returns a Service for the deployment issuer. now defaults to time.Now.
 func New(keySource KeySource, issuer string, now func() time.Time) *Service {
 	if now == nil {
 		now = time.Now
@@ -101,25 +111,57 @@ func New(keySource KeySource, issuer string, now func() time.Time) *Service {
 	return &Service{keys: keySource, issuer: issuer, now: now}
 }
 
-// Issue signs an access token. c.ID is generated when empty.
-func (s *Service) Issue(ctx context.Context, c Claims) (string, error) {
-	key, err := s.keys.Signer(ctx)
+// SetIssuers turns on per-project issuers. Call before serving.
+func (s *Service) SetIssuers(i Issuers) { s.issuers = i }
+
+// issuerFor returns the issuer and ring for a project's tokens.
+func (s *Service) issuerFor(ctx context.Context, project uuid.UUID) (string, uuid.UUID) {
+	if s.issuers == nil {
+		return s.issuer, keys.Shared
+	}
+	return s.issuers.IssuerFor(ctx, project)
+}
+
+// ringIssuer returns the issuer ring's keys sign for.
+func (s *Service) ringIssuer(ctx context.Context, ring uuid.UUID) (string, bool) {
+	if ring == keys.Shared {
+		return s.issuer, true
+	}
+	if s.issuers == nil {
+		return "", false
+	}
+	return s.issuers.RingIssuer(ctx, ring)
+}
+
+// newSigner returns a JOSE signer for the project's ring, and its issuer.
+func (s *Service) newSigner(ctx context.Context, project uuid.UUID, typ string) (jose.Signer, string, error) {
+	issuer, ring := s.issuerFor(ctx, project)
+	key, err := s.keys.SignerFor(ctx, ring)
 	if err != nil {
-		return "", err
+		return nil, "", err
 	}
 	signer, err := jose.NewSigner(
 		jose.SigningKey{Algorithm: jose.SignatureAlgorithm(key.Alg), Key: jose.JSONWebKey{Key: key.Signer, KeyID: key.KID}},
-		(&jose.SignerOptions{}).WithType(tokenType),
+		(&jose.SignerOptions{}).WithType(jose.ContentType(typ)),
 	)
 	if err != nil {
-		return "", fmt.Errorf("accesstoken: signer: %w", err)
+		return nil, "", fmt.Errorf("accesstoken: signer: %w", err)
+	}
+	return signer, issuer, nil
+}
+
+// Issue signs an access token. c.ID is generated when empty.
+func (s *Service) Issue(ctx context.Context, c Claims) (string, error) {
+	signer, issuer, err := s.newSigner(ctx, c.ProjectID, tokenType)
+	if err != nil {
+		return "", err
 	}
 	if c.ID == "" {
 		c.ID = uuid.NewString()
 	}
 	wc := wireClaims{
 		Claims: jwt.Claims{
-			Issuer:   s.issuer,
+			Issuer:   issuer,
 			Subject:  c.Subject.String(),
 			Audience: jwt.Audience{c.Audience.String()},
 			IssuedAt: jwt.NewNumericDate(c.IssuedAt),
@@ -166,23 +208,28 @@ func (s *Service) Verify(ctx context.Context, token string) (*Claims, error) {
 	if typ, _ := header.ExtraHeaders[jose.HeaderType].(string); typ != tokenType || header.KeyID == "" {
 		return nil, ErrInvalid
 	}
-	set, err := s.keys.JWKS(ctx)
+	jwk, ring, found, err := s.keys.Lookup(ctx, header.KeyID)
 	if err != nil {
 		return nil, fmt.Errorf("accesstoken: load keys: %w", err)
 	}
-	matches := set.Key(header.KeyID)
-	if len(matches) != 1 || matches[0].Algorithm != header.Algorithm {
+	if !found || jwk.Algorithm != header.Algorithm {
+		return nil, ErrInvalid
+	}
+	// The key's ring fixes the issuer: a project's key never vouches for a
+	// token claiming another issuer.
+	issuer, ok := s.ringIssuer(ctx, ring)
+	if !ok {
 		return nil, ErrInvalid
 	}
 	var wc wireClaims
-	if err := parsed.Claims(matches[0].Key, &wc); err != nil {
+	if err := parsed.Claims(jwk.Key, &wc); err != nil {
 		return nil, ErrInvalid
 	}
 	// Evaluate one second ahead with no leeway. After "revoke all sessions",
 	// new tokens carry iat = tokens_valid_after, which is rounded up to the
 	// next whole second (see service.issueTokens), so iat may lead the clock
 	// by under a second. The cost is that tokens expire one second early.
-	if err := wc.ValidateWithLeeway(jwt.Expected{Issuer: s.issuer, Time: s.now().Add(iatLead)}, 0); err != nil {
+	if err := wc.ValidateWithLeeway(jwt.Expected{Issuer: issuer, Time: s.now().Add(iatLead)}, 0); err != nil {
 		return nil, ErrInvalid
 	}
 	if wc.Expiry == nil || wc.IssuedAt == nil || len(wc.Audience) != 1 {
@@ -221,6 +268,10 @@ func (s *Service) Verify(ctx context.Context, token string) (*Claims, error) {
 		}
 		out.ProjectID = pid
 	}
+	// And a project's ring signs only that project's tokens.
+	if ring != keys.Shared && out.ProjectID != ring {
+		return nil, ErrInvalid
+	}
 	out.Scope = wc.Scope
 	return out, nil
 }
@@ -237,28 +288,23 @@ type IDToken struct {
 	Nonce     string
 	AMR       []string
 	ACR       string
+	// ProjectID picks the issuer and key ring.
+	ProjectID uuid.UUID
 	Extra     map[string]any
 }
 
 // IssueIDToken signs an ID token. Its typ is "JWT", so Verify, which only
 // accepts "at+jwt", never mistakes one for an access token.
 func (s *Service) IssueIDToken(ctx context.Context, t IDToken) (string, error) {
-	key, err := s.keys.Signer(ctx)
+	signer, issuer, err := s.newSigner(ctx, t.ProjectID, "JWT")
 	if err != nil {
 		return "", err
-	}
-	signer, err := jose.NewSigner(
-		jose.SigningKey{Algorithm: jose.SignatureAlgorithm(key.Alg), Key: jose.JSONWebKey{Key: key.Signer, KeyID: key.KID}},
-		(&jose.SignerOptions{}).WithType("JWT"),
-	)
-	if err != nil {
-		return "", fmt.Errorf("accesstoken: signer: %w", err)
 	}
 	claims := map[string]any{}
 	for k, v := range t.Extra {
 		claims[k] = v
 	}
-	claims["iss"] = s.issuer
+	claims["iss"] = issuer
 	claims["sub"] = t.Subject.String()
 	claims["aud"] = t.Audience.String()
 	claims["iat"] = t.IssuedAt.Unix()
@@ -296,19 +342,12 @@ type MachineClaims struct {
 // like a user's, but has no sid: Verify, and the SDK verifiers unless told
 // to accept machine tokens, refuse it, so it can never pass for a user.
 func (s *Service) IssueMachine(ctx context.Context, c MachineClaims) (string, error) {
-	key, err := s.keys.Signer(ctx)
+	signer, issuer, err := s.newSigner(ctx, c.ProjectID, tokenType)
 	if err != nil {
 		return "", err
 	}
-	signer, err := jose.NewSigner(
-		jose.SigningKey{Algorithm: jose.SignatureAlgorithm(key.Alg), Key: jose.JSONWebKey{Key: key.Signer, KeyID: key.KID}},
-		(&jose.SignerOptions{}).WithType(tokenType),
-	)
-	if err != nil {
-		return "", fmt.Errorf("accesstoken: signer: %w", err)
-	}
 	claims := map[string]any{
-		"iss": s.issuer, "sub": c.ClientID.String(), "aud": c.Audience, "client_id": c.ClientID.String(),
+		"iss": issuer, "sub": c.ClientID.String(), "aud": c.Audience, "client_id": c.ClientID.String(),
 		"iat": c.IssuedAt.Unix(), "exp": c.ExpiresAt.Unix(), "jti": uuid.NewString(), "pid": c.ProjectID.String(),
 	}
 	if c.Scope != "" {
@@ -323,8 +362,9 @@ func (s *Service) IssueMachine(ctx context.Context, c MachineClaims) (string, er
 
 // SigningAlg is the algorithm tokens are currently signed with, for the
 // discovery document.
-func (s *Service) SigningAlg(ctx context.Context) (string, error) {
-	key, err := s.keys.Signer(ctx)
+func (s *Service) SigningAlg(ctx context.Context, project uuid.UUID) (string, error) {
+	_, ring := s.issuerFor(ctx, project)
+	key, err := s.keys.SignerFor(ctx, ring)
 	if err != nil {
 		return "", err
 	}

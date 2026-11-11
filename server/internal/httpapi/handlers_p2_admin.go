@@ -1128,3 +1128,40 @@ func (s *Server) AdminSetProjectSettings(w http.ResponseWriter, r *http.Request)
 	}
 	writeJSON(w, http.StatusOK, v)
 }
+
+// AdminGetProjectIssuer handles GET /v1/admin/project-issuer.
+func (s *Server) AdminGetProjectIssuer(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.admin(w, r, service.ScopeAppsRead); !ok {
+		return
+	}
+	v, err := s.deps.Service.AdminGetIssuer(r.Context())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
+// AdminSetProjectIssuer handles PUT /v1/admin/project-issuer.
+func (s *Server) AdminSetProjectIssuer(w http.ResponseWriter, r *http.Request) {
+	a, ok := s.admin(w, r, service.ScopeAppsWrite)
+	if !ok {
+		return
+	}
+	var req struct {
+		OwnIssuer *bool `json:"own_issuer"`
+	}
+	if !s.decode(w, r, &req) {
+		return
+	}
+	if req.OwnIssuer == nil {
+		s.fail(w, r, &service.Error{Status: http.StatusUnprocessableEntity, Code: "validation_failed", Detail: "own_issuer is required."})
+		return
+	}
+	v, err := s.deps.Service.AdminSetOwnIssuer(r.Context(), s.meta(r), a.Actor, *req.OwnIssuer)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
+}

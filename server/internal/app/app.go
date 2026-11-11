@@ -209,9 +209,10 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger, opts Opti
 				From: cfg.SMS.From, BaseURL: cfg.SMS.Twilio.BaseURL}
 		}
 	}
+	tokens := accesstoken.New(a.keys, cfg.Issuer(), opts.Now)
 	deps := service.Deps{
 		Config: cfg, Logger: logger, Pool: pool, Redis: a.redis, Hasher: hasher, Breach: breach,
-		Tokens: accesstoken.New(a.keys, cfg.Issuer(), opts.Now), Keys: a.keys, Sealer: sealer,
+		Tokens: tokens, Keys: a.keys, Sealer: sealer,
 		Limiter: ratelimit.New(a.redis, logger), SMS: smsSender, Email: a.jobs, Events: a.jobs, Webhooks: a.jobs, Imports: a.jobs, Templates: templates, Now: opts.Now, OAuth: opts.OAuth, Geo: a.geo,
 	}
 	// The hub reads revocations from the service, and the service publishes
@@ -220,6 +221,7 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger, opts Opti
 	a.hub = revocation.NewHub(a.redis, source, logger)
 	deps.Hub = a.hub
 	a.service = service.New(deps)
+	tokens.SetIssuers(a.service) // per-project issuers (GAP-022)
 	source.svc = a.service
 	importer.svc = a.service
 

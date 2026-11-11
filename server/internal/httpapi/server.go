@@ -12,6 +12,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-jose/go-jose/v4"
+	"github.com/google/uuid"
 
 	"github.com/og-auth/og-auth/server/internal/api"
 	"github.com/og-auth/og-auth/server/internal/metrics"
@@ -40,7 +41,7 @@ func (f PingerFunc) Ping(ctx context.Context) error { return f(ctx) }
 
 // KeySet provides the public signing keys.
 type KeySet interface {
-	JWKS(ctx context.Context) (*jose.JSONWebKeySet, error)
+	JWKSFor(ctx context.Context, ring uuid.UUID) (*jose.JSONWebKeySet, error)
 }
 
 // Deps are the collaborators the HTTP layer needs.
@@ -110,13 +111,13 @@ func NewHandler(deps Deps) http.Handler {
 		r.Handle("/dashboard", deps.Dashboard)
 		r.Handle("/dashboard/*", deps.Dashboard)
 	}
-	return api.HandlerWithOptions(s, api.ChiServerOptions{
+	return s.issuerPrefix(api.HandlerWithOptions(s, api.ChiServerOptions{
 		BaseRouter: r,
 		ErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, _ error) {
 			// Parameter binding errors can echo caller input; keep it generic.
 			writeProblem(w, r, http.StatusBadRequest, "invalid_request", "A request parameter is missing or malformed.")
 		},
-	})
+	}))
 }
 
 // GetHealthz is the liveness probe: no dependency checks.
@@ -162,7 +163,12 @@ func (s *Server) GetReadyz(w http.ResponseWriter, r *http.Request) {
 
 // GetJwks serves the public signing keys.
 func (s *Server) GetJwks(w http.ResponseWriter, r *http.Request) {
-	set, err := s.deps.Keys.JWKS(r.Context())
+	// At a project's own issuer (/p/{slug}), that project's ring.
+	ring := uuid.Nil
+	if s.deps.Service != nil {
+		ring = s.deps.Service.JWKSRing(r.Context())
+	}
+	set, err := s.deps.Keys.JWKSFor(r.Context(), ring)
 	if err != nil {
 		s.deps.Logger.ErrorContext(r.Context(), "jwks: load keys", slog.Any("err", err))
 		writeProblem(w, r, http.StatusServiceUnavailable, "keys_unavailable", "")

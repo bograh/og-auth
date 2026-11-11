@@ -53,20 +53,6 @@ Severity:
      `BenchmarkSignatureOnly` there, to check the < 50 µs cold-verify
      target (GAP-001 showed it is the CPU's Ed25519 speed).
 
-### GAP-022: Shared issuer and signing keys across projects
-
-- **Severity:** Low (a design choice, recorded for review)
-- **PRD:** §11 Phase 3 (multi-project tenancy).
-- **Status:** All projects share one issuer URL, one JWKS and the same
-  signing keys. Tokens are kept apart by `aud` (each app belongs to one
-  project), and they also carry `pid`. As a consequence, revoking or
-  rotating a key affects every project. Some customers may also want a
-  per-tenant issuer for compliance.
-- **Next steps:** If needed, add per-project issuers
-  (`/p/{slug}/.well-known/...`) with their own key rings. This matters for
-  the OIDC provider mode (milestone 2), whose discovery document names one
-  issuer.
-
 ### GAP-024: No native mobile SDKs
 
 - **Severity:** Medium
@@ -100,7 +86,6 @@ Severity:
     parameter.
   - **Token introspection for relying parties.** Admin API introspection
     works, but it isn't an RFC 7662 endpoint for relying parties.
-  - **Per-project issuers.** See GAP-022.
 - **Next steps:**
   1. Silent sign-in: have the portal answer a hidden-iframe or
      top-level `prompt=none` round trip from its own session.
@@ -199,6 +184,17 @@ Severity:
   need per-project issuers (GAP-022).
 
 ## Closed
+
+### GAP-022: Shared issuer and signing keys across projects
+
+Closed in the Low-gaps work, as an opt-in (the user chose this on
+2026-11-11; the shared issuer stays the default). A project with
+`own_issuer` signs as `{public_url}/p/{slug}` with its own key ring
+(`signing_keys.project_id`), rotated on schedule and published at its own
+JWKS. The whole API is served again under that prefix, scoped to the
+project. The server checks that a ring's key only vouches for its own
+issuer and project. Switching keeps already-issued tokens valid until they
+expire. See [projects.md](projects.md#a-projects-own-issuer).
 
 ### GAP-021: Settings are per deployment, not per project
 

@@ -8,26 +8,39 @@ package dbgen
 import (
 	"context"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 const activateNextSigningKey = `-- name: ActivateNextSigningKey :one
-UPDATE signing_keys SET status = 'active', activated_at = $1 WHERE status = 'next'
+UPDATE signing_keys SET status = 'active', activated_at = $1
+WHERE status = 'next' AND project_id IS NOT DISTINCT FROM $2::uuid
 RETURNING kid
 `
 
-func (q *Queries) ActivateNextSigningKey(ctx context.Context, activatedAt *time.Time) (string, error) {
-	row := q.db.QueryRow(ctx, activateNextSigningKey, activatedAt)
+type ActivateNextSigningKeyParams struct {
+	ActivatedAt *time.Time
+	Ring        *uuid.UUID
+}
+
+func (q *Queries) ActivateNextSigningKey(ctx context.Context, arg ActivateNextSigningKeyParams) (string, error) {
+	row := q.db.QueryRow(ctx, activateNextSigningKey, arg.ActivatedAt, arg.Ring)
 	var kid string
 	err := row.Scan(&kid)
 	return kid, err
 }
 
 const getSigningKeyByStatus = `-- name: GetSigningKeyByStatus :one
-SELECT kid, alg, private_key_encrypted, public_jwk, status, created_at, activated_at, retired_at, revoked_at FROM signing_keys WHERE status = $1 LIMIT 1
+SELECT kid, alg, private_key_encrypted, public_jwk, status, created_at, activated_at, retired_at, revoked_at, project_id FROM signing_keys WHERE status = $1 AND project_id IS NOT DISTINCT FROM $2::uuid LIMIT 1
 `
 
-func (q *Queries) GetSigningKeyByStatus(ctx context.Context, status string) (SigningKey, error) {
-	row := q.db.QueryRow(ctx, getSigningKeyByStatus, status)
+type GetSigningKeyByStatusParams struct {
+	Status string
+	Ring   *uuid.UUID
+}
+
+func (q *Queries) GetSigningKeyByStatus(ctx context.Context, arg GetSigningKeyByStatusParams) (SigningKey, error) {
+	row := q.db.QueryRow(ctx, getSigningKeyByStatus, arg.Status, arg.Ring)
 	var i SigningKey
 	err := row.Scan(
 		&i.Kid,
@@ -39,13 +52,25 @@ func (q *Queries) GetSigningKeyByStatus(ctx context.Context, status string) (Sig
 		&i.ActivatedAt,
 		&i.RetiredAt,
 		&i.RevokedAt,
+		&i.ProjectID,
 	)
 	return i, err
 }
 
+const getSigningKeyRing = `-- name: GetSigningKeyRing :one
+SELECT project_id FROM signing_keys WHERE kid = $1
+`
+
+func (q *Queries) GetSigningKeyRing(ctx context.Context, kid string) (*uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getSigningKeyRing, kid)
+	var project_id *uuid.UUID
+	err := row.Scan(&project_id)
+	return project_id, err
+}
+
 const insertSigningKey = `-- name: InsertSigningKey :exec
-INSERT INTO signing_keys (kid, alg, private_key_encrypted, public_jwk, status, created_at, activated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO signing_keys (kid, alg, private_key_encrypted, public_jwk, status, created_at, activated_at, project_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 `
 
 type InsertSigningKeyParams struct {
@@ -56,6 +81,7 @@ type InsertSigningKeyParams struct {
 	Status              string
 	CreatedAt           time.Time
 	ActivatedAt         *time.Time
+	Ring                *uuid.UUID
 }
 
 func (q *Queries) InsertSigningKey(ctx context.Context, arg InsertSigningKeyParams) error {
@@ -67,12 +93,38 @@ func (q *Queries) InsertSigningKey(ctx context.Context, arg InsertSigningKeyPara
 		arg.Status,
 		arg.CreatedAt,
 		arg.ActivatedAt,
+		arg.Ring,
 	)
 	return err
 }
 
+const listActiveKeyRings = `-- name: ListActiveKeyRings :many
+SELECT project_id FROM signing_keys WHERE status = 'active'
+`
+
+// The rings that have an active key (NULL is the shared ring).
+func (q *Queries) ListActiveKeyRings(ctx context.Context) ([]*uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listActiveKeyRings)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []*uuid.UUID{}
+	for rows.Next() {
+		var project_id *uuid.UUID
+		if err := rows.Scan(&project_id); err != nil {
+			return nil, err
+		}
+		items = append(items, project_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPublishedSigningKeys = `-- name: ListPublishedSigningKeys :many
-SELECT kid, alg, public_jwk, status
+SELECT kid, alg, public_jwk, status, project_id
 FROM signing_keys
 WHERE status IN ('active', 'next')
    OR (status = 'retired' AND retired_at > $1)
@@ -84,10 +136,12 @@ type ListPublishedSigningKeysRow struct {
 	Alg       string
 	PublicJwk []byte
 	Status    string
+	ProjectID *uuid.UUID
 }
 
-// Keys that belong in the JWKS: the active key, its successor, and retired
-// keys whose tokens may still be live. Revoked keys are never published.
+// Keys that belong in a JWKS, for every ring: the active key, its
+// successor, and retired keys whose tokens may still be live. Revoked keys
+// are never published.
 func (q *Queries) ListPublishedSigningKeys(ctx context.Context, retiredAfter *time.Time) ([]ListPublishedSigningKeysRow, error) {
 	rows, err := q.db.Query(ctx, listPublishedSigningKeys, retiredAfter)
 	if err != nil {
@@ -102,6 +156,7 @@ func (q *Queries) ListPublishedSigningKeys(ctx context.Context, retiredAfter *ti
 			&i.Alg,
 			&i.PublicJwk,
 			&i.Status,
+			&i.ProjectID,
 		); err != nil {
 			return nil, err
 		}
@@ -143,7 +198,9 @@ func (q *Queries) ListRevokedKeysSince(ctx context.Context, since *time.Time) ([
 }
 
 const listSigningKeys = `-- name: ListSigningKeys :many
-SELECT kid, alg, status, created_at, activated_at, retired_at, revoked_at FROM signing_keys ORDER BY created_at DESC
+SELECT kid, alg, status, created_at, activated_at, retired_at, revoked_at FROM signing_keys
+WHERE project_id IS NOT DISTINCT FROM $1::uuid
+ORDER BY created_at DESC
 `
 
 type ListSigningKeysRow struct {
@@ -156,8 +213,8 @@ type ListSigningKeysRow struct {
 	RevokedAt   *time.Time
 }
 
-func (q *Queries) ListSigningKeys(ctx context.Context) ([]ListSigningKeysRow, error) {
-	rows, err := q.db.Query(ctx, listSigningKeys)
+func (q *Queries) ListSigningKeys(ctx context.Context, ring *uuid.UUID) ([]ListSigningKeysRow, error) {
+	rows, err := q.db.Query(ctx, listSigningKeys, ring)
 	if err != nil {
 		return nil, err
 	}
@@ -185,9 +242,13 @@ func (q *Queries) ListSigningKeys(ctx context.Context) ([]ListSigningKeysRow, er
 }
 
 const lockSigningKeys = `-- name: LockSigningKeys :exec
+
 SELECT pg_advisory_xact_lock($1::bigint)
 `
 
+// Signing keys come in rings: project_id NULL is the shared ring; a
+// project with its own issuer has its own (GAP-022). @ring is NULL for the
+// shared ring.
 // Serialises key bootstrap and rotation across API nodes for the duration of
 // the surrounding transaction.
 func (q *Queries) LockSigningKeys(ctx context.Context, lockID int64) error {
@@ -196,11 +257,17 @@ func (q *Queries) LockSigningKeys(ctx context.Context, lockID int64) error {
 }
 
 const retireActiveSigningKey = `-- name: RetireActiveSigningKey :execrows
-UPDATE signing_keys SET status = 'retired', retired_at = $1 WHERE status = 'active'
+UPDATE signing_keys SET status = 'retired', retired_at = $1
+WHERE status = 'active' AND project_id IS NOT DISTINCT FROM $2::uuid
 `
 
-func (q *Queries) RetireActiveSigningKey(ctx context.Context, retiredAt *time.Time) (int64, error) {
-	result, err := q.db.Exec(ctx, retireActiveSigningKey, retiredAt)
+type RetireActiveSigningKeyParams struct {
+	RetiredAt *time.Time
+	Ring      *uuid.UUID
+}
+
+func (q *Queries) RetireActiveSigningKey(ctx context.Context, arg RetireActiveSigningKeyParams) (int64, error) {
+	result, err := q.db.Exec(ctx, retireActiveSigningKey, arg.RetiredAt, arg.Ring)
 	if err != nil {
 		return 0, err
 	}

@@ -1871,6 +1871,53 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/Unprocessable" }
 
+  /v1/admin/project-issuer:
+    get:
+      tags: [admin-config]
+      operationId: adminGetProjectIssuer
+      summary: Get the project's issuer
+      description: |
+        The issuer the current project's tokens carry, with its discovery
+        document and JWKS (GAP-022).
+      security: *adminSecurity
+      responses:
+        "200":
+          description: Issuer.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProjectIssuer" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    put:
+      tags: [admin-config]
+      operationId: adminSetProjectIssuer
+      summary: Use the shared issuer or the project's own
+      description: |
+        With `own_issuer`, the project's tokens are issued by
+        `{public_url}/p/{slug}`, signed with a key ring of its own and
+        published at that issuer's JWKS; the whole API is also served under
+        that prefix. Tokens issued before a change stay valid until they
+        expire, so configure resource servers for the new issuer first.
+        Scope `apps:write`.
+      security: *adminSecurity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [own_issuer]
+              properties:
+                own_issuer: { type: boolean }
+      responses:
+        "200":
+          description: Issuer.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProjectIssuer" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
   /v1/admin/project-settings:
     get:
       tags: [admin-config]
@@ -5029,6 +5076,14 @@ components:
               index: { type: integer }
               email: { type: string }
               message: { type: string }
+    ProjectIssuer:
+      type: object
+      required: [own_issuer, issuer, discovery_url, jwks_url]
+      properties:
+        own_issuer: { type: boolean }
+        issuer: { type: string, format: uri }
+        discovery_url: { type: string, format: uri }
+        jwks_url: { type: string, format: uri }
     ProjectSettings:
       type: object
       additionalProperties: false
