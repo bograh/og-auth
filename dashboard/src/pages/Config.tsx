@@ -111,9 +111,16 @@ function AppDialog({ app, open, onClose }: { app: App | null; open: boolean; onC
   const [redirects, setRedirects] = useState(app?.redirect_uris.join("\n") ?? "");
   const [origins, setOrigins] = useState(app?.allowed_origins.join("\n") ?? "");
   const [appUrl, setAppUrl] = useState(app?.app_url ?? "");
+  const [requireMfa, setRequireMfa] = useState(app?.mfa_policy === "required");
   const save = useMutation({
     mutationFn: () => {
-      const body = { name, redirect_uris: lines(redirects), allowed_origins: lines(origins), app_url: appUrl.trim() || null };
+      const body = {
+        name,
+        redirect_uris: lines(redirects),
+        allowed_origins: lines(origins),
+        app_url: appUrl.trim() || null,
+        mfa_policy: requireMfa ? "required" : "optional",
+      };
       return app ? api<App>(`/apps/${app.id}`, { method: "PATCH", body }) : api<App>("/apps", { body: { ...body, type } });
     },
     onSuccess: () => {
@@ -154,6 +161,15 @@ function AppDialog({ app, open, onClose }: { app: App | null; open: boolean; onC
         />
         <TextArea label="Allowed origins" value={origins} onChange={setOrigins} hint="One per line, e.g. https://app.example.com. Needed for browser apps." />
         <TextArea label="Redirect URIs" value={redirects} onChange={setRedirects} hint="One per line, matched exactly. Needed for social sign-in." />
+        {type !== "m2m" && (
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-1" checked={requireMfa} onChange={(e) => setRequireMfa(e.target.checked)} />
+            <span>
+              <span className="font-medium text-slate-800">Require two-step verification</span>
+              <span className="block text-slate-500">Users without it set it up at their next sign-in. Sessions without it end at their next refresh.</span>
+            </span>
+          </label>
+        )}
         <ErrorNote>{save.isError && errorMessage(save.error)}</ErrorNote>
         <div className="flex justify-end gap-2">
           <Button onClick={onClose}>Cancel</Button>
@@ -222,6 +238,12 @@ export function AppsPage() {
                 <dd className="break-all">{a.allowed_origins.join(", ") || "None"}</dd>
                 <dt className="text-slate-500">Redirect URIs</dt>
                 <dd className="break-all">{a.redirect_uris.join(", ") || "None"}</dd>
+                {a.type !== "m2m" && (
+                  <>
+                    <dt className="text-slate-500">Two-step verification</dt>
+                    <dd>{a.mfa_policy === "required" ? "Required for everyone" : "Optional"}</dd>
+                  </>
+                )}
               </dl>
             </div>
           </Card>

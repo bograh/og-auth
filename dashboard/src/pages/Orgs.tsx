@@ -11,6 +11,7 @@ interface Org {
   id: string;
   name: string;
   slug: string;
+  requires_mfa?: boolean;
   created_at: string;
 }
 interface Role {
@@ -18,6 +19,7 @@ interface Role {
   key: string;
   name: string;
   description: string;
+  requires_mfa?: boolean;
   permissions: string[];
 }
 interface Member {
@@ -155,6 +157,19 @@ export function OrgDetailPage({ id }: { id: string }) {
         }
       />
       <div className="flex flex-col gap-5">
+        <label className="flex items-start gap-2 text-sm">
+          <input
+            type="checkbox"
+            className="mt-1"
+            checked={org.data.requires_mfa ?? false}
+            disabled={!can("orgs:write")}
+            onChange={(e) => void api(`/orgs/${id}`, { method: "PATCH", body: { requires_mfa: e.target.checked } }).then(invalidate)}
+          />
+          <span>
+            <span className="font-medium text-slate-800">Members must use two-step verification</span>
+            <span className="block text-slate-500">Members without it set it up at their next sign-in, in every app.</span>
+          </span>
+        </label>
         <section className="rounded-lg border border-slate-200 bg-white">
           <h2 className="border-b border-slate-200 px-5 py-3 text-sm font-semibold">Members</h2>
           {!members.data ? (
@@ -228,8 +243,10 @@ export function RolesPage() {
   const [key, setKey] = useState("");
   const [name, setName] = useState("");
   const [perms, setPerms] = useState("");
+  const [requireMfa, setRequireMfa] = useState(false);
   const open = (r: Role | "new") => {
     setEditing(r);
+    setRequireMfa(r !== "new" && (r.requires_mfa ?? false));
     setKey(r === "new" ? "" : r.key);
     setName(r === "new" ? "" : r.name);
     setPerms(r === "new" ? "" : r.permissions.join("\n"));
@@ -237,7 +254,8 @@ export function RolesPage() {
   const save = useMutation({
     mutationFn: () => {
       const permissions = perms.split(/\s+/).filter(Boolean);
-      return editing === "new" ? api("/roles", { body: { key, name, permissions } }) : api(`/roles/${(editing as Role).id}`, { method: "PATCH", body: { name, permissions } });
+      const body = { name, permissions, requires_mfa: requireMfa };
+      return editing === "new" ? api("/roles", { body: { ...body, key } }) : api(`/roles/${(editing as Role).id}`, { method: "PATCH", body });
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["roles"] });
@@ -257,12 +275,13 @@ export function RolesPage() {
         ) : roles.data.data.length === 0 ? (
           <Empty>No roles yet.</Empty>
         ) : (
-          <Table label="Roles" head={["Role", "Key", "Permissions", ""]}>
+          <Table label="Roles" head={["Role", "Key", "Permissions", "Two-step", ""]}>
             {roles.data.data.map((r) => (
               <tr key={r.id}>
                 <td className={`${cell} font-medium`}>{r.name}</td>
                 <td className={`${cell} font-mono text-xs`}>{r.key}</td>
                 <td className={`${cell} text-xs text-slate-600`}>{r.permissions.join(", ") || "—"}</td>
+                <td className={cell}>{r.requires_mfa ? <Badge tone="amber">Required</Badge> : <span className="text-slate-500">Optional</span>}</td>
                 <td className={`${cell} text-right`}>
                   {can("roles:write") && (
                     <div className="flex justify-end gap-2">
@@ -282,6 +301,13 @@ export function RolesPage() {
           <TextField label="Key" required disabled={editing !== "new"} hint="What your apps check for, e.g. billing:admin. Can't be changed later." value={key} onChange={(e) => setKey(e.target.value)} />
           <TextField label="Name" required value={name} onChange={(e) => setName(e.target.value)} />
           <TextArea label="Permissions" hint="One per line, e.g. invoices:read" value={perms} onChange={setPerms} rows={5} />
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-1" checked={requireMfa} onChange={(e) => setRequireMfa(e.target.checked)} />
+            <span>
+              <span className="font-medium text-slate-800">Holders must use two-step verification</span>
+              <span className="block text-slate-500">Global or in an organization. Sessions without it end at their next refresh.</span>
+            </span>
+          </label>
           <ErrorNote>{save.isError && errorMessage(save.error)}</ErrorNote>
           <div className="flex justify-end gap-2">
             <Button onClick={() => setEditing(null)}>Cancel</Button>
