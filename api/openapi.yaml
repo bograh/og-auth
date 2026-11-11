@@ -1748,6 +1748,33 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
         "422": { $ref: "#/components/responses/Unprocessable" }
 
+  /v1/support/handoff:
+    get:
+      tags: [admin-users]
+      operationId: redeemSupportHandoff
+      summary: Open a browser app in a support session
+      description: |
+        The `handoff_url` from an impersonation, opened by the operator in a
+        private window. It works once, within two minutes: it sets the
+        support session's refresh cookie and redirects to the app's chosen
+        redirect URI with `og_action=signed_in`.
+      parameters:
+        - name: token
+          in: query
+          required: true
+          schema: { type: string, maxLength: 512 }
+      responses:
+        "303":
+          description: Redirect to the app.
+          headers:
+            Location:
+              required: true
+              schema: { type: string, format: uri }
+            Set-Cookie:
+              schema: { type: string }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
   /v1/admin/users/{user_id}/export:
     get:
       tags: [admin-users]
@@ -4800,6 +4827,12 @@ components:
         app_id: { type: string, format: uuid }
         reason: { type: string, minLength: 1, maxLength: 500 }
         minutes: { type: integer, minimum: 1, maximum: 60, default: 15 }
+        redirect_uri:
+          type: string
+          maxLength: 2048
+          description: |
+            For browser apps: one of the app's redirect URIs. The response
+            then includes a `handoff_url` that opens the app as the user.
     Impersonation:
       type: object
       required: [access_token, refresh_token, expires_in, session_id, session_expires_at]
@@ -4809,6 +4842,10 @@ components:
         expires_in: { type: integer }
         session_id: { type: string, format: uuid }
         session_expires_at: { type: string, format: date-time }
+        handoff_url:
+          type: string
+          format: uri
+          description: Set when `redirect_uri` was given. Single use, valid for two minutes; open it in a private window.
     ImportRequest:
       type: object
       required: [users]

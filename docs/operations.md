@@ -25,7 +25,7 @@ their session. Every operator must have two-step verification turned on.
 | Disable / enable | Signs the user out everywhere |
 | Reset two-step | Removes authenticator apps, passkeys and recovery codes, and signs them out |
 | Force password reset | Removes the password, signs them out, and emails a reset link valid for 24 hours |
-| Impersonate (`POST /v1/admin/users/{id}/impersonate`) | Opens a support session as the user |
+| Start support session (impersonate) | Opens a support session as the user |
 
 Impersonation:
 
@@ -36,7 +36,17 @@ Impersonation:
   the token carries an `act` claim naming the operator.
 - **Restricted:** password, email and two-step changes are refused inside
   the session.
-- **Not in the dashboard yet:** there is no button; see GAP-012.
+- **Opening the app:** on the user page, "Start support session" asks for
+  an app, a reason and a duration (operators holding `users:impersonate`).
+  - **Browser apps:** you get a link that works once, within two minutes.
+    Open it in a private window. It sets the session's cookie there and
+    goes to the redirect URI you chose, so your own dashboard session
+    (same server, same cookie) isn't replaced.
+  - **Other apps:** you get the tokens, for a development build.
+  - **Ending it:** "End session now" revokes it before it expires.
+- **API:** `POST /v1/admin/users/{id}/impersonate` with `app_id`, `reason`,
+  `minutes` and, for a browser app, `redirect_uri`. The response then
+  carries `handoff_url`.
 
 ## Emergencies
 

@@ -1445,12 +1445,19 @@ type ImpersonateRequest struct {
 	AppId   openapi_types.UUID `json:"app_id"`
 	Minutes *int               `json:"minutes,omitempty"`
 	Reason  string             `json:"reason"`
+
+	// RedirectUri For browser apps: one of the app's redirect URIs. The response
+	// then includes a `handoff_url` that opens the app as the user.
+	RedirectUri *string `json:"redirect_uri,omitempty"`
 }
 
 // Impersonation defines model for Impersonation.
 type Impersonation struct {
-	AccessToken      string             `json:"access_token"`
-	ExpiresIn        int                `json:"expires_in"`
+	AccessToken string `json:"access_token"`
+	ExpiresIn   int    `json:"expires_in"`
+
+	// HandoffUrl Set when `redirect_uri` was given. Single use, valid for two minutes; open it in a private window.
+	HandoffUrl       *string            `json:"handoff_url,omitempty"`
 	RefreshToken     string             `json:"refresh_token"`
 	SessionExpiresAt time.Time          `json:"session_expires_at"`
 	SessionId        openapi_types.UUID `json:"session_id"`
@@ -2806,6 +2813,11 @@ type SignOutParams struct {
 	// XCSRFToken Required when the request is authenticated by the refresh cookie;
 	// must match the CSRF cookie (double-submit).
 	XCSRFToken *CsrfToken `json:"X-CSRF-Token,omitempty"`
+}
+
+// RedeemSupportHandoffParams defines parameters for RedeemSupportHandoff.
+type RedeemSupportHandoffParams struct {
+	Token string `form:"token" json:"token"`
 }
 
 // RefreshTokenParams defines parameters for RefreshToken.
@@ -4376,6 +4388,9 @@ type ServerInterface interface {
 	// StartSSO Start a SAML sign-in
 	// (POST /v1/sso/start)
 	StartSSO(w http.ResponseWriter, r *http.Request)
+	// RedeemSupportHandoff Open a browser app in a support session
+	// (GET /v1/support/handoff)
+	RedeemSupportHandoff(w http.ResponseWriter, r *http.Request, params RedeemSupportHandoffParams)
 	// RefreshToken Rotate the refresh token
 	// (POST /v1/token/refresh)
 	RefreshToken(w http.ResponseWriter, r *http.Request, params RefreshTokenParams)
@@ -5420,6 +5435,12 @@ func (_ Unimplemented) SignUp(w http.ResponseWriter, r *http.Request) {
 // StartSSO Start a SAML sign-in
 // (POST /v1/sso/start)
 func (_ Unimplemented) StartSSO(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RedeemSupportHandoff Open a browser app in a support session
+// (GET /v1/support/handoff)
+func (_ Unimplemented) RedeemSupportHandoff(w http.ResponseWriter, r *http.Request, params RedeemSupportHandoffParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -9739,6 +9760,39 @@ func (siw *ServerInterfaceWrapper) StartSSO(w http.ResponseWriter, r *http.Reque
 	handler.ServeHTTP(w, r)
 }
 
+// RedeemSupportHandoff operation middleware
+func (siw *ServerInterfaceWrapper) RedeemSupportHandoff(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RedeemSupportHandoffParams
+
+	// ------------- Required query parameter "token" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "token", r.URL.Query(), &params.Token, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "token"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "token", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RedeemSupportHandoff(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // RefreshToken operation middleware
 func (siw *ServerInterfaceWrapper) RefreshToken(w http.ResponseWriter, r *http.Request) {
 
@@ -10203,6 +10257,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/admin/users/{user_id}/impersonate", wrapper.AdminImpersonateUser)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/support/handoff", wrapper.RedeemSupportHandoff)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/admin/users/{user_id}/export", wrapper.AdminExportUserData)

@@ -2,10 +2,13 @@ package service
 
 import (
 	"context"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -136,6 +139,9 @@ func (s *Service) AdminForcePasswordReset(ctx context.Context, meta RequestMeta,
 type ImpersonationResult struct {
 	Tokens    *Tokens
 	ExpiresAt time.Time
+	// HandoffURL opens the app in a browser as the user: single use, for
+	// two minutes. Set when a redirect URI was given.
+	HandoffURL string
 }
 
 // AdminImpersonate opens a time-boxed session as the user (USR-5, SEC-15).
@@ -143,7 +149,7 @@ type ImpersonationResult struct {
 // another operator. The session is marked in the user's session list, the
 // token carries an "act" claim naming the operator, and sensitive account
 // changes are refused inside it.
-func (s *Service) AdminImpersonate(ctx context.Context, meta RequestMeta, a *AdminPrincipal, userID, appID uuid.UUID, reason string, duration time.Duration) (*ImpersonationResult, error) {
+func (s *Service) AdminImpersonate(ctx context.Context, meta RequestMeta, a *AdminPrincipal, userID, appID uuid.UUID, reason string, duration time.Duration, redirectURI string) (*ImpersonationResult, error) {
 	if a.apiKey {
 		return nil, newError(http.StatusForbidden, "operator_required", "Impersonation needs a signed-in operator, not an API key.")
 	}
@@ -161,6 +167,16 @@ func (s *Service) AdminImpersonate(ctx context.Context, meta RequestMeta, a *Adm
 	ctx, app, err := s.enterApp(ctx, appID)
 	if err != nil {
 		return nil, err
+	}
+	if redirectURI != "" {
+		switch {
+		case !cookieMode(app):
+			return nil, validationError(FieldError{Field: "redirect_uri", Message: "Only browser apps can be opened from the dashboard."})
+		case !slices.Contains(app.RedirectUris, redirectURI):
+			return nil, validationError(FieldError{Field: "redirect_uri", Message: "Choose one of the app's redirect URIs."})
+		case s.Redis == nil:
+			return nil, errOAuthUnavailable
+		}
 	}
 	var res *ImpersonationResult
 	err = s.inTx(ctx, func(t *txScope) error {
@@ -198,7 +214,77 @@ func (s *Service) AdminImpersonate(ctx context.Context, meta RequestMeta, a *Adm
 		})
 		return nil
 	})
-	return res, err
+	if err != nil || redirectURI == "" {
+		return res, err
+	}
+	token, _ := secrettoken.NewOpaque()
+	raw, _ := json.Marshal(supportHandoff{Session: res.Tokens.SessionID, App: app.ID, RedirectURI: redirectURI})
+	if err := s.Redis.Set(ctx, supportHandoffKey(token), raw, supportHandoffTTL).Err(); err != nil {
+		return nil, errOAuthUnavailable
+	}
+	res.HandoffURL = s.Config.Issuer() + "/v1/support/handoff?token=" + url.QueryEscape(token)
+	return res, nil
+}
+
+// A support handoff opens a browser app as the impersonated user. The
+// operator opens the link in a private window, so the dashboard's own
+// session cookie (same issuer host) is left alone; the handoff sets the
+// support session's refresh cookie and sends the browser to the app.
+
+const supportHandoffTTL = 2 * time.Minute
+
+type supportHandoff struct {
+	Session     uuid.UUID `json:"s"`
+	App         uuid.UUID `json:"a"`
+	RedirectURI string    `json:"r"`
+}
+
+var errBadHandoff = newError(http.StatusBadRequest, "invalid_handoff", "This support link is invalid, used or expired. Start a new support session.")
+
+func supportHandoffKey(token string) string {
+	return "support:handoff:" + hex.EncodeToString(secrettoken.Hash(token))
+}
+
+// RedeemSupportHandoff uses a handoff link once: it issues tokens in the
+// support session and returns where to send the browser.
+func (s *Service) RedeemSupportHandoff(ctx context.Context, meta RequestMeta, token string) (*OAuthResult, error) {
+	if err := s.allowIP(ctx, "support:handoff", meta, 30); err != nil {
+		return nil, err
+	}
+	if s.Redis == nil || token == "" || len(token) > 512 {
+		return nil, errBadHandoff
+	}
+	raw, err := s.Redis.GetDel(ctx, supportHandoffKey(token)).Bytes()
+	if err != nil {
+		return nil, errBadHandoff
+	}
+	var h supportHandoff
+	if json.Unmarshal(raw, &h) != nil {
+		return nil, errBadHandoff
+	}
+	ctx, app, err := s.enterApp(ctx, h.App)
+	if err != nil {
+		return nil, errBadHandoff
+	}
+	var tokens *Tokens
+	err = s.inTx(ctx, func(t *txScope) error {
+		session, err := t.q.GetSessionForUpdate(ctx, h.Session)
+		now := s.now()
+		if err != nil || session.ProjectID != app.ProjectID || session.AppID != app.ID || session.ImpersonatorID == nil ||
+			session.RevokedAt != nil || !now.Before(session.ExpiresAt) {
+			return errBadHandoff
+		}
+		user, err := t.q.GetUser(ctx, dbgen.GetUserParams{ID: session.UserID, ProjectID: app.ProjectID})
+		if err != nil || user.Status != statusActive {
+			return errBadHandoff
+		}
+		tokens, err = s.issueTokens(ctx, t, user, app, session, newID(), nil)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &OAuthResult{RedirectURL: redirectWithParams(h.RedirectURI, map[string]string{"og_action": "signed_in"}), Tokens: tokens}, nil
 }
 
 // BulkRevokeInput selects sessions to revoke (REV-4). Exactly one field.

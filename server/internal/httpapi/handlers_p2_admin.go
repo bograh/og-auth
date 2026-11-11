@@ -102,20 +102,38 @@ func (s *Server) AdminImpersonateUser(w http.ResponseWriter, r *http.Request, id
 		return
 	}
 	var req struct {
-		AppID   uuid.UUID `json:"app_id"`
-		Reason  string    `json:"reason"`
-		Minutes int       `json:"minutes"`
+		AppID       uuid.UUID `json:"app_id"`
+		Reason      string    `json:"reason"`
+		Minutes     int       `json:"minutes"`
+		RedirectURI string    `json:"redirect_uri"`
 	}
 	if !s.decode(w, r, &req) {
 		return
 	}
-	res, err := s.deps.Service.AdminImpersonate(r.Context(), s.meta(r), a, id, req.AppID, req.Reason, time.Duration(req.Minutes)*time.Minute)
+	res, err := s.deps.Service.AdminImpersonate(r.Context(), s.meta(r), a, id, req.AppID, req.Reason, time.Duration(req.Minutes)*time.Minute, req.RedirectURI)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, api.Impersonation{AccessToken: res.Tokens.AccessToken, RefreshToken: res.Tokens.RefreshToken,
-		ExpiresIn: res.Tokens.ExpiresIn, SessionId: res.Tokens.SessionID, SessionExpiresAt: res.ExpiresAt})
+	out := api.Impersonation{AccessToken: res.Tokens.AccessToken, RefreshToken: res.Tokens.RefreshToken,
+		ExpiresIn: res.Tokens.ExpiresIn, SessionId: res.Tokens.SessionID, SessionExpiresAt: res.ExpiresAt}
+	if res.HandoffURL != "" {
+		out.HandoffUrl = &res.HandoffURL
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// RedeemSupportHandoff handles GET /v1/support/handoff.
+func (s *Server) RedeemSupportHandoff(w http.ResponseWriter, r *http.Request, params api.RedeemSupportHandoffParams) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	res, err := s.deps.Service.RedeemSupportHandoff(r.Context(), s.meta(r), params.Token)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.setRefreshCookie(w, res.Tokens.RefreshToken, res.Tokens.RefreshExpiresAt)
+	http.Redirect(w, r, res.RedirectURL, http.StatusSeeOther) //nolint:gosec // one of the app's registered redirect URIs, checked when the handoff was issued
 }
 
 // AdminExportUserData handles GET /v1/admin/users/{user_id}/export.

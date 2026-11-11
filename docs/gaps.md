@@ -43,16 +43,6 @@ Severity:
 - **Next steps:** Add a `mail.Sender` implementation for each HTTP API,
   selected by `email.provider`.
 
-### GAP-012: Impersonation has no dashboard button
-
-- **Severity:** Low
-- **PRD:** ADM / DASH (support tooling).
-- **Status:** `POST /v1/admin/users/{id}/impersonate` works and is audited,
-  but only through the API.
-- **Next steps:** Add a "Start support session" action on the user page,
-  gated on the `users:impersonate` scope. It should ask for a reason and a
-  duration, then open the target app with the issued session.
-
 ### GAP-014: Import is JSON only and synchronous
 
 - **Severity:** Low
@@ -289,6 +279,15 @@ Severity:
   need per-project issuers (GAP-022).
 
 ## Closed
+
+### GAP-012: Impersonation has no dashboard button
+
+Closed in the Low-gaps work. The user page has "Start support session" for
+operators with `users:impersonate`: it asks for an app, a reason and a
+duration. Browser apps open through a one-time link (`/v1/support/handoff`,
+two minutes), meant for a private window so the operator's dashboard cookie
+on the same host isn't replaced. Other apps get the tokens. "End session
+now" revokes it. See [operations.md](operations.md).
 
 ### GAP-013: Fastify middleware untested
 

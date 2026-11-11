@@ -6,6 +6,7 @@ import { adminApi, errorMessage, formatDate, timeAgo, type AdminUser, type Sessi
 import { href, navigate } from "../router";
 import { Badge, Button, Card, cell, ConfirmButton, Dialog, Empty, ErrorNote, PageHeader, StatusBadge, Table, TextField } from "../ui";
 import { useCan } from "../scopes";
+import { SupportSessionButton } from "./SupportSession";
 
 function useDebounced<T>(value: T, ms: number): T {
   const [debounced, setDebounced] = useState(value);
@@ -305,6 +306,7 @@ export function UserDetailPage({ id }: { id: string }) {
                   onConfirm={() => api(`/users/${id}/reset-mfa`, { method: "POST" }).then(refresh)}
                 />
               )}
+              {can("users:impersonate") && u.status === "active" && !u.admin_role && <SupportSessionButton userId={id} email={u.email} />}
               {can("users:actions") && <ForceResetButton userId={id} email={u.email} onDone={refresh} />}
               {!can("users:actions") ? null : u.status === "disabled" || u.status === "locked" ? (
                 <Button onClick={() => void setStatus("active")}>Enable account</Button>

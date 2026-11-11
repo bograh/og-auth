@@ -1432,6 +1432,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/support/handoff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Open a browser app in a support session
+         * @description The `handoff_url` from an impersonation, opened by the operator in a
+         *     private window. It works once, within two minutes: it sets the
+         *     support session's refresh cookie and redirects to the app's chosen
+         *     redirect URI with `og_action=signed_in`.
+         */
+        get: operations["redeemSupportHandoff"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/users/{user_id}/export": {
         parameters: {
             query?: never;
@@ -3516,6 +3539,11 @@ export interface components {
             reason: string;
             /** @default 15 */
             minutes: number;
+            /**
+             * @description For browser apps: one of the app's redirect URIs. The response
+             *     then includes a `handoff_url` that opens the app as the user.
+             */
+            redirect_uri?: string;
         };
         Impersonation: {
             access_token: string;
@@ -3525,6 +3553,11 @@ export interface components {
             session_id: string;
             /** Format: date-time */
             session_expires_at: string;
+            /**
+             * Format: uri
+             * @description Set when `redirect_uri` was given. Single use, valid for two minutes; open it in a private window.
+             */
+            handoff_url?: string;
         };
         ImportRequest: {
             users: components["schemas"]["ImportUser"][];
@@ -6267,6 +6300,30 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             422: components["responses"]["Unprocessable"];
+        };
+    };
+    redeemSupportHandoff: {
+        parameters: {
+            query: {
+                token: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Redirect to the app. */
+            303: {
+                headers: {
+                    Location: string;
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            429: components["responses"]["TooManyRequests"];
         };
     };
     adminExportUserData: {

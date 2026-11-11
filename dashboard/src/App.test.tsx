@@ -14,6 +14,11 @@ class FakeAdmin extends FakeOgAuth {
   role = "owner";
   scopes = ["users:read", "users:write", "users:actions", "sessions:read", "sessions:write", "apps:read", "audit:read", "orgs:read", "roles:read", "webhooks:read", "templates:read"];
   revoked: string[] = [];
+  impersonations: Record<string, unknown>[] = [];
+  apps = [
+    { id: "app-spa", name: "Storefront", type: "spa", redirect_uris: ["https://shop.example/callback"], allowed_origins: [] },
+    { id: "app-ios", name: "iOS", type: "native", redirect_uris: ["com.example:/cb"], allowed_origins: [] },
+  ];
   users = [
     { id: "u-1", email: "ama@example.com", display_name: "Ama", status: "active", mfa_enabled: true, email_verified: true, created_at: "2026-11-01T10:00:00Z", identities: [{ id: "i-1", provider: "password", created_at: "2026-11-01T10:00:00Z" }] },
     { id: "u-2", email: "kofi@example.com", display_name: null, status: "disabled", mfa_enabled: false, email_verified: true, created_at: "2026-11-02T10:00:00Z" },
@@ -48,7 +53,20 @@ class FakeAdmin extends FakeOgAuth {
     const project = new Headers(init.headers).get("Og-Auth-Project") ?? "";
     if (method === "GET" && path === "/projects") return json(200, { data: this.projects });
     const current = this.projects.find((p) => p.id === project) ?? this.projects[0];
-    if (method === "GET" && path === "/apps") return json(200, { data: [] });
+    if (method === "GET" && path === "/apps") return json(200, { data: this.apps });
+    if (method === "POST" && path === "/users/u-1/impersonate") {
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+      this.impersonations.push(body);
+      this.sessions.push({ id: "s-imp", device_label: "Support session", ip: "203.0.113.9", amr: ["imp"], last_active_at: new Date().toISOString(), created_at: "2026-11-09T11:00:00Z" });
+      return json(200, {
+        access_token: "at_x", refresh_token: "rt_x", expires_in: 900, session_id: "s-imp", session_expires_at: "2026-11-09T11:15:00Z",
+        ...(body["redirect_uri"] ? { handoff_url: "https://auth.example/v1/support/handoff?token=one-time" } : {}),
+      });
+    }
+    if (method === "DELETE" && path === "/sessions/s-imp") {
+      this.revoked.push("s-imp");
+      return new Response(null, { status: 204 });
+    }
     if (method === "GET" && path === "/me") {
       return json(200, { actor_type: "admin", actor_id: "op-1", role: this.role, scopes: this.scopes, project: current, can_manage_projects: this.role === "owner" });
     }
@@ -140,6 +158,48 @@ test("operators can find a user and revoke one of their sessions", async () => {
   expect(server.revoked).toEqual(["s-1"]);
 });
 
+test("support starts a session as the user and gets a one-time link for a browser app", async () => {
+  server.cookie = true;
+  server.scopes = [...server.scopes, "users:impersonate"];
+  renderApp();
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("link", { name: "ama@example.com" }));
+  await user.click(await screen.findByRole("button", { name: "Start support session" }));
+  const dialog = await screen.findByRole("dialog", { name: "Sign in as ama@example.com?" });
+  // Machine and third-party apps can't be chosen.
+  await user.selectOptions(within(dialog).getByLabelText("App"), "Storefront");
+  expect(within(dialog).getByLabelText("Open at")).toHaveValue("https://shop.example/callback");
+  await user.type(within(dialog).getByLabelText("Reason"), "Ticket 4521");
+  await user.click(within(dialog).getByRole("button", { name: "Start session" }));
+
+  const started = await screen.findByRole("dialog", { name: "Support session started" });
+  expect(started).toHaveTextContent("private window");
+  expect(within(started).getByText("https://auth.example/v1/support/handoff?token=one-time")).toBeInTheDocument();
+  expect(started).not.toHaveTextContent("rt_x");
+  expect(server.impersonations).toEqual([{ app_id: "app-spa", reason: "Ticket 4521", minutes: 15, redirect_uri: "https://shop.example/callback" }]);
+
+  await user.click(within(started).getByRole("button", { name: "End session now" }));
+  await expect.poll(() => server.revoked).toEqual(["s-imp"]);
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+test("native apps get tokens instead of a link, and operators without the scope see no button", async () => {
+  server.cookie = true;
+  server.scopes = [...server.scopes, "users:impersonate"];
+  renderApp();
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("link", { name: "ama@example.com" }));
+  await user.click(await screen.findByRole("button", { name: "Start support session" }));
+  const dialog = await screen.findByRole("dialog", { name: "Sign in as ama@example.com?" });
+  await user.selectOptions(within(dialog).getByLabelText("App"), "iOS");
+  expect(within(dialog).queryByLabelText("Open at")).not.toBeInTheDocument();
+  await user.type(within(dialog).getByLabelText("Reason"), "Ticket 9");
+  await user.click(within(dialog).getByRole("button", { name: "Start session" }));
+  const started = await screen.findByRole("dialog", { name: "Support session started" });
+  expect(within(started).getByText("rt_x")).toBeInTheDocument();
+  expect(server.impersonations[0]).not.toHaveProperty("redirect_uri");
+});
+
 test("a viewer sees read-only navigation and no account actions", async () => {
   server.cookie = true;
   server.role = "viewer";
@@ -154,6 +214,7 @@ test("a viewer sees read-only navigation and no account actions", async () => {
   await screen.findByRole("heading", { name: "ama@example.com" });
   expect(screen.queryByRole("button", { name: "Disable account" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Delete user" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Start support session" })).not.toBeInTheDocument();
 });
 
 test("operators switch projects and see only that project's users", async () => {
