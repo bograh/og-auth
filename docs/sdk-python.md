@@ -25,12 +25,41 @@ For tokens to stop working within seconds of revocation, use strict mode:
 verifier = Verifier(issuer, audience, strict=True, api_key=os.environ["OGAUTH_API_KEY"])  # revocations:read
 ```
 
-- **Polling.** A background thread polls the revocation snapshot every
-  2 seconds (`poll_interval`). It honours revoked sessions, sign-out-
-  everywhere, the kill switch, and revoked signing keys.
-- **Losing contact.** If it can't refresh for 30 seconds
-  (`max_staleness`), tokens are refused with `503 revocation_unavailable`.
-  Pass `fail_open=True` to accept them instead.
+- **Streaming.** A background thread loads the revocation snapshot, then
+  holds the server's revocation stream (server-sent events), like the Go
+  and Node SDKs. A revocation usually arrives within milliseconds. It
+  honours revoked sessions, sign-out-everywhere, the kill switch, and
+  revoked signing keys.
+- **When the stream drops,** it polls the snapshot (backing off up to
+  `poll_interval`, 15 seconds) until the stream reconnects, and asks only
+  for what changed since its last snapshot.
+- **Losing contact.** If it hears nothing for 60 seconds (`max_staleness`;
+  the server pings every 15), tokens are refused with
+  `503 revocation_unavailable`. Pass `fail_open=True` to accept them
+  instead.
+- **A wrong API key** fails at construction, naming the scope it needs.
+
+## asyncio
+
+`AsyncVerifier` does the same on the event loop, with `httpx.AsyncClient`.
+Create it inside the running loop, for example in a FastAPI lifespan:
+
+```python
+from contextlib import asynccontextmanager
+from ogauth import AsyncVerifier
+from ogauth.fastapi import AsyncAuthenticated
+
+@asynccontextmanager
+async def lifespan(app):
+    app.state.verifier = await AsyncVerifier.create(issuer, audience, strict=True, api_key=key)
+    yield
+    await app.state.verifier.aclose()
+
+claims = await app.state.verifier.verify(token)
+```
+
+`AsyncAuthenticated(verifier, *checks)` is the FastAPI dependency for it,
+and runs on the event loop rather than in the threadpool.
 
 ## FastAPI
 
@@ -100,9 +129,18 @@ JWKS to a `Verifier`:
 
 ```python
 issuer = FakeIssuer()
-verifier = issuer.verifier("app-1")
+verifier = issuer.verifier("app-1")          # or: await issuer.async_verifier("app-1")
 token = issuer.token(sub="user-1", roles=["admin"])
 ```
+
+The SDK's own tests also run against a real server: `tests_live` is run
+by the product end-to-end suite in CI (`e2e/`).
+
+## Releases
+
+Tag `python-vX.Y.Z` (matching `pyproject.toml`) to publish to PyPI through
+`.github/workflows/release-python.yml`. It uses trusted publishing, so no
+PyPI token is stored; the workflow file explains the one-time PyPI setup.
 
 ## Machine tokens
 

@@ -188,28 +188,6 @@ Severity:
   5. Add an S3 signature test against a server that checks SigV4
      (SeaweedFS with identities).
 
-### GAP-029: Python SDK gaps
-
-- **Severity:** Low
-- **PRD:** §7.4 (Python SDK).
-- **Status:**
-  - **Strict mode polls.** It checks the revocation snapshot every 2
-    seconds rather than holding the server-sent-events stream the Go and
-    Node SDKs use.
-  - **Synchronous only.** There's no `asyncio` verifier or admin client.
-    FastAPI runs the dependency in its threadpool.
-  - **No server test.** Tests run against `FakeIssuer`, which mirrors the
-    server's token format; nothing runs the SDK against a real Og-Auth
-    server.
-  - **Not on PyPI.** The package isn't published yet.
-- **Next steps:**
-  1. Add an end-to-end test in CI that runs the server binary and the
-     SDK against it.
-  2. Add an async variant built on `httpx.AsyncClient`, with streaming
-     revocations.
-  3. Set up a release workflow that publishes to PyPI with trusted
-     publishing.
-
 ### GAP-030: MFA policy follow-ups
 
 - **Severity:** Low
@@ -241,6 +219,18 @@ Severity:
   need per-project issuers (GAP-022).
 
 ## Closed
+
+### GAP-029: Python SDK gaps
+
+Closed in the Low-gaps work. Strict mode now holds the revocation stream
+(server-sent events) and falls back to polling only while it is down.
+`AsyncVerifier` (on `httpx.AsyncClient`) and the `AsyncAuthenticated`
+FastAPI dependency serve asyncio apps. `tests_live` runs both verifiers and
+the admin client against the real server inside the product end-to-end
+suite; revocation arrived in a few milliseconds. `release-python.yml`
+publishes tags `python-vX.Y.Z` to PyPI with trusted publishing. Not yet
+done: the one-time PyPI setup and a first release (the name `og-auth` was
+free on 2026-11-11).
 
 ### GAP-019: Next.js tested against mocks only
 

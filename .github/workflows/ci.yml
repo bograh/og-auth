@@ -90,13 +90,13 @@ jobs:
           uv sync --locked --python ${{ matrix.python }}
           uv run ruff check .
           uv run ruff format --check .
-          uv run mypy src tests
+          uv run mypy src tests tests_live
           uv run pytest -q
       - name: Audit dependencies
         run: uv export --locked --no-dev --all-extras --no-emit-project --format requirements-txt > /tmp/req.txt && uvx pip-audit --strict -r /tmp/req.txt
 
   product:
-    name: Product end-to-end (binary + SMTP + Go SDK)
+    name: Product end-to-end (binary + SMTP + Go and Python SDKs)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -109,8 +109,14 @@ jobs:
           cache-dependency-path: |
             server/go.sum
             e2e/go.sum
+      # The Python SDK's live test runs inside the suite, against the same
+      # server.
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: false
       # Builds the og-auth binary and drives it with PostgreSQL, Redis and
-      # Mailpit containers; asserts revocation reaches the SDK within 5 s.
+      # Mailpit containers; asserts revocation reaches the Go and Python SDKs
+      # within 5 s.
       - run: go test -count=1 -v ./...
 
   web:

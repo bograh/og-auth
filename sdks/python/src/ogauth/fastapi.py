@@ -8,13 +8,16 @@ def me(claims: Claims = Depends(auth)): ...
 
 @app.post("/refunds")
 def refund(claims: Claims = Depends(Authenticated(verifier, require_permission("billing:refund")))): ...
+
+With an AsyncVerifier (created in the app's lifespan), use AsyncAuthenticated:
+the dependency then runs on the event loop instead of the threadpool.
 """
 
 from __future__ import annotations
 
 from fastapi import HTTPException, Request
 
-from .verifier import Check, Claims, OgAuthError, Verifier
+from .verifier import AsyncVerifier, Check, Claims, OgAuthError, Verifier
 
 
 def _http_error(e: OgAuthError) -> HTTPException:
@@ -36,6 +39,25 @@ class Authenticated:
     def __call__(self, request: Request) -> Claims:
         try:
             claims = self.verifier.authenticate(request.headers.get("authorization"))
+        except OgAuthError as e:
+            raise _http_error(e) from None
+        for check in self.checks:
+            if (err := check(claims)) is not None:
+                raise _http_error(err)
+        request.state.ogauth = claims
+        return claims
+
+
+class AsyncAuthenticated:
+    """Authenticated for an AsyncVerifier."""
+
+    def __init__(self, verifier: AsyncVerifier, *checks: Check) -> None:
+        self.verifier = verifier
+        self.checks = checks
+
+    async def __call__(self, request: Request) -> Claims:
+        try:
+            claims = await self.verifier.authenticate(request.headers.get("authorization"))
         except OgAuthError as e:
             raise _http_error(e) from None
         for check in self.checks:

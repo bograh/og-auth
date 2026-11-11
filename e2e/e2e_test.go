@@ -365,6 +365,9 @@ func TestProductEndToEnd(t *testing.T) {
 		t.Fatalf("disabled user still authenticated on the server: %d", got)
 	}
 
+	// --- the Python SDK against the same server (GAP-029) -------------------
+	pythonSDK(t, base, app.ID, key.Key)
+
 	// --- graceful shutdown with a live SSE stream --------------------------
 	if err := server.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
@@ -382,5 +385,33 @@ func TestProductEndToEnd(t *testing.T) {
 		if strings.Contains(logs.String(), secret) {
 			t.Errorf("server logs contain a secret (%.12s…)", secret)
 		}
+	}
+}
+
+// pythonSDK runs sdks/python/tests_live against the running server: the
+// sync and async verifiers in strict mode, revocation through the stream,
+// and the admin client. It needs uv; CI has it, and so must any machine
+// with CI set.
+func pythonSDK(t *testing.T, base, appID, apiKey string) {
+	t.Helper()
+	uv, err := exec.LookPath("uv")
+	if err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatal("uv is required in CI for the Python SDK's live test")
+		}
+		t.Log("uv not found: skipping the Python SDK's live test")
+		return
+	}
+	dir, err := filepath.Abs("../sdks/python")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(uv, "run", "--locked", "pytest", "-q", "-s", "tests_live")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "OGAUTH_LIVE_ISSUER="+base, "OGAUTH_LIVE_APP_ID="+appID, "OGAUTH_LIVE_API_KEY="+apiKey)
+	out, err := cmd.CombinedOutput()
+	t.Logf("python SDK live test:\n%s", out)
+	if err != nil {
+		t.Fatalf("python SDK live test failed: %v", err)
 	}
 }

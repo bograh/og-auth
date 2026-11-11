@@ -17,7 +17,7 @@ import httpx
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-from .verifier import Verifier
+from .verifier import AsyncVerifier, Verifier
 
 
 def _b64(b: bytes) -> str:
@@ -40,7 +40,11 @@ class FakeIssuer:
         }
 
     def transport(self) -> httpx.MockTransport:
-        """Serves the JWKS and revocation snapshot to a Verifier."""
+        """Serves the JWKS and revocation snapshot to a Verifier.
+
+        There is no revocation stream: verifiers fall back to polling the
+        snapshot, every ``poll_interval`` seconds.
+        """
 
         def handle(req: httpx.Request) -> httpx.Response:
             if req.url.path == "/.well-known/jwks.json":
@@ -53,6 +57,11 @@ class FakeIssuer:
 
     def verifier(self, audience: str, **kwargs: Any) -> Verifier:
         return Verifier(self.issuer, audience, http=httpx.Client(transport=self.transport()), **kwargs)
+
+    async def async_verifier(self, audience: str, **kwargs: Any) -> AsyncVerifier:
+        """An AsyncVerifier for this issuer; call inside a running event loop."""
+        http = httpx.AsyncClient(transport=self.transport())
+        return await AsyncVerifier.create(self.issuer, audience, http=http, **kwargs)
 
     def token(
         self,

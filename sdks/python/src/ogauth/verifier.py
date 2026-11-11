@@ -2,19 +2,21 @@
 
 Tokens are EdDSA- or ES256-signed JWTs with ``typ: at+jwt``. The verifier
 fetches the issuer's JWKS, caches it, and refetches when it meets an unknown
-key ID (at most once a minute). In strict mode it also keeps a revocation
-snapshot fresh, so a revoked session is refused within seconds.
+key ID (at most once a minute). In strict mode it also holds the server's
+revocation stream, so a revoked session is refused within a second or so.
 """
 
 from __future__ import annotations
 
+import asyncio
 import base64
+import contextlib
 import json
 import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from http import HTTPStatus
 from typing import Any
 
@@ -133,11 +135,18 @@ def _timestamp(value: str) -> float:
     return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
 
 
+def _iso(ts: float) -> str:
+    return datetime.fromtimestamp(ts, UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
 def _b64(data: str) -> bytes:
     return base64.urlsafe_b64decode(data + "=" * (-len(data) % 4))
 
 
-def _public_key(jwk: Mapping[str, Any]) -> Ed25519PublicKey | ec.EllipticCurvePublicKey | None:
+_PublicKey = Ed25519PublicKey | ec.EllipticCurvePublicKey
+
+
+def _public_key(jwk: Mapping[str, Any]) -> _PublicKey | None:
     if jwk.get("kty") == "OKP" and jwk.get("crv") == "Ed25519":
         return Ed25519PublicKey.from_public_bytes(_b64(jwk["x"]))
     if jwk.get("kty") == "EC" and jwk.get("crv") == "P-256":
@@ -148,42 +157,105 @@ def _public_key(jwk: Mapping[str, Any]) -> Ed25519PublicKey | ec.EllipticCurvePu
     return None
 
 
-@dataclass
-class _Snapshot:
-    fetched_at: float = 0.0
-    sessions: set[str] = field(default_factory=set)
-    users: dict[str, float] = field(default_factory=dict)
-    global_valid_after: float = 0.0
-    revoked_keys: set[str] = field(default_factory=set)
+#: How long the revocation stream may stay silent (the server pings every
+#: 15 s) before it is treated as broken.
+_STREAM_IDLE = 45.0
 
 
-class Verifier:
-    """Verifies access tokens for one issuer and audience (your app ID).
+class _Revocations:
+    """Revocation state: a snapshot, then events from the stream.
 
-    With ``strict=True`` (and an API key holding ``revocations:read``), a
-    background thread polls the revocation snapshot every ``poll_interval``
-    seconds. If it cannot refresh for ``max_staleness`` seconds, tokens are
-    refused with ``revocation_unavailable`` (503) unless ``fail_open``.
-
-    Machine tokens (client credentials) are refused unless
-    ``accept_machine_tokens``, so an API for users never mistakes a service
-    for a user.
+    Revoked sessions are kept for an access token's lifetime after their
+    revocation (no older token can still be valid), then pruned.
     """
+
+    def __init__(self, clock: Callable[[], float]) -> None:
+        self._clock = clock
+        self.sessions: dict[str, float] = {}  # sid -> keep until
+        self.users: dict[str, float] = {}  # user id -> tokens valid after
+        self.global_valid_after = 0.0
+        self.revoked_keys: set[str] = set()
+        self.synced_at = 0.0
+        self.as_of = ""
+        self.last_event_id = ""
+        self.retention = 3600.0
+
+    def load(self, body: Mapping[str, Any]) -> None:
+        if body.get("access_token_ttl"):
+            self.retention = float(body["access_token_ttl"])
+        self.as_of = str(body.get("as_of") or "")
+        for s in body.get("sessions") or []:
+            self.apply("session_revoked", s)
+        for u in body.get("users") or []:
+            self.apply("user_revoked", u)
+        if body.get("global_valid_after"):
+            self.apply("global_revoked", {"valid_after": body["global_valid_after"]})
+        for kid in body.get("revoked_keys") or []:
+            self.apply("key_revoked", {"kid": kid})
+        self.synced_at = self._clock()
+
+    def apply(self, event: str, d: Mapping[str, Any]) -> None:
+        try:
+            if event == "session_revoked" and d.get("sid"):
+                at = _timestamp(d["revoked_at"]) if d.get("revoked_at") else self._clock()
+                self.sessions[d["sid"]] = max(at, self._clock()) + self.retention
+            elif event == "user_revoked" and d.get("user_id"):
+                after = _timestamp(d["tokens_valid_after"])
+                self.users[d["user_id"]] = max(after, self.users.get(d["user_id"], 0.0))
+            elif event == "global_revoked" and d.get("valid_after"):
+                self.global_valid_after = max(self.global_valid_after, _timestamp(d["valid_after"]))
+            elif event == "key_revoked" and d.get("kid"):
+                self.revoked_keys.add(d["kid"])
+        except (KeyError, TypeError, ValueError):
+            pass  # a malformed event changes nothing
+
+    def prune(self) -> None:
+        now = self._clock()
+        self.sessions = {k: v for k, v in self.sessions.items() if v > now}
+        self.users = {k: v for k, v in self.users.items() if v + self.retention > now}
+
+    def since_param(self) -> dict[str, str]:
+        # A little overlap, so nothing revoked while we reconnected is missed.
+        return {"since": _iso(_timestamp(self.as_of) - 5)} if self.as_of else {}
+
+
+class _SSE:
+    """Parses a server-sent event stream, one line at a time."""
+
+    def __init__(self) -> None:
+        self._id = self._event = self._data = ""
+
+    def feed(self, line: str) -> tuple[str, str, str] | None:
+        line = line.rstrip("\r")
+        if line == "":
+            out = (self._id, self._event, self._data) if self._event else None
+            self._id = self._event = self._data = ""
+            return out
+        if line.startswith("id:"):
+            self._id = line[3:].strip()
+        elif line.startswith("event:"):
+            self._event = line[6:].strip()
+        elif line.startswith("data:"):
+            self._data = line[5:].strip()
+        return None
+
+
+class _Core:
+    """Token checks shared by Verifier and AsyncVerifier. No I/O."""
 
     def __init__(
         self,
         issuer: str,
         audience: str,
         *,
-        strict: bool = False,
-        api_key: str | None = None,
-        leeway: float = 5.0,
-        poll_interval: float = 2.0,
-        max_staleness: float = 30.0,
-        fail_open: bool = False,
-        accept_machine_tokens: bool = False,
-        http: httpx.Client | None = None,
-        clock: Callable[[], float] = time.time,
+        strict: bool,
+        api_key: str | None,
+        leeway: float,
+        poll_interval: float,
+        max_staleness: float,
+        fail_open: bool,
+        accept_machine_tokens: bool,
+        clock: Callable[[], float],
     ) -> None:
         if not issuer.startswith(("https://", "http://")):
             raise ValueError("og-auth: issuer must be the http(s) URL of your Og-Auth server")
@@ -200,32 +272,20 @@ class Verifier:
         self.fail_open = fail_open
         self.accept_machine_tokens = accept_machine_tokens
         self._api_key = api_key
-        self._http = http or httpx.Client(timeout=10.0)
         self._clock = clock
-        self._keys: dict[str, Ed25519PublicKey | ec.EllipticCurvePublicKey] = {}
+        self._keys: dict[str, _PublicKey] = {}
         self._keys_fetched = 0.0
+        # Guards keys and revocation state. Never held across I/O, so it is
+        # safe in async code too.
         self._lock = threading.Lock()
-        self._snap = _Snapshot()
-        self._stop = threading.Event()
-        self._thread: threading.Thread | None = None
-        if strict:
-            self.refresh_revocations()
-            self._thread = threading.Thread(target=self._poll, name="ogauth-revocations", daemon=True)
-            self._thread.start()
+        self._rev = _Revocations(clock)
 
-    def close(self) -> None:
-        """Stops the revocation poller."""
-        self._stop.set()
-        if self._thread:
-            self._thread.join(timeout=5)
+    def _auth_headers(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self._api_key}"}
 
-    # --- keys -----------------------------------------------------------
-
-    def _fetch_keys(self) -> None:
-        res = self._http.get(self.issuer + "/.well-known/jwks.json")
-        res.raise_for_status()
-        keys: dict[str, Ed25519PublicKey | ec.EllipticCurvePublicKey] = {}
-        for jwk in res.json().get("keys", []):
+    def _install_keys(self, body: Mapping[str, Any]) -> None:
+        keys: dict[str, _PublicKey] = {}
+        for jwk in body.get("keys", []):
             key = _public_key(jwk)
             if key is not None and jwk.get("kid"):
                 keys[jwk["kid"]] = key
@@ -233,67 +293,45 @@ class Verifier:
             self._keys = keys
             self._keys_fetched = self._clock()
 
-    def _key(self, kid: str) -> Ed25519PublicKey | ec.EllipticCurvePublicKey | None:
+    def _cached_key(self, kid: str) -> tuple[_PublicKey | None, bool]:
+        """The key for kid, and whether to refetch the JWKS first."""
         now = self._clock()
         with self._lock:
             key = self._keys.get(kid)
             stale = now - self._keys_fetched > 300
             may_refetch = now - self._keys_fetched > 60
-        if (key is None and may_refetch) or stale:
-            try:
-                self._fetch_keys()
-            except httpx.HTTPError:
-                if key is None:
-                    raise OgAuthError(503, "jwks_unavailable", "Signing keys could not be fetched.") from None
+        return key, (key is None and may_refetch) or stale
+
+    def _key_after_fetch(self, kid: str, key: _PublicKey | None, failed: bool) -> _PublicKey | None:
+        if failed and key is None:
+            raise OgAuthError(503, "jwks_unavailable", "Signing keys could not be fetched.")
+        with self._lock:
+            return self._keys.get(kid, key)
+
+    def _load_revocations(self, body: Mapping[str, Any]) -> None:
+        with self._lock:
+            self._rev.load(body)
+
+    def _apply_event(self, event: str, data: str) -> None:
+        try:
+            d = json.loads(data)
+        except ValueError:
+            return
+        if isinstance(d, dict):
             with self._lock:
-                key = self._keys.get(kid)
-        return key
+                self._rev.apply(event, d)
+                self._rev.synced_at = self._clock()
 
-    # --- revocations ----------------------------------------------------
-
-    def refresh_revocations(self) -> None:
-        """Fetches the revocation snapshot now."""
-        res = self._http.get(self.issuer + "/v1/revocations", headers={"Authorization": f"Bearer {self._api_key}"})
-        res.raise_for_status()
-        body = res.json()
-        snap = _Snapshot(
-            fetched_at=self._clock(),
-            sessions={s["sid"] for s in body.get("sessions", [])},
-            users={u["user_id"]: _timestamp(u["tokens_valid_after"]) for u in body.get("users", [])},
-            global_valid_after=_timestamp(body["global_valid_after"]) if body.get("global_valid_after") else 0.0,
-            revoked_keys=set(body.get("revoked_keys") or []),
-        )
+    def _touch(self) -> None:
         with self._lock:
-            self._snap = snap
+            self._rev.synced_at = self._clock()
 
-    def _poll(self) -> None:
-        while not self._stop.wait(self.poll_interval):
-            try:
-                self.refresh_revocations()
-            except Exception:  # noqa: S112 # keep polling; staleness decides
-                continue
-
-    def _check_revocation(self, c: Claims) -> None:
+    def _prune(self) -> None:
         with self._lock:
-            snap = self._snap
-        if self._clock() - snap.fetched_at > self.max_staleness:
-            if self.fail_open:
-                return
-            raise OgAuthError(
-                503, "revocation_unavailable", "Revocation status is unavailable. Try again shortly.", retry_after="5"
-            )
-        if (
-            c.session_id in snap.sessions
-            or c.key_id in snap.revoked_keys
-            or c.issued_at < snap.users.get(c.subject, 0.0)
-            or c.issued_at < snap.global_valid_after
-        ):
-            raise invalid_token("The session has been revoked.")
+            self._rev.prune()
 
-    # --- verification ---------------------------------------------------
-
-    def verify(self, token: str) -> Claims:
-        """Verifies token and returns its claims, or raises OgAuthError."""
+    @staticmethod
+    def _parse(token: str) -> tuple[str, str, dict[str, Any], bytes, bytes]:
         parts = token.split(".")
         if len(parts) != 3 or len(token) > 16384:
             raise invalid_token()
@@ -308,10 +346,13 @@ class Verifier:
         alg, kid = header.get("alg"), header.get("kid")
         if alg not in _ALGS or header.get("typ") != _TYP or not isinstance(kid, str) or not kid:
             raise invalid_token()
-        key = self._key(kid)
+        return kid, alg, payload, sig, f"{parts[0]}.{parts[1]}".encode()
+
+    def _finish(
+        self, kid: str, alg: str, key: _PublicKey | None, payload: dict[str, Any], sig: bytes, signed: bytes
+    ) -> Claims:
         if key is None:
             raise invalid_token()
-        signed = f"{parts[0]}.{parts[1]}".encode()
         try:
             if alg == "EdDSA" and isinstance(key, Ed25519PublicKey):
                 key.verify(sig, signed)
@@ -368,18 +409,317 @@ class Verifier:
             custom={k: v for k, v in payload.items() if k not in _STANDARD},
             key_id=kid,
         )
+        with self._lock:
+            key_revoked = kid in self._rev.revoked_keys
+        if key_revoked:
+            raise invalid_token("The signing key has been revoked.")
         if self.strict:
             self._check_revocation(claims)
         return claims
 
-    def authenticate(self, authorization: str | None) -> Claims:
-        """Verifies an Authorization header value (``Bearer <token>``)."""
+    def _check_revocation(self, c: Claims) -> None:
+        with self._lock:
+            rev = self._rev
+            stale = self._clock() - rev.synced_at > self.max_staleness
+            revoked = (
+                c.session_id in rev.sessions
+                or c.issued_at < rev.users.get(c.subject, 0.0)
+                or c.issued_at < rev.global_valid_after
+            )
+        if revoked:
+            raise invalid_token("The session has been revoked.")
+        if stale and not self.fail_open:
+            raise OgAuthError(
+                503, "revocation_unavailable", "Revocation status is unavailable. Try again shortly.", retry_after="5"
+            )
+
+    @staticmethod
+    def _bearer(authorization: str | None) -> str:
         scheme, _, token = (authorization or "").partition(" ")
         if scheme.lower() != "bearer" or not token.strip():
             raise OgAuthError(
                 401, "unauthenticated", "Send an access token in the Authorization header.", challenge="Bearer"
             )
-        return self.verify(token.strip())
+        return token.strip()
+
+
+class Verifier(_Core):
+    """Verifies access tokens for one issuer and audience (your app ID).
+
+    With ``strict=True`` (and an API key holding ``revocations:read``), a
+    background thread holds the server's revocation stream, so a revoked
+    session is refused within a second or so. While the stream is down it
+    polls the snapshot every ``poll_interval`` seconds. If it hears nothing
+    for ``max_staleness`` seconds, tokens are refused with
+    ``revocation_unavailable`` (503) unless ``fail_open``.
+
+    Machine tokens (client credentials) are refused unless
+    ``accept_machine_tokens``, so an API for users never mistakes a service
+    for a user.
+
+    For asyncio frameworks, use :class:`AsyncVerifier`.
+    """
+
+    def __init__(
+        self,
+        issuer: str,
+        audience: str,
+        *,
+        strict: bool = False,
+        api_key: str | None = None,
+        leeway: float = 5.0,
+        poll_interval: float = 15.0,
+        max_staleness: float = 60.0,
+        fail_open: bool = False,
+        accept_machine_tokens: bool = False,
+        http: httpx.Client | None = None,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        super().__init__(
+            issuer,
+            audience,
+            strict=strict,
+            api_key=api_key,
+            leeway=leeway,
+            poll_interval=poll_interval,
+            max_staleness=max_staleness,
+            fail_open=fail_open,
+            accept_machine_tokens=accept_machine_tokens,
+            clock=clock,
+        )
+        self._http = http or httpx.Client(timeout=10.0)
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        if strict:
+            self.refresh_revocations()
+            self._thread = threading.Thread(target=self._run, name="ogauth-revocations", daemon=True)
+            self._thread.start()
+
+    def close(self) -> None:
+        """Stops the revocation stream."""
+        self._stop.set()
+        if self._thread:
+            self._thread.join(timeout=5)
+
+    # --- keys -----------------------------------------------------------
+
+    def _fetch_keys(self) -> None:
+        res = self._http.get(self.issuer + "/.well-known/jwks.json")
+        res.raise_for_status()
+        self._install_keys(res.json())
+
+    def _key(self, kid: str) -> _PublicKey | None:
+        key, fetch = self._cached_key(kid)
+        failed = False
+        if fetch:
+            try:
+                self._fetch_keys()
+            except httpx.HTTPError:
+                failed = True
+        return self._key_after_fetch(kid, key, failed)
+
+    # --- revocations ----------------------------------------------------
+
+    def refresh_revocations(self) -> None:
+        """Fetches the revocation snapshot now."""
+        res = self._http.get(
+            self.issuer + "/v1/revocations", headers=self._auth_headers(), params=self._rev.since_param()
+        )
+        if res.status_code in (401, 403):
+            raise ValueError("og-auth: the API key was refused; it needs the revocations:read scope")
+        res.raise_for_status()
+        self._load_revocations(res.json())
+
+    def _stream(self) -> None:
+        headers = {**self._auth_headers(), "Accept": "text/event-stream"}
+        if self._rev.last_event_id:
+            headers["Last-Event-ID"] = self._rev.last_event_id
+        timeout = httpx.Timeout(10.0, read=_STREAM_IDLE)
+        with self._http.stream("GET", self.issuer + "/v1/revocations/stream", headers=headers, timeout=timeout) as res:
+            res.raise_for_status()
+            self._touch()
+            parser = _SSE()
+            for line in res.iter_lines():
+                if self._stop.is_set():
+                    return
+                self._touch()
+                ev = parser.feed(line)
+                if ev:
+                    self._apply_event(ev[1], ev[2])
+                    if ev[0]:
+                        self._rev.last_event_id = ev[0]
+
+    def _run(self) -> None:
+        backoff = 1.0
+        while not self._stop.is_set():
+            started = self._clock()
+            # A broken stream falls back to polling; staleness decides.
+            with contextlib.suppress(Exception):
+                self._stream()
+            if self._clock() - started > 60:
+                backoff = 1.0
+            with contextlib.suppress(Exception):
+                self.refresh_revocations()
+            self._prune()
+            self._stop.wait(min(backoff, self.poll_interval))
+            backoff = min(backoff * 2, self.poll_interval)
+
+    # --- verification ---------------------------------------------------
+
+    def verify(self, token: str) -> Claims:
+        """Verifies token and returns its claims, or raises OgAuthError."""
+        kid, alg, payload, sig, signed = self._parse(token)
+        return self._finish(kid, alg, self._key(kid), payload, sig, signed)
+
+    def authenticate(self, authorization: str | None) -> Claims:
+        """Verifies an Authorization header value (``Bearer <token>``)."""
+        return self.verify(self._bearer(authorization))
+
+
+class AsyncVerifier(_Core):
+    """:class:`Verifier` for asyncio applications (FastAPI, Starlette, ...).
+
+    Create it with ``await AsyncVerifier.create(...)`` inside the running
+    event loop (for example in a lifespan handler) and close it with
+    ``await verifier.aclose()``. In strict mode a task holds the revocation
+    stream. Verification itself makes no network calls except to fetch an
+    unknown signing key.
+    """
+
+    def __init__(
+        self,
+        issuer: str,
+        audience: str,
+        *,
+        strict: bool = False,
+        api_key: str | None = None,
+        leeway: float = 5.0,
+        poll_interval: float = 15.0,
+        max_staleness: float = 60.0,
+        fail_open: bool = False,
+        accept_machine_tokens: bool = False,
+        http: httpx.AsyncClient | None = None,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        super().__init__(
+            issuer,
+            audience,
+            strict=strict,
+            api_key=api_key,
+            leeway=leeway,
+            poll_interval=poll_interval,
+            max_staleness=max_staleness,
+            fail_open=fail_open,
+            accept_machine_tokens=accept_machine_tokens,
+            clock=clock,
+        )
+        self._http = http or httpx.AsyncClient(timeout=10.0)
+        self._task: asyncio.Task[None] | None = None
+        self._closed = asyncio.Event()
+
+    @classmethod
+    async def create(cls, issuer: str, audience: str, **kwargs: Any) -> AsyncVerifier:
+        """Creates a verifier, loads its keys and, in strict mode, starts the stream."""
+        v = cls(issuer, audience, **kwargs)
+        await v.start()
+        return v
+
+    async def start(self) -> None:
+        with contextlib.suppress(httpx.HTTPError):  # fetched again on first use
+            await self._fetch_keys()
+        if self.strict:
+            await self.refresh_revocations()
+            self._task = asyncio.create_task(self._run(), name="ogauth-revocations")
+
+    async def aclose(self) -> None:
+        """Stops the revocation stream."""
+        self._closed.set()
+        if self._task:
+            self._task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await self._task
+
+    async def __aenter__(self) -> AsyncVerifier:
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        await self.aclose()
+
+    async def _fetch_keys(self) -> None:
+        res = await self._http.get(self.issuer + "/.well-known/jwks.json")
+        res.raise_for_status()
+        self._install_keys(res.json())
+
+    async def _key(self, kid: str) -> _PublicKey | None:
+        key, fetch = self._cached_key(kid)
+        failed = False
+        if fetch:
+            try:
+                await self._fetch_keys()
+            except httpx.HTTPError:
+                failed = True
+        return self._key_after_fetch(kid, key, failed)
+
+    async def refresh_revocations(self) -> None:
+        """Fetches the revocation snapshot now."""
+        res = await self._http.get(
+            self.issuer + "/v1/revocations", headers=self._auth_headers(), params=self._rev.since_param()
+        )
+        if res.status_code in (401, 403):
+            raise ValueError("og-auth: the API key was refused; it needs the revocations:read scope")
+        res.raise_for_status()
+        self._load_revocations(res.json())
+
+    async def _stream(self) -> None:
+        headers = {**self._auth_headers(), "Accept": "text/event-stream"}
+        if self._rev.last_event_id:
+            headers["Last-Event-ID"] = self._rev.last_event_id
+        timeout = httpx.Timeout(10.0, read=_STREAM_IDLE)
+        async with self._http.stream(
+            "GET", self.issuer + "/v1/revocations/stream", headers=headers, timeout=timeout
+        ) as res:
+            res.raise_for_status()
+            self._touch()
+            parser = _SSE()
+            async for line in res.aiter_lines():
+                self._touch()
+                ev = parser.feed(line)
+                if ev:
+                    self._apply_event(ev[1], ev[2])
+                    if ev[0]:
+                        self._rev.last_event_id = ev[0]
+
+    async def _run(self) -> None:
+        backoff = 1.0
+        while not self._closed.is_set():
+            started = self._clock()
+            try:
+                await self._stream()
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: S110 # fall back to polling; staleness decides
+                pass
+            if self._clock() - started > 60:
+                backoff = 1.0
+            try:
+                await self.refresh_revocations()
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: S110
+                pass
+            self._prune()
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._closed.wait(), timeout=min(backoff, self.poll_interval))
+            backoff = min(backoff * 2, self.poll_interval)
+
+    async def verify(self, token: str) -> Claims:
+        """Verifies token and returns its claims, or raises OgAuthError."""
+        kid, alg, payload, sig, signed = self._parse(token)
+        return self._finish(kid, alg, await self._key(kid), payload, sig, signed)
+
+    async def authenticate(self, authorization: str | None) -> Claims:
+        """Verifies an Authorization header value (``Bearer <token>``)."""
+        return await self.verify(self._bearer(authorization))
 
 
 Check = Callable[[Claims], "OgAuthError | None"]

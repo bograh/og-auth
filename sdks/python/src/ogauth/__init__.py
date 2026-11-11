@@ -7,6 +7,7 @@ claims = verifier.verify(token)
 
 from .admin import AdminClient, AdminError
 from .verifier import (
+    AsyncVerifier,
     Check,
     Claims,
     OgAuthError,
@@ -22,6 +23,7 @@ from .webhook import WebhookError, verify_webhook
 __all__ = [
     "AdminClient",
     "AdminError",
+    "AsyncVerifier",
     "Check",
     "Claims",
     "OgAuthError",
