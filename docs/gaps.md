@@ -34,19 +34,6 @@ Severity:
 - **Next steps:** Engage an external tester against a staging deployment
   built from the v1.0 release candidate. Fix and retest findings before GA.
 
-### GAP-005: Passkeys not tested in a real browser
-
-- **Severity:** Medium
-- **PRD:** AUTH-4, SDK-JS-4.
-- **Status:** The server ceremony is tested end to end with a software
-  authenticator written in Go (registration, sign-in, second factor,
-  replay, clone detection, wrong origin). The browser half is covered by
-  unit tests of the encoding helpers only. No test runs
-  `navigator.credentials` in a browser.
-- **Next steps:** Add a Playwright test using Chromium's virtual
-  authenticator (CDP `WebAuthn.addVirtualAuthenticator`) against the
-  example app: register, sign out, sign in with the passkey.
-
 ### GAP-007: No hosted sign-in pages
 
 - **Severity:** Medium
@@ -336,6 +323,15 @@ Severity:
   session-bound enrollment endpoint).
 
 ## Closed
+
+### GAP-005: Passkeys not tested in a real browser
+
+Closed in the Medium-gaps work, milestone 3. `dashboard/e2e/passkey.e2e.ts`
+drives Chromium's virtual authenticator against the example app: it
+registers a passkey from `<UserProfile>`, signs out, and signs back in with
+the passkey alone, reaching an MFA-only API route. Browser tests now use
+`localhost`, because WebAuthn refuses IP addresses as relying-party IDs.
+Safari and Firefox are not covered.
 
 ### GAP-002: No approximate location on sessions
 
