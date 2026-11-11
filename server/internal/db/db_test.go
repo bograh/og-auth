@@ -33,7 +33,7 @@ func pgCode(err error) string {
 }
 
 func insertUser(ctx context.Context, pool *pgxpool.Pool, id uuid.UUID, email string) error {
-	_, err := pool.Exec(ctx, `INSERT INTO users (id, email) VALUES ($1, $2)`, id, email)
+	_, err := pool.Exec(ctx, `INSERT INTO users (id, project_id, email) VALUES ($1, '00000000-0000-0000-0000-000000000001', $2)`, id, email)
 	return err
 }
 
@@ -123,12 +123,12 @@ func TestMigrations(t *testing.T) {
 		if err := insertUser(ctx, pool, userID, "ama@example.com"); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := pool.Exec(ctx, `INSERT INTO apps (id, name, type) VALUES ($1, 'web', 'web')`, appID); err != nil {
+		if _, err := pool.Exec(ctx, `INSERT INTO apps (id, project_id, name, type) VALUES ($1, '00000000-0000-0000-0000-000000000001', 'web', 'web')`, appID); err != nil {
 			t.Fatal(err)
 		}
 		sid := newID(t)
-		if _, err := pool.Exec(ctx, `INSERT INTO sessions (id, user_id, app_id, expires_at, idle_expires_at)
-			VALUES ($1, $2, $3, now() + interval '90 days', now() + interval '14 days')`, sid, userID, appID); err != nil {
+		if _, err := pool.Exec(ctx, `INSERT INTO sessions (id, project_id, user_id, app_id, expires_at, idle_expires_at)
+			VALUES ($1, '00000000-0000-0000-0000-000000000001', $2, $3, now() + interval '90 days', now() + interval '14 days')`, sid, userID, appID); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := pool.Exec(ctx, `UPDATE sessions SET revoked_at = now() WHERE id = $1`, sid); pgCode(err) != "23514" {

@@ -8,10 +8,9 @@ import (
 	"testing"
 )
 
-// projectTables have a project_id column with a DEFAULT of the default
-// project (migration 00012). The default exists only so the previous release
-// keeps working during a rolling upgrade; current code must always say which
-// project a row belongs to, or the row silently lands in the default one.
+// projectTables have a project_id column. Migration 00026 dropped the
+// column defaults, so a missing project_id fails at run time; this test
+// catches it before then.
 var projectTables = []string{
 	"users", "apps", "oauth_providers", "api_keys", "organizations", "roles", "permissions",
 	"webhook_endpoints", "outbox_events", "email_templates", "role_permissions", "user_roles",

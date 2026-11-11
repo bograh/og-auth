@@ -144,18 +144,6 @@ Severity:
   the OIDC provider mode (milestone 2), whose discovery document names one
   issuer.
 
-### GAP-023: Project-ID column defaults still in place
-
-- **Severity:** Low (planned follow-up)
-- **PRD:** §9.3.4 (expand/contract migrations).
-- **Status:** Migration 00012 gave every `project_id` column a default of
-  the default project, so pods of the previous release keep working
-  during a rolling upgrade. Current code always sets the column, and
-  `internal/db/tenancy_test.go` checks every INSERT. The defaults could
-  still hide a mistake in a query written outside sqlc.
-- **Next steps:** In the release after the one that ships 00012, add a
-  migration that drops the defaults.
-
 ### GAP-024: No native mobile SDKs
 
 - **Severity:** Medium
@@ -310,6 +298,13 @@ Severity:
   need per-project issuers (GAP-022).
 
 ## Closed
+
+### GAP-023: Project-ID column defaults still in place
+
+Closed in the Low-gaps work. Migration 00026 drops every project_id column
+default, so a query that forgets its project now fails instead of writing
+into the default project. `internal/db/tenancy_test.go` still checks every
+INSERT.
 
 ### GAP-017: No multi-arch images and no Terraform example
 
