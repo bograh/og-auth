@@ -34,6 +34,9 @@ const forbidden = (code: string, detail: string): AuthFailure => ({ status: 403,
 export const requireRole = (role: string): Check => (c) => (c.roles.includes(role) ? null : forbidden("insufficient_role", "You don't have the role this action needs."));
 export const requirePermission = (perm: string): Check => (c) =>
   c.permissions.includes(perm) ? null : forbidden("insufficient_permission", "You don't have permission to do this.");
+/** The token was granted scope, typically a machine token. */
+export const requireScope = (scope: string): Check => (c) =>
+  c.scopes.includes(scope) ? null : forbidden("insufficient_scope", "The token was not granted the scope this action needs.");
 export const requireMFA = (): Check => (c) => (c.amr.includes("mfa") ? null : forbidden("mfa_required", "Sign in with two-step verification to do this."));
 /** Step-up (AUTH-12): the user must have authenticated within maxAgeSeconds. */
 export const requireRecentAuth = (maxAgeSeconds: number): Check => (c) =>

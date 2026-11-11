@@ -13,8 +13,12 @@ export interface Claims {
   sub: string;
   /** App ID the token was issued for. */
   aud: string;
-  /** Session ID: the unit of revocation. */
+  /** Session ID: the unit of revocation. Empty on machine tokens. */
   sid: string;
+  /** Set on machine tokens (client credentials): the machine app's ID, also `sub`. */
+  clientId?: string;
+  /** Granted scopes: a machine client's, or those a user granted a third-party app. */
+  scopes: string[];
   jti?: string;
   iat: number;
   exp: number;
@@ -33,7 +37,7 @@ export interface Claims {
   custom: Record<string, unknown>;
 }
 
-const STANDARD_CLAIMS = new Set(["iss", "sub", "aud", "exp", "nbf", "iat", "jti", "sid", "auth_time", "amr", "acr", "org_id", "roles", "perms", "act", "pid", "scope"]);
+const STANDARD_CLAIMS = new Set(["iss", "sub", "aud", "exp", "nbf", "iat", "jti", "sid", "auth_time", "amr", "acr", "org_id", "roles", "perms", "act", "pid", "scope", "client_id"]);
 
 export interface VerifierOptions {
   /** Your Og-Auth server, e.g. https://auth.example.com. */
@@ -41,6 +45,12 @@ export interface VerifierOptions {
   /** The app ID tokens must be issued for. Required unless `anyAudience`. */
   audience?: string;
   anyAudience?: boolean;
+  /**
+   * Also accept client credentials tokens (M2M-2): a machine app acting for
+   * itself, with no user or session. Off by default, so an API for users
+   * never mistakes a service for a user. Check `clientId` and `scopes`.
+   */
+  acceptMachineTokens?: boolean;
   /** Reject revoked sessions within seconds (needs `apiKey` with revocations:read). */
   strict?: boolean;
   apiKey?: string;
@@ -230,7 +240,6 @@ export class Verifier {
       typeof aud[0] !== "string" ||
       (!this.opts.anyAudience && aud[0] !== this.opts.audience) ||
       typeof payload["sub"] !== "string" ||
-      typeof payload["sid"] !== "string" ||
       typeof payload["exp"] !== "number" ||
       typeof payload["iat"] !== "number" ||
       now >= payload["exp"] + this.opts.leewaySeconds ||
@@ -238,11 +247,19 @@ export class Verifier {
     ) {
       throw invalid();
     }
+    // A user's token has a session; a machine token has a client and no
+    // session. Anything else, or a machine token not asked for, is refused.
+    const sid = typeof payload["sid"] === "string" ? payload["sid"] : "";
+    const clientId = typeof payload["client_id"] === "string" ? payload["client_id"] : "";
+    const userToken = sid !== "" && clientId === "";
+    const machineToken = sid === "" && clientId !== "" && clientId === payload["sub"] && this.opts.acceptMachineTokens === true;
+    if (!userToken && !machineToken) throw invalid();
     const claims: Claims = {
       custom: {},
       sub: payload["sub"],
       aud: aud[0],
-      sid: payload["sid"],
+      sid,
+      scopes: typeof payload["scope"] === "string" ? payload["scope"].split(" ").filter(Boolean) : [],
       iat: payload["iat"],
       exp: payload["exp"],
       authTime: typeof payload["auth_time"] === "number" ? payload["auth_time"] : payload["iat"],
@@ -256,6 +273,7 @@ export class Verifier {
     const act = payload["act"] as { sub?: unknown } | undefined;
     if (act && typeof act.sub === "string") claims.actorId = act.sub;
     if (typeof payload["pid"] === "string") claims.projectId = payload["pid"];
+    if (clientId) claims.clientId = clientId;
     for (const [k, v] of Object.entries(payload)) if (!STANDARD_CLAIMS.has(k)) claims.custom[k] = v;
     if (this.opts.strict) this.checkRevocation(claims);
     return claims;

@@ -16,6 +16,7 @@ export {
   requirePermission,
   requireRecentAuth,
   requireRole,
+  requireScope,
 } from "./middleware";
 export type { AuthFailure, Check } from "./middleware";
 export { AdminClient, OgAuthAdminError } from "./admin";

@@ -3,7 +3,7 @@ import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { AdminClient, createVerifier, type Claims, expressAuth, honoAuth, OgAuthAdminError, requireRecentAuth, requireRole, verifyWebhook, type Verifier } from "./index";
+import { AdminClient, createVerifier, type Claims, expressAuth, honoAuth, OgAuthAdminError, requireRecentAuth, requireRole, requireScope, verifyWebhook, type Verifier } from "./index";
 
 const APP = "0192f0c4-0000-7000-8000-00000000a001";
 const API_KEY = "ogk_0123456789ab_secret";
@@ -294,4 +294,26 @@ test("AdminClient acts in a project when asked, and only then", async () => {
   await admin.forProject("acme").users.get("u-1");
   await admin.users.get("u-1");
   expect(projects).toEqual([null, null, "acme", null]);
+});
+
+describe("machine tokens", () => {
+  const machine = (over: Record<string, unknown> = {}) =>
+    auth.token({ sub: "client-1", client_id: "client-1", sid: undefined, amr: undefined, auth_time: undefined, scope: "invoices:read invoices:write", ...over });
+
+  test("are refused unless asked for", async () => {
+    await expect((await verifier()).verify(machine())).rejects.toMatchObject({ code: "invalid_token" });
+  });
+
+  test("carry the client and its scopes", async () => {
+    const v = await verifier({ acceptMachineTokens: true });
+    const c = await v.verify(machine());
+    expect(c).toMatchObject({ sub: "client-1", clientId: "client-1", sid: "", scopes: ["invoices:read", "invoices:write"] });
+    expect(requireScope("invoices:write")(c)).toBeNull();
+    expect(requireScope("users:delete")(c)).toMatchObject({ status: 403, code: "insufficient_scope" });
+    for (const bad of [machine({ sub: "client-2" }), machine({ sid: "sess-1" }), auth.token({ sid: undefined })]) {
+      await expect(v.verify(bad)).rejects.toMatchObject({ code: "invalid_token" });
+    }
+    // Users' tokens still verify, without a client.
+    expect((await v.verify(auth.token())).clientId).toBeUndefined();
+  });
 });
