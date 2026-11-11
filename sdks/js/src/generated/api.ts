@@ -1859,11 +1859,17 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Exchange a code or refresh token
-         * @description `authorization_code` (with `code_verifier`) or `refresh_token`.
-         *     Confidential clients authenticate with HTTP Basic or
-         *     `client_secret` in the form; public clients send `client_id` only.
-         *     Refresh tokens rotate; reuse revokes the session.
+         * Exchange a code or refresh token, or get a machine token
+         * @description `authorization_code` (with `code_verifier`) or `refresh_token` for
+         *     relying parties (type `oidc`). Confidential clients authenticate
+         *     with HTTP Basic or `client_secret` in the form; public clients send
+         *     `client_id` only. Refresh tokens rotate; reuse revokes the session.
+         *
+         *     `client_credentials` for machine apps (type `m2m`, M2M-2), which
+         *     always authenticate with their secret. The token is for the app's
+         *     configured audience and carries `client_id` and `scope` (all allowed
+         *     scopes, or the subset asked for in `scope`), but no `sid`: it
+         *     represents the client, not a user. There is no refresh token.
          */
         post: operations["oauth2Token"];
         delete?: never;
@@ -3027,6 +3033,10 @@ export interface components {
             session_limit_policy?: "evict_oldest" | "deny";
             /** @enum {string} */
             mfa_policy?: "optional" | "required";
+            /** @description Machine apps (m2m) only. The `aud` of their client credentials tokens. */
+            audience?: string | null;
+            /** @description Machine apps (m2m) only. Scopes their tokens may carry. */
+            allowed_scopes?: string[];
             /** @description A relying party with a secret is confidential; without one it is public (PKCE only). */
             has_client_secret?: boolean;
             /** Format: date-time */
@@ -3057,6 +3067,10 @@ export interface components {
              * @enum {string}
              */
             mfa_policy?: "optional" | "required";
+            /** @description Machine apps (m2m) only. The API the client calls, e.g. https://api.example.com; the `aud` of its tokens. */
+            audience?: string | null;
+            /** @description Machine apps (m2m) only. */
+            allowed_scopes?: string[];
         };
         AppUpdate: {
             name?: string;
@@ -3077,6 +3091,10 @@ export interface components {
              * @enum {string}
              */
             mfa_policy?: "optional" | "required";
+            /** @description Machine apps (m2m) only. The API the client calls, e.g. https://api.example.com; the `aud` of its tokens. */
+            audience?: string | null;
+            /** @description Machine apps (m2m) only. */
+            allowed_scopes?: string[];
         };
         /** @enum {string} */
         ProviderType: "google" | "github";
@@ -3153,7 +3171,7 @@ export interface components {
             /** Format: date-time */
             occurred_at: string;
             /** @enum {string} */
-            actor_type: "user" | "admin" | "api_key" | "system" | "anonymous";
+            actor_type: "user" | "admin" | "api_key" | "system" | "anonymous" | "app";
             actor_id?: string | null;
             /** @example session.revoked */
             action: string;
@@ -3638,7 +3656,9 @@ export interface components {
         };
         OAuthTokenRequest: {
             /** @enum {string} */
-            grant_type: "authorization_code" | "refresh_token";
+            grant_type: "authorization_code" | "refresh_token" | "client_credentials";
+            /** @description Space-separated scopes, for client_credentials. Omit for every allowed scope. */
+            scope?: string;
             code?: string;
             redirect_uri?: string;
             code_verifier?: string;

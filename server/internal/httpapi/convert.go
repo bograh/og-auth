@@ -94,6 +94,7 @@ func toApp(a dbgen.App) api.App {
 		HasClientSecret: boolPtr(a.ClientSecretHash != nil),
 		MaxSessions:     intPtr(a.MaxSessions), SessionLimitPolicy: (*api.AppSessionLimitPolicy)(&a.SessionLimitPolicy),
 		MfaPolicy: (*api.AppMfaPolicy)(&a.MfaPolicy),
+		Audience:  a.Audience, AllowedScopes: &a.AllowedScopes,
 	}
 }
 

@@ -42,7 +42,10 @@ import (
 // scopes). They open /oauth2/userinfo and nothing else: the user API refuses
 // them, so a relying party can never change a user's password or email.
 
-const appTypeOIDC = "oidc"
+const (
+	appTypeOIDC = "oidc"
+	appTypeM2M  = "m2m"
+)
 
 // The scopes a relying party may request (OIDC Core §5.4).
 const (
@@ -391,8 +394,8 @@ func (s *Service) DecideAuthorization(ctx context.Context, meta RequestMeta, p *
 // HTTP Basic or the form; the handler fills both into ClientID and
 // ClientSecret.
 type TokenRequest struct {
-	GrantType, Code, RedirectURI, CodeVerifier, RefreshToken string
-	ClientID, ClientSecret                                   string
+	GrantType, Code, RedirectURI, CodeVerifier, RefreshToken, Scope string
+	ClientID, ClientSecret                                          string
 }
 
 // TokenResponse is an RFC 6749 §5.1 / OIDC Core §3.1.3.3 token response.
@@ -414,7 +417,11 @@ func (s *Service) authenticateClient(ctx context.Context, id, secret string) (db
 		return dbgen.App{}, errInvalidClient
 	}
 	client, err := s.q.GetApp(ctx, clientID)
-	if err != nil || client.Type != appTypeOIDC {
+	if err != nil || (client.Type != appTypeOIDC && client.Type != appTypeM2M) {
+		return dbgen.App{}, errInvalidClient
+	}
+	// Machine clients are always confidential: no secret, no tokens.
+	if client.Type == appTypeM2M && client.ClientSecretHash == nil {
 		return dbgen.App{}, errInvalidClient
 	}
 	if client.ClientSecretHash != nil {
@@ -437,6 +444,12 @@ func (s *Service) Token(ctx context.Context, meta RequestMeta, r TokenRequest) (
 		return nil, err
 	}
 	ctx = WithProject(ctx, client.ProjectID)
+	if client.Type == appTypeM2M {
+		if r.GrantType != "client_credentials" {
+			return nil, oauthErr(http.StatusBadRequest, "unauthorized_client", "Machine clients use the client_credentials grant only.")
+		}
+		return s.clientCredentials(ctx, meta, client, r.Scope)
+	}
 	switch r.GrantType {
 	case "authorization_code":
 		return s.exchangeCode(ctx, meta, client, r)
@@ -748,8 +761,8 @@ func (s *Service) AdminRotateClientSecret(ctx context.Context, meta RequestMeta,
 	if err != nil {
 		return "", err
 	}
-	if app.Type != appTypeOIDC {
-		return "", validationError(FieldError{Field: "type", Message: "Only relying parties (type oidc) have client secrets."})
+	if app.Type != appTypeOIDC && app.Type != appTypeM2M {
+		return "", validationError(FieldError{Field: "type", Message: "Only relying parties (type oidc) and machine apps (type m2m) have client secrets."})
 	}
 	token, _ := secrettoken.NewOpaque()
 	secret := "ogcs_" + token
@@ -779,7 +792,7 @@ func (s *Service) Discovery(ctx context.Context) (map[string]any, error) {
 		"scopes_supported":                           SupportedScopes,
 		"response_types_supported":                   []string{"code"},
 		"response_modes_supported":                   []string{"query"},
-		"grant_types_supported":                      []string{"authorization_code", "refresh_token"},
+		"grant_types_supported":                      []string{"authorization_code", "refresh_token", "client_credentials"},
 		"subject_types_supported":                    []string{"public"},
 		"id_token_signing_alg_values_supported":      []string{alg},
 		"token_endpoint_auth_methods_supported":      []string{"client_secret_basic", "client_secret_post", "none"},

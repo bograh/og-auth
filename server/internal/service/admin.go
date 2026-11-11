@@ -555,6 +555,10 @@ type AppInput struct {
 	SessionLimitPolicy *string
 	// MFAPolicy is optional or required (AUTH-11).
 	MFAPolicy *string
+	// Audience and AllowedScopes configure a machine client's tokens
+	// (M2M-2). A nil inner Audience pointer clears it.
+	Audience      **string
+	AllowedScopes []string
 }
 
 func localHost(h string) bool {
@@ -638,6 +642,22 @@ func (s *Service) validateApp(in AppInput, appType string) *Error {
 	if in.MFAPolicy != nil && *in.MFAPolicy != MFAPolicyOptional && *in.MFAPolicy != MFAPolicyRequired {
 		return validationError(FieldError{Field: "mfa_policy", Message: "Must be optional or required."})
 	}
+	if (in.Audience != nil || in.AllowedScopes != nil) && appType != appTypeM2M {
+		return validationError(FieldError{Field: "audience", Message: "Only machine apps (type m2m) have an audience and scopes."})
+	}
+	if in.Audience != nil && *in.Audience != nil {
+		if a := strings.TrimSpace(**in.Audience); a == "" || len(a) > 2048 || a != **in.Audience {
+			return validationError(FieldError{Field: "audience", Message: "The audience is 1–2048 characters, with no surrounding spaces."})
+		}
+	}
+	if len(in.AllowedScopes) > 50 {
+		return validationError(FieldError{Field: "allowed_scopes", Message: "At most 50 scopes are allowed."})
+	}
+	for _, sc := range in.AllowedScopes {
+		if !keyPattern.MatchString(sc) {
+			return validationError(FieldError{Field: "allowed_scopes", Message: "Scopes are 1–64 of a-z, 0-9 and _.:-, e.g. invoices:read."})
+		}
+	}
 	if in.TokenSettings != nil {
 		var ts map[string]int
 		if json.Unmarshal(in.TokenSettings, &ts) != nil {
@@ -670,12 +690,20 @@ func (s *Service) AdminCreateApp(ctx context.Context, meta RequestMeta, actor Ac
 		RedirectUris: emptyIfNil(in.RedirectURIs), AllowedOrigins: emptyIfNil(in.AllowedOrigins),
 		TokenSettings: orEmptyObject(in.TokenSettings), AppUrl: deref(in.AppURL), Now: s.now(),
 		MaxSessions: derefInt(in.MaxSessions), SessionLimitPolicy: in.SessionLimitPolicy, MfaPolicy: in.MFAPolicy,
+		Audience: deref(in.Audience), AllowedScopes: emptyIfNil(uniqueSorted(in.AllowedScopes)),
 	})
 	if err != nil {
 		return dbgen.App{}, fmt.Errorf("service: create app: %w", err)
 	}
 	s.audit(ctx, meta, auditEntry{Actor: actor, Action: "app.created", TargetType: "app", TargetID: app.ID.String()})
 	return app, nil
+}
+
+func uniqueSorted(s []string) []string {
+	if s == nil {
+		return nil
+	}
+	return slices.Compact(slices.Sorted(slices.Values(s)))
 }
 
 func emptyIfNil(s []string) []string {
@@ -727,6 +755,12 @@ func (s *Service) AdminUpdateApp(ctx context.Context, meta RequestMeta, actor Ac
 	}
 	p.SessionLimitPolicy = in.SessionLimitPolicy
 	p.MfaPolicy = in.MFAPolicy
+	if in.Audience != nil {
+		p.SetAudience, p.Audience = true, *in.Audience
+	}
+	if in.AllowedScopes != nil {
+		p.AllowedScopes = uniqueSorted(in.AllowedScopes)
+	}
 	app, err := s.q.UpdateApp(ctx, p)
 	if err != nil {
 		return dbgen.App{}, fmt.Errorf("service: update app: %w", err)

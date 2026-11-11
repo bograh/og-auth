@@ -2244,12 +2244,18 @@ paths:
     post:
       tags: [oidc]
       operationId: oauth2Token
-      summary: Exchange a code or refresh token
+      summary: Exchange a code or refresh token, or get a machine token
       description: |
-        `authorization_code` (with `code_verifier`) or `refresh_token`.
-        Confidential clients authenticate with HTTP Basic or
-        `client_secret` in the form; public clients send `client_id` only.
-        Refresh tokens rotate; reuse revokes the session.
+        `authorization_code` (with `code_verifier`) or `refresh_token` for
+        relying parties (type `oidc`). Confidential clients authenticate
+        with HTTP Basic or `client_secret` in the form; public clients send
+        `client_id` only. Refresh tokens rotate; reuse revokes the session.
+
+        `client_credentials` for machine apps (type `m2m`, M2M-2), which
+        always authenticate with their secret. The token is for the app's
+        configured audience and carries `client_id` and `scope` (all allowed
+        scopes, or the subset asked for in `scope`), but no `sid`: it
+        represents the client, not a user. There is no refresh token.
       requestBody:
         required: true
         content:
@@ -4057,6 +4063,13 @@ components:
         max_sessions: { type: [integer, "null"] }
         session_limit_policy: { type: string, enum: [evict_oldest, deny] }
         mfa_policy: { type: string, enum: [optional, required] }
+        audience:
+          type: [string, "null"]
+          description: Machine apps (m2m) only. The `aud` of their client credentials tokens.
+        allowed_scopes:
+          type: array
+          description: Machine apps (m2m) only. Scopes their tokens may carry.
+          items: { type: string }
         has_client_secret:
           type: boolean
           description: A relying party with a secret is confidential; without one it is public (PKCE only).
@@ -4098,6 +4111,15 @@ components:
           type: string
           enum: [optional, required]
           description: "`required` makes every user of this app use two-step verification (AUTH-11)."
+        audience:
+          type: [string, "null"]
+          maxLength: 2048
+          description: Machine apps (m2m) only. The API the client calls, e.g. https://api.example.com; the `aud` of its tokens.
+        allowed_scopes:
+          type: array
+          maxItems: 50
+          description: Machine apps (m2m) only.
+          items: { type: string, pattern: "^[a-z0-9_.:-]{1,64}$" }
     AppUpdate:
       type: object
       minProperties: 1
@@ -4126,6 +4148,15 @@ components:
           type: string
           enum: [optional, required]
           description: "`required` makes every user of this app use two-step verification (AUTH-11)."
+        audience:
+          type: [string, "null"]
+          maxLength: 2048
+          description: Machine apps (m2m) only. The API the client calls, e.g. https://api.example.com; the `aud` of its tokens.
+        allowed_scopes:
+          type: array
+          maxItems: 50
+          description: Machine apps (m2m) only.
+          items: { type: string, pattern: "^[a-z0-9_.:-]{1,64}$" }
     ProviderType:
       type: string
       enum: [google, github]
@@ -4242,7 +4273,7 @@ components:
       properties:
         id: { type: string, format: uuid }
         occurred_at: { type: string, format: date-time }
-        actor_type: { type: string, enum: [user, admin, api_key, system, anonymous] }
+        actor_type: { type: string, enum: [user, admin, api_key, system, anonymous, app] }
         actor_id: { type: [string, "null"] }
         action: { type: string, examples: [session.revoked] }
         target_type: { type: [string, "null"] }
@@ -4825,7 +4856,10 @@ components:
       type: object
       required: [grant_type]
       properties:
-        grant_type: { type: string, enum: [authorization_code, refresh_token] }
+        grant_type: { type: string, enum: [authorization_code, refresh_token, client_credentials] }
+        scope:
+          type: string
+          description: Space-separated scopes, for client_credentials. Omit for every allowed scope.
         code: { type: string }
         redirect_uri: { type: string }
         code_verifier: { type: string }

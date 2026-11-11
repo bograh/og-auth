@@ -270,3 +270,39 @@ func TestCustomClaimsNeverOverrideStandardOnes(t *testing.T) {
 		t.Fatalf("verify: %+v %v", v, err)
 	}
 }
+
+func TestMachineTokensNeverPassForUsers(t *testing.T) {
+	ks := edKeys(t, "k1")
+	svc := New(ks, "https://auth.example.com", at(t0.Add(time.Minute)))
+	client := uuid.New()
+	token, err := svc.IssueMachine(context.Background(), MachineClaims{
+		ClientID: client, Audience: "https://api.example.com", Scope: "invoices:read", ProjectID: uuid.New(),
+		IssuedAt: t0, ExpiresAt: t0.Add(5 * time.Minute),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := jwt.ParseSigned(token, allowedAlgs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if typ := parsed.Headers[0].ExtraHeaders[jose.HeaderType]; typ != tokenType {
+		t.Fatalf("typ = %v", typ)
+	}
+	var m map[string]any
+	if err := parsed.UnsafeClaimsWithoutVerification(&m); err != nil {
+		t.Fatal(err)
+	}
+	if m["sub"] != client.String() || m["client_id"] != client.String() || m["aud"] != "https://api.example.com" || m["scope"] != "invoices:read" {
+		t.Fatalf("claims: %v", m)
+	}
+	for _, k := range []string{"sid", "amr", "auth_time", "roles"} {
+		if _, ok := m[k]; ok {
+			t.Errorf("machine token carries %s", k)
+		}
+	}
+	// No session: the server refuses it as a user's token.
+	if _, err := svc.Verify(context.Background(), token); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("Verify accepted a machine token: %v", err)
+	}
+}

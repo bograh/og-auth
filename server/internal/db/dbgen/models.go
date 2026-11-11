@@ -39,6 +39,8 @@ type App struct {
 	MaxSessions        *int32
 	SessionLimitPolicy string
 	MfaPolicy          string
+	Audience           *string
+	AllowedScopes      []string
 }
 
 type AuditEvent struct {

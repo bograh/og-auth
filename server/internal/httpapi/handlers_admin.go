@@ -192,7 +192,13 @@ func appInput(body patch) (service.AppInput, bool) {
 		okLimit = json.Unmarshal(raw, &n) == nil
 		in.MaxSessions = &n
 	}
-	ok = ok && body.get("session_limit_policy", &in.SessionLimitPolicy) && body.get("mfa_policy", &in.MFAPolicy)
+	ok = ok && body.get("session_limit_policy", &in.SessionLimitPolicy) && body.get("mfa_policy", &in.MFAPolicy) &&
+		body.get("allowed_scopes", &in.AllowedScopes)
+	if _, set := body["audience"]; set {
+		var a *string
+		ok = ok && body.get("audience", &a)
+		in.Audience = &a
+	}
 	return in, ok && okURL && okLimit
 }
 

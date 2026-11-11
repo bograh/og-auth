@@ -140,7 +140,7 @@ func (s *Server) Oauth2Token(w http.ResponseWriter, r *http.Request) {
 	f := r.PostForm
 	res, err := s.deps.Service.Token(r.Context(), s.meta(r), service.TokenRequest{
 		GrantType: f.Get("grant_type"), Code: f.Get("code"), RedirectURI: f.Get("redirect_uri"),
-		CodeVerifier: f.Get("code_verifier"), RefreshToken: f.Get("refresh_token"), ClientID: id, ClientSecret: secret,
+		CodeVerifier: f.Get("code_verifier"), RefreshToken: f.Get("refresh_token"), Scope: f.Get("scope"), ClientID: id, ClientSecret: secret,
 	})
 	if err != nil {
 		s.oauthFail(w, r, err)

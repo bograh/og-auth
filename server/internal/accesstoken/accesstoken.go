@@ -281,6 +281,46 @@ func (s *Service) IssueIDToken(ctx context.Context, t IDToken) (string, error) {
 	return token, nil
 }
 
+// MachineClaims are the claims of a client credentials token (M2M-2): a
+// machine client acting for itself, with no user and no session.
+type MachineClaims struct {
+	ClientID  uuid.UUID
+	Audience  string
+	Scope     string
+	ProjectID uuid.UUID
+	IssuedAt  time.Time
+	ExpiresAt time.Time
+}
+
+// IssueMachine signs a client credentials access token. It is an at+jwt
+// like a user's, but has no sid: Verify, and the SDK verifiers unless told
+// to accept machine tokens, refuse it, so it can never pass for a user.
+func (s *Service) IssueMachine(ctx context.Context, c MachineClaims) (string, error) {
+	key, err := s.keys.Signer(ctx)
+	if err != nil {
+		return "", err
+	}
+	signer, err := jose.NewSigner(
+		jose.SigningKey{Algorithm: jose.SignatureAlgorithm(key.Alg), Key: jose.JSONWebKey{Key: key.Signer, KeyID: key.KID}},
+		(&jose.SignerOptions{}).WithType(tokenType),
+	)
+	if err != nil {
+		return "", fmt.Errorf("accesstoken: signer: %w", err)
+	}
+	claims := map[string]any{
+		"iss": s.issuer, "sub": c.ClientID.String(), "aud": c.Audience, "client_id": c.ClientID.String(),
+		"iat": c.IssuedAt.Unix(), "exp": c.ExpiresAt.Unix(), "jti": uuid.NewString(), "pid": c.ProjectID.String(),
+	}
+	if c.Scope != "" {
+		claims["scope"] = c.Scope
+	}
+	token, err := jwt.Signed(signer).Claims(claims).Serialize()
+	if err != nil {
+		return "", fmt.Errorf("accesstoken: sign machine token: %w", err)
+	}
+	return token, nil
+}
+
 // SigningAlg is the algorithm tokens are currently signed with, for the
 // discovery document.
 func (s *Service) SigningAlg(ctx context.Context) (string, error) {

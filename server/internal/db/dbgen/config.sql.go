@@ -164,11 +164,11 @@ func (q *Queries) CreateApiKey(ctx context.Context, arg CreateApiKeyParams) (Api
 
 const createApp = `-- name: CreateApp :one
 INSERT INTO apps (id, project_id, name, type, redirect_uris, allowed_origins, token_settings, app_url,
-                  max_sessions, session_limit_policy, mfa_policy, created_at, updated_at)
+                  max_sessions, session_limit_policy, mfa_policy, audience, allowed_scopes, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
         $9, COALESCE($10, 'evict_oldest'),
-        COALESCE($11, 'optional'), $12, $12)
-RETURNING id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id, max_sessions, session_limit_policy, mfa_policy
+        COALESCE($11, 'optional'), $12, $13, $14, $14)
+RETURNING id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id, max_sessions, session_limit_policy, mfa_policy, audience, allowed_scopes
 `
 
 type CreateAppParams struct {
@@ -183,6 +183,8 @@ type CreateAppParams struct {
 	MaxSessions        *int32
 	SessionLimitPolicy interface{}
 	MfaPolicy          interface{}
+	Audience           *string
+	AllowedScopes      []string
 	Now                time.Time
 }
 
@@ -199,6 +201,8 @@ func (q *Queries) CreateApp(ctx context.Context, arg CreateAppParams) (App, erro
 		arg.MaxSessions,
 		arg.SessionLimitPolicy,
 		arg.MfaPolicy,
+		arg.Audience,
+		arg.AllowedScopes,
 		arg.Now,
 	)
 	var i App
@@ -217,6 +221,8 @@ func (q *Queries) CreateApp(ctx context.Context, arg CreateAppParams) (App, erro
 		&i.MaxSessions,
 		&i.SessionLimitPolicy,
 		&i.MfaPolicy,
+		&i.Audience,
+		&i.AllowedScopes,
 	)
 	return i, err
 }
@@ -571,7 +577,7 @@ func (q *Queries) GetApiKeyByPrefix(ctx context.Context, prefix string) (ApiKey,
 }
 
 const getApp = `-- name: GetApp :one
-SELECT id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id, max_sessions, session_limit_policy, mfa_policy FROM apps WHERE id = $1
+SELECT id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id, max_sessions, session_limit_policy, mfa_policy, audience, allowed_scopes FROM apps WHERE id = $1
 `
 
 // Public flows start from an app ID, and the app decides the project. Admin
@@ -594,6 +600,8 @@ func (q *Queries) GetApp(ctx context.Context, id uuid.UUID) (App, error) {
 		&i.MaxSessions,
 		&i.SessionLimitPolicy,
 		&i.MfaPolicy,
+		&i.Audience,
+		&i.AllowedScopes,
 	)
 	return i, err
 }
@@ -722,7 +730,7 @@ func (q *Queries) GetProject(ctx context.Context, id uuid.UUID) (Project, error)
 }
 
 const getProjectApp = `-- name: GetProjectApp :one
-SELECT id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id, max_sessions, session_limit_policy, mfa_policy FROM apps WHERE id = $1 AND project_id = $2
+SELECT id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id, max_sessions, session_limit_policy, mfa_policy, audience, allowed_scopes FROM apps WHERE id = $1 AND project_id = $2
 `
 
 type GetProjectAppParams struct {
@@ -748,6 +756,8 @@ func (q *Queries) GetProjectApp(ctx context.Context, arg GetProjectAppParams) (A
 		&i.MaxSessions,
 		&i.SessionLimitPolicy,
 		&i.MfaPolicy,
+		&i.Audience,
+		&i.AllowedScopes,
 	)
 	return i, err
 }
@@ -987,7 +997,7 @@ func (q *Queries) ListApiKeys(ctx context.Context, projectID uuid.UUID) ([]ApiKe
 }
 
 const listApps = `-- name: ListApps :many
-SELECT id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id, max_sessions, session_limit_policy, mfa_policy FROM apps WHERE project_id = $1 ORDER BY created_at
+SELECT id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id, max_sessions, session_limit_policy, mfa_policy, audience, allowed_scopes FROM apps WHERE project_id = $1 ORDER BY created_at
 `
 
 func (q *Queries) ListApps(ctx context.Context, projectID uuid.UUID) ([]App, error) {
@@ -1014,6 +1024,8 @@ func (q *Queries) ListApps(ctx context.Context, projectID uuid.UUID) ([]App, err
 			&i.MaxSessions,
 			&i.SessionLimitPolicy,
 			&i.MfaPolicy,
+			&i.Audience,
+			&i.AllowedScopes,
 		); err != nil {
 			return nil, err
 		}
@@ -1619,9 +1631,11 @@ UPDATE apps SET
     max_sessions    = CASE WHEN $7::bool THEN $8::integer ELSE max_sessions END,
     session_limit_policy = COALESCE($9, session_limit_policy),
     mfa_policy      = COALESCE($10, mfa_policy),
-    updated_at      = $11
-WHERE id = $12 AND project_id = $13
-RETURNING id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id, max_sessions, session_limit_policy, mfa_policy
+    audience        = CASE WHEN $11::bool THEN $12 ELSE audience END,
+    allowed_scopes  = COALESCE($13::text[], allowed_scopes),
+    updated_at      = $14
+WHERE id = $15 AND project_id = $16
+RETURNING id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id, max_sessions, session_limit_policy, mfa_policy, audience, allowed_scopes
 `
 
 type UpdateAppParams struct {
@@ -1635,6 +1649,9 @@ type UpdateAppParams struct {
 	MaxSessions        *int32
 	SessionLimitPolicy *string
 	MfaPolicy          *string
+	SetAudience        bool
+	Audience           *string
+	AllowedScopes      []string
 	Now                time.Time
 	ID                 uuid.UUID
 	ProjectID          uuid.UUID
@@ -1652,6 +1669,9 @@ func (q *Queries) UpdateApp(ctx context.Context, arg UpdateAppParams) (App, erro
 		arg.MaxSessions,
 		arg.SessionLimitPolicy,
 		arg.MfaPolicy,
+		arg.SetAudience,
+		arg.Audience,
+		arg.AllowedScopes,
 		arg.Now,
 		arg.ID,
 		arg.ProjectID,
@@ -1672,6 +1692,8 @@ func (q *Queries) UpdateApp(ctx context.Context, arg UpdateAppParams) (App, erro
 		&i.MaxSessions,
 		&i.SessionLimitPolicy,
 		&i.MfaPolicy,
+		&i.Audience,
+		&i.AllowedScopes,
 	)
 	return i, err
 }
@@ -1809,7 +1831,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)
 ON CONFLICT (id) DO UPDATE
 SET redirect_uris = EXCLUDED.redirect_uris, allowed_origins = EXCLUDED.allowed_origins,
     app_url = EXCLUDED.app_url, updated_at = EXCLUDED.updated_at
-RETURNING id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id, max_sessions, session_limit_policy, mfa_policy
+RETURNING id, name, type, redirect_uris, allowed_origins, token_settings, client_secret_hash, created_at, updated_at, app_url, project_id, max_sessions, session_limit_policy, mfa_policy, audience, allowed_scopes
 `
 
 type UpsertAppParams struct {
@@ -1853,6 +1875,8 @@ func (q *Queries) UpsertApp(ctx context.Context, arg UpsertAppParams) (App, erro
 		&i.MaxSessions,
 		&i.SessionLimitPolicy,
 		&i.MfaPolicy,
+		&i.Audience,
+		&i.AllowedScopes,
 	)
 	return i, err
 }

@@ -209,6 +209,7 @@ const (
 	AuditEventActorTypeAdmin     AuditEventActorType = "admin"
 	AuditEventActorTypeAnonymous AuditEventActorType = "anonymous"
 	AuditEventActorTypeApiKey    AuditEventActorType = "api_key"
+	AuditEventActorTypeApp       AuditEventActorType = "app"
 	AuditEventActorTypeSystem    AuditEventActorType = "system"
 	AuditEventActorTypeUser      AuditEventActorType = "user"
 )
@@ -221,6 +222,8 @@ func (e AuditEventActorType) Valid() bool {
 	case AuditEventActorTypeAnonymous:
 		return true
 	case AuditEventActorTypeApiKey:
+		return true
+	case AuditEventActorTypeApp:
 		return true
 	case AuditEventActorTypeSystem:
 		return true
@@ -606,6 +609,7 @@ func (e OAuthRevokeRequestTokenTypeHint) Valid() bool {
 // Defines values for OAuthTokenRequestGrantType.
 const (
 	OAuthTokenRequestGrantTypeAuthorizationCode OAuthTokenRequestGrantType = "authorization_code"
+	OAuthTokenRequestGrantTypeClientCredentials OAuthTokenRequestGrantType = "client_credentials"
 	OAuthTokenRequestGrantTypeRefreshToken      OAuthTokenRequestGrantType = "refresh_token"
 )
 
@@ -613,6 +617,8 @@ const (
 func (e OAuthTokenRequestGrantType) Valid() bool {
 	switch e {
 	case OAuthTokenRequestGrantTypeAuthorizationCode:
+		return true
+	case OAuthTokenRequestGrantTypeClientCredentials:
 		return true
 	case OAuthTokenRequestGrantTypeRefreshToken:
 		return true
@@ -977,9 +983,15 @@ type App struct {
 	// AllowedOrigins CORS allowlist, matched exactly.
 	AllowedOrigins []string `json:"allowed_origins"`
 
+	// AllowedScopes Machine apps (m2m) only. Scopes their tokens may carry.
+	AllowedScopes *[]string `json:"allowed_scopes,omitempty"`
+
 	// AppUrl Page that emailed links (verify email, reset password) open. The
 	// SDK reads `og_action` and `og_token` from its query string.
-	AppUrl    *string   `json:"app_url,omitempty"`
+	AppUrl *string `json:"app_url,omitempty"`
+
+	// Audience Machine apps (m2m) only. The `aud` of their client credentials tokens.
+	Audience  *string   `json:"audience,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 
 	// HasClientSecret A relying party with a secret is confidential; without one it is public (PKCE only).
@@ -1010,7 +1022,13 @@ type AppSessionLimitPolicy string
 // AppInput defines model for AppInput.
 type AppInput struct {
 	AllowedOrigins *[]string `json:"allowed_origins,omitempty"`
-	AppUrl         *string   `json:"app_url,omitempty"`
+
+	// AllowedScopes Machine apps (m2m) only.
+	AllowedScopes *[]string `json:"allowed_scopes,omitempty"`
+	AppUrl        *string   `json:"app_url,omitempty"`
+
+	// Audience Machine apps (m2m) only. The API the client calls, e.g. https://api.example.com; the `aud` of its tokens.
+	Audience *string `json:"audience,omitempty"`
 
 	// MaxSessions Live sessions allowed per user in this app (SES-10). Null means no limit.
 	MaxSessions *int `json:"max_sessions,omitempty"`
@@ -1052,7 +1070,13 @@ type AppType string
 // AppUpdate defines model for AppUpdate.
 type AppUpdate struct {
 	AllowedOrigins *[]string `json:"allowed_origins,omitempty"`
-	AppUrl         *string   `json:"app_url,omitempty"`
+
+	// AllowedScopes Machine apps (m2m) only.
+	AllowedScopes *[]string `json:"allowed_scopes,omitempty"`
+	AppUrl        *string   `json:"app_url,omitempty"`
+
+	// Audience Machine apps (m2m) only. The API the client calls, e.g. https://api.example.com; the `aud` of its tokens.
+	Audience *string `json:"audience,omitempty"`
 
 	// MaxSessions Live sessions allowed per user in this app (SES-10). Null means no limit.
 	MaxSessions *int `json:"max_sessions,omitempty"`
@@ -1696,6 +1720,9 @@ type OAuthTokenRequest struct {
 	GrantType    OAuthTokenRequestGrantType `json:"grant_type"`
 	RedirectUri  *string                    `json:"redirect_uri,omitempty"`
 	RefreshToken *string                    `json:"refresh_token,omitempty"`
+
+	// Scope Space-separated scopes, for client_credentials. Omit for every allowed scope.
+	Scope *string `json:"scope,omitempty"`
 }
 
 // OAuthTokenRequestGrantType defines model for OAuthTokenRequest.GrantType.
@@ -3537,7 +3564,7 @@ type ServerInterface interface {
 	// Oauth2Revoke Revoke a token (RFC 7009)
 	// (POST /oauth2/revoke)
 	Oauth2Revoke(w http.ResponseWriter, r *http.Request)
-	// Oauth2Token Exchange a code or refresh token
+	// Oauth2Token Exchange a code or refresh token, or get a machine token
 	// (POST /oauth2/token)
 	Oauth2Token(w http.ResponseWriter, r *http.Request)
 	// Oauth2UserInfo Claims about the signed-in user
@@ -4059,7 +4086,7 @@ func (_ Unimplemented) Oauth2Revoke(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// Oauth2Token Exchange a code or refresh token
+// Oauth2Token Exchange a code or refresh token, or get a machine token
 // (POST /oauth2/token)
 func (_ Unimplemented) Oauth2Token(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
