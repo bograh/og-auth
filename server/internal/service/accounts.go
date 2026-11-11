@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"slices"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -46,6 +47,9 @@ type SignUpInput struct {
 func (s *Service) checkNewPassword(ctx context.Context, field, pw string) *Error {
 	if err := password.CheckPolicy(pw); err != nil {
 		return validationError(FieldError{Field: field, Message: capitalise(err.Error()) + "."})
+	}
+	if minLen := s.settings(ctx).PasswordMinLength; utf8.RuneCountInString(pw) < minLen {
+		return validationError(FieldError{Field: field, Message: fmt.Sprintf("Password must be at least %d characters.", minLen)})
 	}
 	breached, err := s.Breach.Breached(ctx, pw)
 	if err != nil {

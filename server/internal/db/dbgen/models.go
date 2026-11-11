@@ -220,6 +220,7 @@ type Project struct {
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 	PortalAppID *uuid.UUID
+	Settings    []byte
 }
 
 type ProjectHook struct {

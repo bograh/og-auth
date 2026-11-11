@@ -83,6 +83,8 @@ type Service struct {
 	bg   sync.WaitGroup
 	oidc oidcCache
 
+	projects projectCache
+
 	hookOnce   sync.Once
 	hookClient *http.Client
 }

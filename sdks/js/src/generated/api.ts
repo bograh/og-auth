@@ -1532,6 +1532,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/project-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the project's settings
+         * @description The current project's overrides of deployment settings, the values
+         *     in force, and the deployment's defaults (GAP-021). Rate limits, the
+         *     Argon2 cost and the breach check stay deployment-wide.
+         */
+        get: operations["adminGetProjectSettings"];
+        /**
+         * Replace the project's settings
+         * @description Every override at once; leave a field out to use the deployment's value. Scope `apps:write`.
+         */
+        put: operations["adminSetProjectSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/user-imports": {
         parameters: {
             query?: never;
@@ -3640,6 +3666,36 @@ export interface components {
                 email?: string;
                 message: string;
             }[];
+        };
+        ProjectSettings: {
+            /** @description Sender address for the project's email; the email provider must accept it. */
+            email_from?: string;
+            password_min_length?: number;
+            /** @description Seconds. An app's own token settings still win. */
+            access_ttl?: number;
+            refresh_ttl?: number;
+            session_absolute_ttl?: number;
+            session_idle_ttl?: number;
+            new_device_alerts?: boolean;
+            auto_link_verified_email?: boolean;
+            /** @description Passkey relying-party ID: the server's host or a parent domain. */
+            webauthn_rp_id?: string;
+        };
+        EffectiveSettings: {
+            email_from: string;
+            password_min_length: number;
+            access_ttl: number;
+            refresh_ttl: number;
+            session_absolute_ttl: number;
+            session_idle_ttl: number;
+            new_device_alerts: boolean;
+            auto_link_verified_email: boolean;
+            webauthn_rp_id: string;
+        };
+        ProjectSettingsView: {
+            overrides: components["schemas"]["ProjectSettings"];
+            effective: components["schemas"]["EffectiveSettings"];
+            defaults: components["schemas"]["EffectiveSettings"];
         };
         UserImport: {
             /** Format: uuid */
@@ -6526,6 +6582,55 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    adminGetProjectSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectSettingsView"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    adminSetProjectSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectSettings"];
+            };
+        };
+        responses: {
+            /** @description Settings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectSettingsView"];
+                };
+            };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             422: components["responses"]["Unprocessable"];

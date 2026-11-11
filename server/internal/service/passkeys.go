@@ -65,7 +65,7 @@ func (s *Service) relyingParty(ctx context.Context, q *dbgen.Queries) (*webauthn
 		origins = append(origins, u.Scheme+"://"+u.Host)
 	}
 	rp, err := webauthn.New(&webauthn.Config{
-		RPID: s.Config.RPID(), RPDisplayName: s.Config.WebAuthn.RPName, RPOrigins: origins,
+		RPID: s.settings(ctx).WebAuthnRPID, RPDisplayName: s.Config.WebAuthn.RPName, RPOrigins: origins,
 		AttestationPreference: protocol.PreferNoAttestation,
 		AuthenticatorSelection: protocol.AuthenticatorSelection{
 			ResidentKey: protocol.ResidentKeyRequirementRequired, UserVerification: protocol.VerificationPreferred,

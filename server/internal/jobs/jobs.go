@@ -191,6 +191,7 @@ func (w *emailWorker) Work(ctx context.Context, job *river.Job[EmailArgs]) error
 	if err != nil {
 		return river.JobCancel(err)
 	}
+	msg.From = projectSender(ctx, dbgen.New(w.deps.Pool), project)
 	if err := w.deps.Sender.Send(ctx, msg); err != nil {
 		if errors.Is(err, mail.ErrNotConfigured) {
 			w.deps.Logger.WarnContext(ctx, "email not sent: no email provider configured", slog.String("kind", job.Args.Template))
@@ -273,3 +274,17 @@ func (w *maintenanceWorker) Work(ctx context.Context, _ *river.Job[MaintenanceAr
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// projectSender is the project's own sender address (GAP-021), or "" for
+// the deployment's.
+func projectSender(ctx context.Context, q *dbgen.Queries, project uuid.UUID) string {
+	p, err := q.GetProject(ctx, project)
+	if err != nil {
+		return ""
+	}
+	var st struct {
+		EmailFrom string `json:"email_from"`
+	}
+	_ = json.Unmarshal(p.Settings, &st)
+	return st.EmailFrom
+}

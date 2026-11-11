@@ -1375,6 +1375,19 @@ type DeliveryList struct {
 	Data []Delivery `json:"data"`
 }
 
+// EffectiveSettings defines model for EffectiveSettings.
+type EffectiveSettings struct {
+	AccessTtl             int    `json:"access_ttl"`
+	AutoLinkVerifiedEmail bool   `json:"auto_link_verified_email"`
+	EmailFrom             string `json:"email_from"`
+	NewDeviceAlerts       bool   `json:"new_device_alerts"`
+	PasswordMinLength     int    `json:"password_min_length"`
+	RefreshTtl            int    `json:"refresh_ttl"`
+	SessionAbsoluteTtl    int    `json:"session_absolute_ttl"`
+	SessionIdleTtl        int    `json:"session_idle_ttl"`
+	WebauthnRpId          string `json:"webauthn_rp_id"`
+}
+
 // Email defines model for Email.
 type Email = openapi_types.Email
 
@@ -2006,6 +2019,31 @@ type ProjectInput struct {
 // ProjectList defines model for ProjectList.
 type ProjectList struct {
 	Data []Project `json:"data"`
+}
+
+// ProjectSettings defines model for ProjectSettings.
+type ProjectSettings struct {
+	// AccessTtl Seconds. An app's own token settings still win.
+	AccessTtl             *int  `json:"access_ttl,omitempty"`
+	AutoLinkVerifiedEmail *bool `json:"auto_link_verified_email,omitempty"`
+
+	// EmailFrom Sender address for the project's email; the email provider must accept it.
+	EmailFrom          *string `json:"email_from,omitempty"`
+	NewDeviceAlerts    *bool   `json:"new_device_alerts,omitempty"`
+	PasswordMinLength  *int    `json:"password_min_length,omitempty"`
+	RefreshTtl         *int    `json:"refresh_ttl,omitempty"`
+	SessionAbsoluteTtl *int    `json:"session_absolute_ttl,omitempty"`
+	SessionIdleTtl     *int    `json:"session_idle_ttl,omitempty"`
+
+	// WebauthnRpId Passkey relying-party ID: the server's host or a parent domain.
+	WebauthnRpId *string `json:"webauthn_rp_id,omitempty"`
+}
+
+// ProjectSettingsView defines model for ProjectSettingsView.
+type ProjectSettingsView struct {
+	Defaults  EffectiveSettings `json:"defaults"`
+	Effective EffectiveSettings `json:"effective"`
+	Overrides ProjectSettings   `json:"overrides"`
 }
 
 // ProjectUpdate defines model for ProjectUpdate.
@@ -3000,6 +3038,9 @@ type AdminInviteOrgMemberJSONRequestBody = InvitationInput
 
 // AdminSetOrgMemberJSONRequestBody defines body for AdminSetOrgMember for application/json ContentType.
 type AdminSetOrgMemberJSONRequestBody = RoleRef
+
+// AdminSetProjectSettingsJSONRequestBody defines body for AdminSetProjectSettings for application/json ContentType.
+type AdminSetProjectSettingsJSONRequestBody = ProjectSettings
 
 // AdminCreateProjectJSONRequestBody defines body for AdminCreateProject for application/json ContentType.
 type AdminCreateProjectJSONRequestBody = ProjectInput
@@ -4163,6 +4204,12 @@ type ServerInterface interface {
 	// AdminSetOrgMember Add a member or change their role
 	// (PUT /v1/admin/orgs/{org_id}/members/{user_id})
 	AdminSetOrgMember(w http.ResponseWriter, r *http.Request, orgId OrgId, userId UserId)
+	// AdminGetProjectSettings Get the project's settings
+	// (GET /v1/admin/project-settings)
+	AdminGetProjectSettings(w http.ResponseWriter, r *http.Request)
+	// AdminSetProjectSettings Replace the project's settings
+	// (PUT /v1/admin/project-settings)
+	AdminSetProjectSettings(w http.ResponseWriter, r *http.Request)
 	// AdminListProjects List projects
 	// (GET /v1/admin/projects)
 	AdminListProjects(w http.ResponseWriter, r *http.Request)
@@ -4913,6 +4960,18 @@ func (_ Unimplemented) AdminRemoveOrgMember(w http.ResponseWriter, r *http.Reque
 // AdminSetOrgMember Add a member or change their role
 // (PUT /v1/admin/orgs/{org_id}/members/{user_id})
 func (_ Unimplemented) AdminSetOrgMember(w http.ResponseWriter, r *http.Request, orgId OrgId, userId UserId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminGetProjectSettings Get the project's settings
+// (GET /v1/admin/project-settings)
+func (_ Unimplemented) AdminGetProjectSettings(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminSetProjectSettings Replace the project's settings
+// (PUT /v1/admin/project-settings)
+func (_ Unimplemented) AdminSetProjectSettings(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -7450,6 +7509,34 @@ func (siw *ServerInterfaceWrapper) AdminSetOrgMember(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AdminSetOrgMember(w, r, orgId, userId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminGetProjectSettings operation middleware
+func (siw *ServerInterfaceWrapper) AdminGetProjectSettings(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminGetProjectSettings(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminSetProjectSettings operation middleware
+func (siw *ServerInterfaceWrapper) AdminSetProjectSettings(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminSetProjectSettings(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -10437,6 +10524,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/admin/users/import", wrapper.AdminImportUsers)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/admin/project-settings", wrapper.AdminGetProjectSettings)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/v1/admin/project-settings", wrapper.AdminSetProjectSettings)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/admin/user-imports", wrapper.AdminListUserImports)

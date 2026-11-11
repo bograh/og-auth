@@ -53,26 +53,6 @@ Severity:
      `BenchmarkSignatureOnly` there, to check the < 50 µs cold-verify
      target (GAP-001 showed it is the CPU's Ed25519 speed).
 
-### GAP-021: Settings are per deployment, not per project
-
-- **Severity:** Low
-- **PRD:** §11 Phase 3 (multi-project tenancy).
-- **Status:** These are set in the configuration file and apply to every
-  project:
-  - password policy;
-  - rate limits;
-  - session lifetimes;
-  - MFA settings;
-  - the email sender address and provider;
-  - WebAuthn relying-party ID.
-
-  Apps already carry their own branding and token lifetimes, and email
-  templates are per project.
-- **Next steps:** Add a `projects.settings` JSON column, overlaid on the
-  file configuration for the fields that make sense per project (sender
-  address, password policy, lifetimes). Each overridable field should be
-  explicitly listed and validated.
-
 ### GAP-022: Shared issuer and signing keys across projects
 
 - **Severity:** Low (a design choice, recorded for review)
@@ -219,6 +199,18 @@ Severity:
   need per-project issuers (GAP-022).
 
 ## Closed
+
+### GAP-021: Settings are per deployment, not per project
+
+Closed in the Low-gaps work. `projects.settings` holds a validated,
+explicit list of overrides: sender address, minimum password length, the
+four lifetimes (below an app's own), new-device alerts, social auto-linking
+and the passkey relying-party ID. They are edited in the dashboard's
+Settings page or through `/v1/admin/project-settings`, which refuses
+unknown keys. Rate limits, Argon2 cost, the breach check and trusted
+proxies stay deployment-wide on purpose; MFA is per app, role and
+organization through MFA policies. See [projects.md](projects.md#project-
+settings).
 
 ### GAP-029: Python SDK gaps
 

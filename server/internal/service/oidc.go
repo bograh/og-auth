@@ -489,7 +489,7 @@ func (s *Service) exchangeCode(ctx context.Context, meta RequestMeta, client dbg
 			return errInvalidGrant
 		}
 		now := s.now()
-		lt := s.lifetimesFor(client)
+		lt := s.lifetimesFor(ctx, client)
 		expires := now.Add(lt.absolute)
 		authTime := code.AuthTime
 		if err := s.enforceSessionLimit(ctx, t, meta, user, client); err != nil {

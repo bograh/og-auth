@@ -16,6 +16,7 @@ class FakeAdmin extends FakeOgAuth {
   revoked: string[] = [];
   impersonations: Record<string, unknown>[] = [];
   uploads: { type: string | null; body: string }[] = [];
+  settings: Record<string, unknown> = {};
   importPolls = 0;
   apps = [
     { id: "app-spa", name: "Storefront", type: "spa", redirect_uris: ["https://shop.example/callback"], allowed_origins: [] },
@@ -56,6 +57,11 @@ class FakeAdmin extends FakeOgAuth {
     if (method === "GET" && path === "/projects") return json(200, { data: this.projects });
     const current = this.projects.find((p) => p.id === project) ?? this.projects[0];
     if (method === "GET" && path === "/apps") return json(200, { data: this.apps });
+    if (path === "/project-settings") {
+      if (method === "PUT") this.settings = JSON.parse(String(init.body)) as Record<string, unknown>;
+      const defaults = { email_from: "Og-Auth <no-reply@example.com>", password_min_length: 10, access_ttl: 600, refresh_ttl: 2592000, session_absolute_ttl: 7776000, session_idle_ttl: 1209600, new_device_alerts: true, auto_link_verified_email: true, webauthn_rp_id: "auth.example.com" };
+      return json(200, { overrides: this.settings, effective: { ...defaults, ...this.settings }, defaults });
+    }
     if (method === "POST" && path === "/user-imports") {
       this.uploads.push({ type: new Headers(init.headers).get("Content-Type"), body: "" });
       const blob = init.body as Blob;
@@ -211,6 +217,21 @@ test("operators import a CSV of users and follow its progress", async () => {
   expect(within(failed).getByText("Invalid email address.")).toBeInTheDocument();
   expect(within(failed).getByText("3")).toBeInTheDocument();
   expect(server.uploads[0]).toEqual({ type: "text/csv", body: "email\nama@example.com\nkofi@example.com\nbad\n" });
+});
+
+test("project settings: blank fields keep the deployment's value", async () => {
+  server.cookie = true;
+  server.scopes = [...server.scopes, "apps:write"];
+  window.location.hash = "#/settings";
+  renderApp();
+  const user = userEvent.setup();
+  const min = await screen.findByLabelText("Minimum password length");
+  expect(min).toHaveAttribute("placeholder", "10");
+  await user.type(min, "14");
+  await user.selectOptions(screen.getByLabelText("Email users about sign-ins from new devices"), "Off");
+  await user.click(screen.getByRole("button", { name: "Save settings" }));
+  await expect.poll(() => server.settings).toEqual({ password_min_length: 14, new_device_alerts: false });
+  expect(await screen.findByLabelText("Minimum password length")).toHaveValue(14);
 });
 
 test("native apps get tokens instead of a link, and operators without the scope see no button", async () => {

@@ -368,7 +368,7 @@ func (q *Queries) CreateOAuthProvider(ctx context.Context, arg CreateOAuthProvid
 
 const createProject = `-- name: CreateProject :one
 INSERT INTO projects (id, slug, name, created_at, updated_at) VALUES ($1, $2, $3, $4, $4)
-RETURNING id, slug, name, created_at, updated_at, portal_app_id
+RETURNING id, slug, name, created_at, updated_at, portal_app_id, settings
 `
 
 type CreateProjectParams struct {
@@ -393,6 +393,7 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PortalAppID,
+		&i.Settings,
 	)
 	return i, err
 }
@@ -808,7 +809,7 @@ func (q *Queries) GetOAuthProviderByType(ctx context.Context, arg GetOAuthProvid
 }
 
 const getProject = `-- name: GetProject :one
-SELECT id, slug, name, created_at, updated_at, portal_app_id FROM projects WHERE id = $1
+SELECT id, slug, name, created_at, updated_at, portal_app_id, settings FROM projects WHERE id = $1
 `
 
 func (q *Queries) GetProject(ctx context.Context, id uuid.UUID) (Project, error) {
@@ -821,6 +822,7 @@ func (q *Queries) GetProject(ctx context.Context, id uuid.UUID) (Project, error)
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PortalAppID,
+		&i.Settings,
 	)
 	return i, err
 }
@@ -859,7 +861,7 @@ func (q *Queries) GetProjectApp(ctx context.Context, arg GetProjectAppParams) (A
 }
 
 const getProjectBySlug = `-- name: GetProjectBySlug :one
-SELECT id, slug, name, created_at, updated_at, portal_app_id FROM projects WHERE slug = $1
+SELECT id, slug, name, created_at, updated_at, portal_app_id, settings FROM projects WHERE slug = $1
 `
 
 func (q *Queries) GetProjectBySlug(ctx context.Context, slug string) (Project, error) {
@@ -872,6 +874,7 @@ func (q *Queries) GetProjectBySlug(ctx context.Context, slug string) (Project, e
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PortalAppID,
+		&i.Settings,
 	)
 	return i, err
 }
@@ -1339,7 +1342,7 @@ func (q *Queries) ListOAuthProviders(ctx context.Context, projectID uuid.UUID) (
 }
 
 const listProjects = `-- name: ListProjects :many
-SELECT id, slug, name, created_at, updated_at, portal_app_id FROM projects ORDER BY created_at
+SELECT id, slug, name, created_at, updated_at, portal_app_id, settings FROM projects ORDER BY created_at
 `
 
 func (q *Queries) ListProjects(ctx context.Context) ([]Project, error) {
@@ -1358,6 +1361,7 @@ func (q *Queries) ListProjects(ctx context.Context) ([]Project, error) {
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.PortalAppID,
+			&i.Settings,
 		); err != nil {
 			return nil, err
 		}
@@ -1682,7 +1686,7 @@ func (q *Queries) SetAuditSinkEnabled(ctx context.Context, arg SetAuditSinkEnabl
 
 const setProjectPortal = `-- name: SetProjectPortal :one
 UPDATE projects SET portal_app_id = $1, updated_at = $2 WHERE id = $3
-RETURNING id, slug, name, created_at, updated_at, portal_app_id
+RETURNING id, slug, name, created_at, updated_at, portal_app_id, settings
 `
 
 type SetProjectPortalParams struct {
@@ -1701,6 +1705,32 @@ func (q *Queries) SetProjectPortal(ctx context.Context, arg SetProjectPortalPara
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PortalAppID,
+		&i.Settings,
+	)
+	return i, err
+}
+
+const setProjectSettings = `-- name: SetProjectSettings :one
+UPDATE projects SET settings = $1, updated_at = $2 WHERE id = $3 RETURNING id, slug, name, created_at, updated_at, portal_app_id, settings
+`
+
+type SetProjectSettingsParams struct {
+	Settings []byte
+	Now      time.Time
+	ID       uuid.UUID
+}
+
+func (q *Queries) SetProjectSettings(ctx context.Context, arg SetProjectSettingsParams) (Project, error) {
+	row := q.db.QueryRow(ctx, setProjectSettings, arg.Settings, arg.Now, arg.ID)
+	var i Project
+	err := row.Scan(
+		&i.ID,
+		&i.Slug,
+		&i.Name,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.PortalAppID,
+		&i.Settings,
 	)
 	return i, err
 }
@@ -1879,7 +1909,7 @@ func (q *Queries) UpdateOAuthProvider(ctx context.Context, arg UpdateOAuthProvid
 
 const updateProject = `-- name: UpdateProject :one
 UPDATE projects SET name = COALESCE($1, name), updated_at = $2 WHERE id = $3
-RETURNING id, slug, name, created_at, updated_at, portal_app_id
+RETURNING id, slug, name, created_at, updated_at, portal_app_id, settings
 `
 
 type UpdateProjectParams struct {
@@ -1898,6 +1928,7 @@ func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (P
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PortalAppID,
+		&i.Settings,
 	)
 	return i, err
 }

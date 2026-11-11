@@ -58,9 +58,11 @@ type lifetimes struct {
 	access, refresh, absolute, idle time.Duration
 }
 
-func (s *Service) lifetimesFor(app dbgen.App) lifetimes {
-	t := s.Config.Tokens
-	lt := lifetimes{access: t.AccessTTL, refresh: t.RefreshTTL, absolute: t.SessionAbsoluteTTL, idle: t.SessionIdleTTL}
+func (s *Service) lifetimesFor(ctx context.Context, app dbgen.App) lifetimes {
+	// Deployment defaults, then the project's, then the app's own.
+	e := s.settingsFor(ctx, app.ProjectID)
+	sec := func(n int) time.Duration { return time.Duration(n) * time.Second }
+	lt := lifetimes{access: sec(e.AccessTTL), refresh: sec(e.RefreshTTL), absolute: sec(e.SessionAbsoluteTTL), idle: sec(e.SessionIdleTTL)}
 	var override struct {
 		Access   int `json:"access_ttl"`
 		Refresh  int `json:"refresh_ttl"`
@@ -94,7 +96,7 @@ func minTime(a, b time.Time) time.Time {
 // startSession creates a session and its first refresh token (SES-1, SES-2).
 func (s *Service) startSession(ctx context.Context, t *txScope, user dbgen.User, app dbgen.App, amr []string, meta RequestMeta) (*Tokens, error) {
 	now := s.now()
-	lt := s.lifetimesFor(app)
+	lt := s.lifetimesFor(ctx, app)
 	expires := now.Add(lt.absolute)
 	if err := s.enforceSessionLimit(ctx, t, meta, user, app); err != nil {
 		return nil, err
@@ -129,7 +131,7 @@ func (s *Service) startSession(ctx context.Context, t *txScope, user dbgen.User,
 // issueTokens stores a new refresh token in family and signs an access token.
 func (s *Service) issueTokens(ctx context.Context, t *txScope, user dbgen.User, app dbgen.App, session dbgen.Session, family uuid.UUID, parent *uuid.UUID) (*Tokens, error) {
 	now := s.now()
-	lt := s.lifetimesFor(app)
+	lt := s.lifetimesFor(ctx, app)
 
 	refreshID := newID()
 	refresh, hash := secrettoken.NewRefresh(refreshID)
@@ -154,7 +156,7 @@ func (s *Service) issueTokens(ctx context.Context, t *txScope, user dbgen.User, 
 // signAccess signs an access token for the session's current state.
 func (s *Service) signAccess(ctx context.Context, t *txScope, user dbgen.User, app dbgen.App, session dbgen.Session) (string, int, error) {
 	now := s.now()
-	lt := s.lifetimesFor(app)
+	lt := s.lifetimesFor(ctx, app)
 	// After "revoke all sessions", SDKs reject tokens issued before
 	// tokens_valid_after. That instant is rounded up to a whole second, so a
 	// token minted in the same second must carry it as iat to stay valid.
@@ -323,7 +325,7 @@ func (s *Service) refresh(ctx context.Context, meta RequestMeta, raw string) (*T
 			return fmt.Errorf("service: rotate refresh token: %w", err)
 		}
 		if now.Sub(session.LastActiveAt) >= sessionTouchInterval {
-			idle := minTime(now.Add(s.lifetimesFor(app).idle), session.ExpiresAt)
+			idle := minTime(now.Add(s.lifetimesFor(ctx, app).idle), session.ExpiresAt)
 			ip, location := session.Ip, session.Geo
 			if meta.IP.IsValid() {
 				ip, location = meta.ipPtr(), s.geoJSON(meta)

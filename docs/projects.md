@@ -75,6 +75,27 @@ To provision a new customer from code:
    app and its own API key.
 3. Hand the customer that key. It only works in their project.
 
+## Project settings
+
+A project can override some deployment settings (Settings in the
+dashboard, or `GET`/`PUT /v1/admin/project-settings` with `apps:read` /
+`apps:write`). Leave a setting out to use the deployment's value. Unknown
+settings are refused, and each one is checked:
+
+| Setting | Values |
+|---|---|
+| `email_from` | The project's sender address. Your email provider must accept it. |
+| `password_min_length` | 10 to 128 characters. |
+| `access_ttl`, `refresh_ttl`, `session_absolute_ttl`, `session_idle_ttl` | Seconds. An app's own token settings still take precedence. |
+| `new_device_alerts`, `auto_link_verified_email` | On or off. |
+| `webauthn_rp_id` | The passkey domain: the server's host or a parent domain of it. |
+
+Rate limits, the Argon2 cost, the breached-password check and trusted
+proxies stay deployment-wide, because they protect the shared servers.
+Two-step verification is set per app, role and organization with
+[MFA policies](mfa-policies.md). Settings are cached for 15 seconds, so
+other server nodes pick up a change within that time.
+
 ## Isolation guarantees
 
 - **Queries.** Every lookup by ID or email is filtered by project. Asking

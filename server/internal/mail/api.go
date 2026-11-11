@@ -51,7 +51,11 @@ func (a *API) Send(ctx context.Context, msg Message) error {
 		path string
 		body any
 		hdr  = http.Header{}
+		from = a.cfg.From
 	)
+	if msg.From != "" {
+		from = msg.From
+	}
 	switch a.cfg.Provider {
 	case config.EmailSendGrid:
 		path = "/v3/mail/send"
@@ -62,18 +66,18 @@ func (a *API) Send(ctx context.Context, msg Message) error {
 		}
 		body = map[string]any{
 			"personalizations": []any{map[string]any{"to": []any{map[string]string{"email": msg.To}}}},
-			"from":             map[string]string{"email": a.cfg.From},
+			"from":             map[string]string{"email": from},
 			"subject":          msg.Subject,
 			"content":          content,
 		}
 	case config.EmailResend:
 		path = "/emails"
 		hdr.Set("Authorization", "Bearer "+a.cfg.APIKey.Reveal())
-		body = map[string]any{"from": a.cfg.From, "to": []string{msg.To}, "subject": msg.Subject, "text": msg.Text, "html": msg.HTML}
+		body = map[string]any{"from": from, "to": []string{msg.To}, "subject": msg.Subject, "text": msg.Text, "html": msg.HTML}
 	case config.EmailPostmark:
 		path = "/email"
 		hdr.Set("X-Postmark-Server-Token", a.cfg.APIKey.Reveal())
-		body = map[string]any{"From": a.cfg.From, "To": msg.To, "Subject": msg.Subject, "TextBody": msg.Text, "HtmlBody": msg.HTML,
+		body = map[string]any{"From": from, "To": msg.To, "Subject": msg.Subject, "TextBody": msg.Text, "HtmlBody": msg.HTML,
 			"MessageStream": "outbound"}
 	case config.EmailSES:
 		path = "/v2/email/outbound-emails"
@@ -83,7 +87,7 @@ func (a *API) Send(ctx context.Context, msg Message) error {
 			b["Html"] = part(msg.HTML)
 		}
 		body = map[string]any{
-			"FromEmailAddress": a.cfg.From,
+			"FromEmailAddress": from,
 			"Destination":      map[string]any{"ToAddresses": []string{msg.To}},
 			"Content":          map[string]any{"Simple": map[string]any{"Subject": part(msg.Subject), "Body": b}},
 		}

@@ -299,3 +299,6 @@ SELECT EXISTS (
     JOIN saml_connections c ON c.project_id = d.project_id AND c.id = d.connection_id
     WHERE d.project_id = @project_id AND d.domain = @domain AND c.enabled AND c.enforce
 ) AS enforced;
+
+-- name: SetProjectSettings :one
+UPDATE projects SET settings = @settings, updated_at = @now WHERE id = @id RETURNING *;

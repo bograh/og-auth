@@ -404,7 +404,7 @@ func (s *Service) resolveSocialUser(ctx context.Context, meta RequestMeta, app d
 		// address: if Og-Auth has not, whoever registered it may not own it,
 		// and linking would hand them the real owner's sign-ins.
 		if existing, err := t.q.GetLiveUserByEmail(ctx, dbgen.GetLiveUserByEmailParams{Email: email, ProjectID: mustProject(ctx)}); err == nil {
-			if !s.Config.Security.AutoLinkVerifiedEmail || existing.EmailVerifiedAt == nil {
+			if !s.settings(ctx).AutoLinkVerifiedEmail || existing.EmailVerifiedAt == nil {
 				failure = "account_exists"
 				return nil
 			}

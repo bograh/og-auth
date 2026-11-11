@@ -35,6 +35,8 @@ const (
 
 // Message is a rendered email.
 type Message struct {
+	// From overrides the configured sender (a project's own address).
+	From    string
 	To      string
 	Subject string
 	Text    string
@@ -324,7 +326,11 @@ func NewSMTP(cfg config.Email) *SMTP { return &SMTP{cfg: cfg} }
 // Send implements Sender. Errors never include the message body.
 func (s *SMTP) Send(ctx context.Context, msg Message) error {
 	m := gomail.NewMsg()
-	if err := m.From(s.cfg.From); err != nil {
+	from := s.cfg.From
+	if msg.From != "" {
+		from = msg.From
+	}
+	if err := m.From(from); err != nil {
 		return fmt.Errorf("mail: invalid from address: %w", err)
 	}
 	if err := m.To(msg.To); err != nil {

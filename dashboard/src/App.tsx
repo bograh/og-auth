@@ -5,6 +5,7 @@ import { ApiKeysPage, AppsPage, ProvidersPage } from "./pages/Config";
 import { OrgDetailPage, OrgsPage, RolesPage } from "./pages/Orgs";
 import { AuditPage, OperatorsPage, SecurityPage, TemplatesPage, WebhookDetailPage, WebhooksPage } from "./pages/Platform";
 import { ProjectsPage, ProjectSwitcher } from "./pages/Projects";
+import { SettingsPage } from "./pages/Settings";
 import { SsoPage } from "./pages/Sso";
 import { AnalyticsPage } from "./pages/Analytics";
 import { IntegrationsPage } from "./pages/Integrations";
@@ -28,6 +29,7 @@ const nav = [
   { route: "audit", label: "Audit log", scope: "audit:read" },
   { route: "operators", label: "Operators", scope: "users:read" },
   { route: "security", label: "Security", scope: "apps:read" },
+  { route: "settings", label: "Settings", scope: "apps:read" },
   // Not a scope: owners and admins manage projects.
   { route: "projects", label: "Projects", scope: "@manage-projects" },
 ];
@@ -48,6 +50,8 @@ function Page({ route }: { route: string[] }) {
       return <OperatorsPage />;
     case "security":
       return <SecurityPage />;
+    case "settings":
+      return <SettingsPage />;
     case "apps":
       return <AppsPage />;
     case "providers":

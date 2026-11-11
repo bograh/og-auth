@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"bytes"
 	"encoding/csv"
 	"encoding/json"
 	"errors"
@@ -1086,4 +1087,44 @@ func (s *Server) AdminGetUserImport(w http.ResponseWriter, r *http.Request, id u
 		return
 	}
 	writeJSON(w, http.StatusOK, imp)
+}
+
+// AdminGetProjectSettings handles GET /v1/admin/project-settings.
+func (s *Server) AdminGetProjectSettings(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.admin(w, r, service.ScopeAppsRead); !ok {
+		return
+	}
+	v, err := s.deps.Service.AdminGetProjectSettings(r.Context())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
+// AdminSetProjectSettings handles PUT /v1/admin/project-settings.
+func (s *Server) AdminSetProjectSettings(w http.ResponseWriter, r *http.Request) {
+	a, ok := s.admin(w, r, service.ScopeAppsWrite)
+	if !ok {
+		return
+	}
+	var raw json.RawMessage
+	if !s.decode(w, r, &raw) {
+		return
+	}
+	// Only the listed settings exist: a misspelt one is an error, not
+	// silently ignored.
+	var in service.ProjectSettings
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&in); err != nil {
+		writeProblem(w, r, http.StatusUnprocessableEntity, "validation_failed", "Unknown or malformed setting: "+strings.TrimPrefix(err.Error(), "json: "))
+		return
+	}
+	v, err := s.deps.Service.AdminSetProjectSettings(r.Context(), s.meta(r), a.Actor, in)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
 }

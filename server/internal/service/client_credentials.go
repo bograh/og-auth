@@ -43,7 +43,7 @@ func (s *Service) clientCredentials(ctx context.Context, meta RequestMeta, clien
 	} else if err != nil && !notFound(err) {
 		return nil, fmt.Errorf("service: load revocation epoch: %w", err)
 	}
-	expires := now.Add(s.lifetimesFor(client).access)
+	expires := now.Add(s.lifetimesFor(ctx, client).access)
 	token, err := s.Tokens.IssueMachine(ctx, accesstoken.MachineClaims{
 		ClientID: client.ID, Audience: *client.Audience, Scope: strings.Join(granted, " "),
 		ProjectID: client.ProjectID, IssuedAt: issuedAt, ExpiresAt: expires,

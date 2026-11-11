@@ -1871,6 +1871,45 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/Unprocessable" }
 
+  /v1/admin/project-settings:
+    get:
+      tags: [admin-config]
+      operationId: adminGetProjectSettings
+      summary: Get the project's settings
+      description: |
+        The current project's overrides of deployment settings, the values
+        in force, and the deployment's defaults (GAP-021). Rate limits, the
+        Argon2 cost and the breach check stay deployment-wide.
+      security: *adminSecurity
+      responses:
+        "200":
+          description: Settings.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProjectSettingsView" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    put:
+      tags: [admin-config]
+      operationId: adminSetProjectSettings
+      summary: Replace the project's settings
+      description: Every override at once; leave a field out to use the deployment's value. Scope `apps:write`.
+      security: *adminSecurity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProjectSettings" }
+      responses:
+        "200":
+          description: Settings.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProjectSettingsView" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
   /v1/admin/user-imports:
     post:
       tags: [admin-users]
@@ -4990,6 +5029,39 @@ components:
               index: { type: integer }
               email: { type: string }
               message: { type: string }
+    ProjectSettings:
+      type: object
+      additionalProperties: false
+      properties:
+        email_from: { type: string, maxLength: 320, description: "Sender address for the project's email; the email provider must accept it." }
+        password_min_length: { type: integer, minimum: 10, maximum: 128 }
+        access_ttl: { type: integer, minimum: 60, maximum: 3600, description: Seconds. An app's own token settings still win. }
+        refresh_ttl: { type: integer, minimum: 3600, maximum: 31536000 }
+        session_absolute_ttl: { type: integer, minimum: 3600, maximum: 31536000 }
+        session_idle_ttl: { type: integer, minimum: 300, maximum: 31536000 }
+        new_device_alerts: { type: boolean }
+        auto_link_verified_email: { type: boolean }
+        webauthn_rp_id: { type: string, maxLength: 253, description: "Passkey relying-party ID: the server's host or a parent domain." }
+    EffectiveSettings:
+      type: object
+      required: [email_from, password_min_length, access_ttl, refresh_ttl, session_absolute_ttl, session_idle_ttl, new_device_alerts, auto_link_verified_email, webauthn_rp_id]
+      properties:
+        email_from: { type: string }
+        password_min_length: { type: integer }
+        access_ttl: { type: integer }
+        refresh_ttl: { type: integer }
+        session_absolute_ttl: { type: integer }
+        session_idle_ttl: { type: integer }
+        new_device_alerts: { type: boolean }
+        auto_link_verified_email: { type: boolean }
+        webauthn_rp_id: { type: string }
+    ProjectSettingsView:
+      type: object
+      required: [overrides, effective, defaults]
+      properties:
+        overrides: { $ref: "#/components/schemas/ProjectSettings" }
+        effective: { $ref: "#/components/schemas/EffectiveSettings" }
+        defaults: { $ref: "#/components/schemas/EffectiveSettings" }
     UserImport:
       type: object
       required: [id, status, format, total, processed, created, skipped, failed, created_at]

@@ -594,7 +594,7 @@ func networkOf(ip netip.Addr) netip.Prefix {
 // maybeAlertNewDevice emails the user after a sign-in from a device and
 // network not seen before (NTF-3). Their very first sign-in is not news.
 func (s *Service) maybeAlertNewDevice(ctx context.Context, t *txScope, user dbgen.User, app dbgen.App, session dbgen.Session, meta RequestMeta) error {
-	if !s.Config.Security.NewDeviceAlerts || !meta.IP.IsValid() || session.ImpersonatorID != nil {
+	if !s.settings(ctx).NewDeviceAlerts || !meta.IP.IsValid() || session.ImpersonatorID != nil {
 		return nil
 	}
 	total, err := t.q.CountUserSessions(ctx, user.ID)

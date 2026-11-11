@@ -228,6 +228,10 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger, opts Opti
 			return fail(err)
 		}
 	}
+	// Settings are read inside transactions; load them before serving.
+	if err := a.service.WarmProjects(ctx); err != nil {
+		return fail(err)
+	}
 	return a, nil
 }
 
