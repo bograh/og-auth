@@ -34,16 +34,6 @@ Severity:
 - **Next steps:** Engage an external tester against a staging deployment
   built from the v1.0 release candidate. Fix and retest findings before GA.
 
-### GAP-007: No hosted sign-in pages
-
-- **Severity:** Medium
-- **PRD:** UI-3; open question 5.
-- **Status:** Non-React apps have to build their own forms against the API.
-- **Next steps:** Decide open question 5 first (server-rendered templates
-  or a prebuilt bundle of the React components). Then serve `/login`,
-  `/signup` and `/reset`, using the app's branding and a redirect-URI
-  allowlist.
-
 ### GAP-011: Email goes through SMTP only
 
 - **Severity:** Low
@@ -309,7 +299,26 @@ Severity:
   and embed `<MfaEnrollment>` in `<OAuthConsent>` (that needs a
   session-bound enrollment endpoint).
 
+### GAP-031: Hosted pages are not brandable
+
+- **Severity:** Low
+- **PRD:** UI-3.
+- **Status:** The hosted pages (GAP-007, closed) show the project's name and
+  follow the browser's light or dark theme. There's no logo, colour, custom
+  domain per project, or translation choice.
+- **Next steps:** Store an `appearance` object on the hosted app (logo URL,
+  primary colour, locale) and pass it to `<OgAuthProvider>`. Custom domains
+  need per-project issuers (GAP-022).
+
 ## Closed
+
+### GAP-007: No hosted sign-in pages
+
+Closed in the Medium-gaps work, milestone 4. Open question 5 was answered
+with a prebuilt bundle of the React components, embedded in the binary and
+served at `/hosted/`. A project turns them on as its OIDC portal, so any app
+signs people in with a standard OIDC library. See
+[hosted-pages.md](hosted-pages.md). Branding is GAP-031.
 
 ### GAP-020: Operators cannot be limited to one project
 
