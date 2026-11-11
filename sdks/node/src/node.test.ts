@@ -3,7 +3,8 @@ import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { AdminClient, createVerifier, type Claims, expressAuth, honoAuth, OgAuthAdminError, requireRecentAuth, requireRole, requireScope, verifyWebhook, type Verifier } from "./index";
+import Fastify from "fastify";
+import { AdminClient, createVerifier, type Claims, expressAuth, fastifyAuth, honoAuth, OgAuthAdminError, requireRecentAuth, requireRole, requireScope, verifyWebhook, type Verifier } from "./index";
 
 const APP = "0192f0c4-0000-7000-8000-00000000a001";
 const API_KEY = "ogk_0123456789ab_secret";
@@ -221,6 +222,44 @@ describe("middleware", () => {
     expect(JSON.parse(denied.res.body)).toMatchObject({ code: "insufficient_role", status: 403 });
     const stale = await run(`Bearer ${auth.token({ auth_time: Math.floor(Date.now() / 1000) - 3600 })}`, requireRecentAuth(300));
     expect(JSON.parse(stale.res.body).code).toBe("reauthentication_required");
+  });
+
+  test("fastify: a real app, through inject()", async () => {
+    const v = await verifier();
+    const app = Fastify();
+    app.register(async (scoped) => {
+      scoped.addHook("preHandler", fastifyAuth(v));
+      scoped.get("/me", async (request) => ({ sub: (request as { ogauth?: Claims }).ogauth?.sub }));
+    });
+    app.register(async (scoped) => {
+      scoped.addHook("preHandler", fastifyAuth(v, requireRole("admin")));
+      scoped.get("/admin", async () => ({ ok: true }));
+    });
+    try {
+      const none = await app.inject({ url: "/me" });
+      expect(none.statusCode).toBe(401);
+      expect(none.headers["www-authenticate"]).toBe("Bearer");
+      expect(none.headers["content-type"]).toContain("application/problem+json");
+      expect(none.headers["cache-control"]).toBe("no-store");
+      expect(none.json()).toMatchObject({ code: "unauthenticated", status: 401 });
+
+      const junk = await app.inject({ url: "/me", headers: { authorization: "Bearer junk" } });
+      expect(junk.statusCode).toBe(401);
+      expect(junk.json().code).toBe("invalid_token");
+
+      const ok = await app.inject({ url: "/me", headers: { authorization: `Bearer ${auth.token()}` } });
+      expect(ok.statusCode).toBe(200);
+      expect(ok.json()).toEqual({ sub: "user-1" });
+
+      // The handler never runs when a check refuses.
+      const denied = await app.inject({ url: "/admin", headers: { authorization: `Bearer ${auth.token()}` } });
+      expect(denied.statusCode).toBe(403);
+      expect(denied.json()).toMatchObject({ code: "insufficient_role" });
+      const admin = await app.inject({ url: "/admin", headers: { authorization: `Bearer ${auth.token({ roles: ["admin"] })}` } });
+      expect(admin.statusCode).toBe(200);
+    } finally {
+      await app.close();
+    }
   });
 
   test("hono: sets claims on the context", async () => {

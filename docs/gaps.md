@@ -53,15 +53,6 @@ Severity:
   gated on the `users:impersonate` scope. It should ask for a reason and a
   duration, then open the target app with the issued session.
 
-### GAP-013: Fastify middleware untested
-
-- **Severity:** Low
-- **PRD:** SDK-NODE.
-- **Status:** `fastifyAuth` shares its core with the tested Express and Hono
-  middleware, but has no test of its own.
-- **Next steps:** Add a test using `fastify.inject()`. Fastify would be a
-  dev dependency only.
-
 ### GAP-014: Import is JSON only and synchronous
 
 - **Severity:** Low
@@ -298,6 +289,13 @@ Severity:
   need per-project issuers (GAP-022).
 
 ## Closed
+
+### GAP-013: Fastify middleware untested
+
+Closed in the Low-gaps work. A real Fastify 5 app, driven through
+`inject()`, checks `fastifyAuth`: missing and bad tokens, claims on the
+request, and a refused role check that never reaches the handler. Fastify
+is a dev dependency only.
 
 ### GAP-023: Project-ID column defaults still in place
 
