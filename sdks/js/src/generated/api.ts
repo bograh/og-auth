@@ -2469,6 +2469,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/saml/{connection_id}/slo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connection_id: components["parameters"]["ConnectionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Single logout (HTTP-POST binding)
+         * @description The IdP posts a signed LogoutRequest when the person signs out
+         *     there. Their sessions that began with SSO or social sign-in end, and
+         *     a signed LogoutResponse goes back to the IdP's single logout URL.
+         */
+        post: operations["samlSLO"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/sso/connections": {
         parameters: {
             query?: never;
@@ -4056,8 +4080,19 @@ export interface components {
             idp_entity_id?: string;
             /** @description HTTP-Redirect binding. */
             idp_sso_url?: string;
-            /** @description PEM signing certificates; several during rotation. */
+            /** @description PEM signing certificates; several during rotation. Leave out when updating to keep the current ones. */
             idp_certificate?: string[];
+            /** @description The IdP's single logout URL (HTTP-POST), where logout responses go. */
+            idp_slo_url?: string | null;
+            /**
+             * Format: uuid
+             * @description Accept IdP-initiated sign-in (from the IdP's dashboard) into this browser app. Null refuses unsolicited responses.
+             */
+            idp_initiated_app_id?: string | null;
+            /** @description One of that app's redirect URIs, where IdP-initiated sign-ins land. */
+            idp_initiated_redirect_uri?: string | null;
+            /** @description Sign AuthnRequests with the connection's SP key. */
+            sign_requests?: boolean;
             /** @description Attribute holding the email. Null means the NameID is the email. */
             email_attribute?: string | null;
             /**
@@ -4104,6 +4139,17 @@ export interface components {
             enforce?: boolean;
             groups_attribute?: string | null;
             group_roles?: components["schemas"]["SAMLGroupRole"][];
+            /** @description SHA-256 fingerprints of the IdP certificates in use. */
+            idp_certificate_fingerprints?: string[];
+            idp_slo_url?: string | null;
+            /** Format: uuid */
+            idp_initiated_app_id?: string | null;
+            idp_initiated_redirect_uri?: string | null;
+            sign_requests?: boolean;
+            /** @description PEM certificate of the connection's SP key: the IdP verifies signed requests and encrypts assertions with it. */
+            sp_certificate?: string | null;
+            /** @description Single logout endpoint (HTTP-POST) for the IdP. */
+            slo_url?: string;
             scim_enabled?: boolean;
             scim_base_url?: string;
             /** @description Give these three to the IdP admin. */
@@ -8385,13 +8431,42 @@ export interface operations {
             content: {
                 "application/x-www-form-urlencoded": {
                     SAMLResponse: string;
-                    RelayState: string;
+                    /** @description Ours for SP-initiated sign-in; absent or the IdP's own for IdP-initiated. */
+                    RelayState?: string;
                 };
             };
         };
         responses: {
             /** @description Back to the app. */
             302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+        };
+    };
+    samlSLO: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connection_id: components["parameters"]["ConnectionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/x-www-form-urlencoded": {
+                    SAMLRequest: string;
+                    RelayState?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description A page that posts the LogoutResponse to the IdP, or confirms sign-out. */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

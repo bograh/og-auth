@@ -3137,12 +3137,37 @@ paths:
           application/x-www-form-urlencoded:
             schema:
               type: object
-              required: [SAMLResponse, RelayState]
+              required: [SAMLResponse]
               properties:
                 SAMLResponse: { type: string }
-                RelayState: { type: string }
+                RelayState: { type: string, description: Ours for SP-initiated sign-in; absent or the IdP's own for IdP-initiated. }
       responses:
         "302": { description: Back to the app. }
+        "400": { $ref: "#/components/responses/BadRequest" }
+
+  /saml/{connection_id}/slo:
+    parameters:
+      - $ref: "#/components/parameters/ConnectionId"
+    post:
+      tags: [sso]
+      operationId: samlSLO
+      summary: Single logout (HTTP-POST binding)
+      description: |
+        The IdP posts a signed LogoutRequest when the person signs out
+        there. Their sessions that began with SSO or social sign-in end, and
+        a signed LogoutResponse goes back to the IdP's single logout URL.
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [SAMLRequest]
+              properties:
+                SAMLRequest: { type: string }
+                RelayState: { type: string }
+      responses:
+        "200": { description: "A page that posts the LogoutResponse to the IdP, or confirms sign-out." }
         "400": { $ref: "#/components/responses/BadRequest" }
 
   /v1/admin/sso/connections:
@@ -5581,8 +5606,17 @@ components:
         idp_sso_url: { type: string, description: HTTP-Redirect binding. }
         idp_certificate:
           type: array
-          description: PEM signing certificates; several during rotation.
+          description: PEM signing certificates; several during rotation. Leave out when updating to keep the current ones.
           items: { type: string }
+        idp_slo_url: { type: [string, "null"], description: "The IdP's single logout URL (HTTP-POST), where logout responses go." }
+        idp_initiated_app_id:
+          type: [string, "null"]
+          format: uuid
+          description: Accept IdP-initiated sign-in (from the IdP's dashboard) into this browser app. Null refuses unsolicited responses.
+        idp_initiated_redirect_uri:
+          type: [string, "null"]
+          description: One of that app's redirect URIs, where IdP-initiated sign-ins land.
+        sign_requests: { type: boolean, description: Sign AuthnRequests with the connection's SP key. }
         email_attribute:
           type: [string, "null"]
           description: Attribute holding the email. Null means the NameID is the email.
@@ -5634,6 +5668,16 @@ components:
         enforce: { type: boolean }
         groups_attribute: { type: [string, "null"] }
         group_roles: { type: array, items: { $ref: "#/components/schemas/SAMLGroupRole" } }
+        idp_certificate_fingerprints:
+          type: array
+          description: SHA-256 fingerprints of the IdP certificates in use.
+          items: { type: string }
+        idp_slo_url: { type: [string, "null"] }
+        idp_initiated_app_id: { type: [string, "null"], format: uuid }
+        idp_initiated_redirect_uri: { type: [string, "null"] }
+        sign_requests: { type: boolean }
+        sp_certificate: { type: [string, "null"], description: "PEM certificate of the connection's SP key: the IdP verifies signed requests and encrypts assertions with it." }
+        slo_url: { type: string, description: Single logout endpoint (HTTP-POST) for the IdP. }
         scim_enabled: { type: boolean }
         scim_base_url: { type: string }
         sp_entity_id: { type: string, description: Give these three to the IdP admin. }

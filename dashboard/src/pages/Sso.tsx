@@ -24,6 +24,13 @@ interface Connection {
   sp_entity_id: string;
   acs_url: string;
   metadata_url: string;
+  idp_certificate_fingerprints?: string[];
+  idp_slo_url?: string | null;
+  idp_initiated_app_id?: string | null;
+  idp_initiated_redirect_uri?: string | null;
+  sign_requests?: boolean;
+  sp_certificate?: string | null;
+  slo_url?: string;
 }
 
 const lines = (s: string) => s.split(/[\n,]/).map((l) => l.trim()).filter(Boolean);
@@ -49,6 +56,13 @@ function ConnectionDialog({ conn, onClose }: { conn: Connection | null; onClose:
   const [orgId, setOrgId] = useState(conn?.org_id ?? "");
   const [defaultRole, setDefaultRole] = useState(conn?.default_role ?? "");
   const [groupsAttr, setGroupsAttr] = useState(conn?.groups_attribute ?? "");
+  const [sloUrl, setSloUrl] = useState(conn?.idp_slo_url ?? "");
+  const [signRequests, setSignRequests] = useState(conn?.sign_requests ?? false);
+  const [idpApp, setIdpApp] = useState(conn?.idp_initiated_app_id ?? "");
+  const [idpRedirect, setIdpRedirect] = useState(conn?.idp_initiated_redirect_uri ?? "");
+  const apps = useQuery({ queryKey: ["apps"], queryFn: () => api<{ data: { id: string; name: string; type: string; redirect_uris: string[] }[] }>("/apps") });
+  const browserApps = apps.data?.data.filter((a) => a.type === "spa" || a.type === "web") ?? [];
+  const chosenApp = browserApps.find((a) => a.id === idpApp);
   const [mappings, setMappings] = useState((conn?.group_roles ?? []).map((m) => `${m.group} = ${m.role}`).join("\n"));
   const orgs = useQuery({ queryKey: ["orgs", ""], queryFn: () => api<{ data: { id: string; name: string }[] }>("/orgs?limit=100") });
   const roles = useQuery({ queryKey: ["roles"], queryFn: () => api<{ data: { key: string; name: string }[] }>("/roles") });
@@ -58,9 +72,15 @@ function ConnectionDialog({ conn, onClose }: { conn: Connection | null; onClose:
         name, domains: lines(domains), email_attribute: emailAttr.trim() || null, enabled: conn?.enabled ?? true, enforce,
         org_id: orgId || null, default_role: orgId && defaultRole ? defaultRole : null,
         groups_attribute: groupsAttr.trim() || null, group_roles: orgId ? parseMappings(mappings) : [],
+        idp_slo_url: sloUrl.trim() || null, sign_requests: signRequests,
+        idp_initiated_app_id: idpApp || null, idp_initiated_redirect_uri: idpApp ? idpRedirect || null : null,
       };
       if (metadata.trim()) body["idp_metadata_xml"] = metadata;
-      else Object.assign(body, { idp_entity_id: entityId, idp_sso_url: ssoUrl, idp_certificate: cert.trim() ? [cert.trim()] : [] });
+      else {
+        Object.assign(body, { idp_entity_id: entityId, idp_sso_url: ssoUrl });
+        // Editing: a blank certificate keeps the current one.
+        if (cert.trim() || !conn) body["idp_certificate"] = cert.trim() ? [cert.trim()] : [];
+      }
       return conn ? api(`/sso/connections/${conn.id}`, { method: "PUT", body }) : api("/sso/connections", { body });
     },
     onSuccess: () => {
@@ -78,8 +98,31 @@ function ConnectionDialog({ conn, onClose }: { conn: Connection | null; onClose:
           <>
             <TextField label="IdP entity ID (issuer)" value={entityId} onChange={(e) => setEntityId(e.target.value)} />
             <TextField label="IdP single sign-on URL" value={ssoUrl} onChange={(e) => setSsoUrl(e.target.value)} hint="HTTP-Redirect binding." />
-            <TextArea label="IdP signing certificate (PEM)" value={cert} onChange={setCert} rows={4} />
+            <TextArea label="IdP signing certificate (PEM)" value={cert} onChange={setCert} rows={4}
+              {...(conn?.idp_certificate_fingerprints?.length ? { hint: `Leave empty to keep the current one (SHA-256 ${conn.idp_certificate_fingerprints[0]?.slice(0, 23)}…).` } : {})} />
           </>
+        )}
+        <TextField label="IdP single logout URL" value={sloUrl} onChange={(e) => setSloUrl(e.target.value)} hint="Optional. Where logout responses go when people sign out at the IdP." />
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-1" checked={signRequests} onChange={(e) => setSignRequests(e.target.checked)} />
+          <span><span className="font-medium text-slate-800">Sign authentication requests</span>
+            <span className="block text-slate-500">For IdPs that require it. They need the SP certificate, shown on the connection.</span></span>
+        </label>
+        <div className="flex flex-col gap-1 text-sm">
+          <label htmlFor="sso-idp-app" className="font-medium text-slate-800">Sign-in started at the IdP (IdP-initiated)</label>
+          <select id="sso-idp-app" value={idpApp} onChange={(e) => { setIdpApp(e.target.value); setIdpRedirect(browserApps.find((a) => a.id === e.target.value)?.redirect_uris[0] ?? ""); }}
+            className="rounded-md border border-slate-300 bg-white px-3 py-2">
+            <option value="">Refused</option>
+            {browserApps.map((a) => <option key={a.id} value={a.id}>Into {a.name}</option>)}
+          </select>
+        </div>
+        {chosenApp && (
+          <div className="flex flex-col gap-1 text-sm">
+            <label htmlFor="sso-idp-redirect" className="font-medium text-slate-800">Landing page</label>
+            <select id="sso-idp-redirect" value={idpRedirect} onChange={(e) => setIdpRedirect(e.target.value)} className="rounded-md border border-slate-300 bg-white px-3 py-2">
+              {chosenApp.redirect_uris.map((u) => <option key={u} value={u}>{u}</option>)}
+            </select>
+          </div>
         )}
         <TextField label="Email attribute" value={emailAttr} onChange={(e) => setEmailAttr(e.target.value)} hint="Leave empty if the NameID is the email address." />
         <label className="flex items-start gap-2 text-sm">
@@ -217,6 +260,14 @@ export function SsoPage() {
               <div><p className="mb-1 text-slate-500">Entity ID (audience)</p><Copyable value={c.sp_entity_id} label={`entity ID for ${c.name}`} /></div>
               <div><p className="mb-1 text-slate-500">ACS URL</p><Copyable value={c.acs_url} label={`ACS URL for ${c.name}`} /></div>
               <div><p className="mb-1 text-slate-500">Metadata URL</p><Copyable value={c.metadata_url} label={`metadata URL for ${c.name}`} /></div>
+              {c.slo_url && <div><p className="mb-1 text-slate-500">Single logout URL (HTTP-POST)</p><Copyable value={c.slo_url} label={`logout URL for ${c.name}`} /></div>}
+              {c.sp_certificate && (
+                <details>
+                  <summary className="cursor-pointer text-slate-500">SP certificate (for signed requests and encrypted assertions)</summary>
+                  <pre className="mt-1 overflow-x-auto rounded bg-slate-100 p-2 text-xs">{c.sp_certificate}</pre>
+                </details>
+              )}
+              {c.idp_certificate_fingerprints?.map((f) => <p key={f} className="font-mono text-xs text-slate-500">IdP certificate SHA-256 {f}</p>)}
               {can("providers:write") && <ScimControls conn={c} />}
             </div>
           </Card>

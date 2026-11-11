@@ -2342,21 +2342,34 @@ type SAMLConnection struct {
 	CreatedAt time.Time `json:"created_at"`
 
 	// DefaultRole A role key.
-	DefaultRole     *string             `json:"default_role,omitempty"`
-	Domains         []string            `json:"domains"`
-	EmailAttribute  *string             `json:"email_attribute,omitempty"`
-	Enabled         bool                `json:"enabled"`
-	Enforce         *bool               `json:"enforce,omitempty"`
-	GroupRoles      *[]SAMLGroupRole    `json:"group_roles,omitempty"`
-	GroupsAttribute *string             `json:"groups_attribute,omitempty"`
-	Id              openapi_types.UUID  `json:"id"`
-	IdpEntityId     string              `json:"idp_entity_id"`
-	IdpSsoUrl       string              `json:"idp_sso_url"`
-	MetadataUrl     string              `json:"metadata_url"`
-	Name            string              `json:"name"`
-	OrgId           *openapi_types.UUID `json:"org_id,omitempty"`
-	ScimBaseUrl     *string             `json:"scim_base_url,omitempty"`
-	ScimEnabled     *bool               `json:"scim_enabled,omitempty"`
+	DefaultRole     *string            `json:"default_role,omitempty"`
+	Domains         []string           `json:"domains"`
+	EmailAttribute  *string            `json:"email_attribute,omitempty"`
+	Enabled         bool               `json:"enabled"`
+	Enforce         *bool              `json:"enforce,omitempty"`
+	GroupRoles      *[]SAMLGroupRole   `json:"group_roles,omitempty"`
+	GroupsAttribute *string            `json:"groups_attribute,omitempty"`
+	Id              openapi_types.UUID `json:"id"`
+
+	// IdpCertificateFingerprints SHA-256 fingerprints of the IdP certificates in use.
+	IdpCertificateFingerprints *[]string           `json:"idp_certificate_fingerprints,omitempty"`
+	IdpEntityId                string              `json:"idp_entity_id"`
+	IdpInitiatedAppId          *openapi_types.UUID `json:"idp_initiated_app_id,omitempty"`
+	IdpInitiatedRedirectUri    *string             `json:"idp_initiated_redirect_uri,omitempty"`
+	IdpSloUrl                  *string             `json:"idp_slo_url,omitempty"`
+	IdpSsoUrl                  string              `json:"idp_sso_url"`
+	MetadataUrl                string              `json:"metadata_url"`
+	Name                       string              `json:"name"`
+	OrgId                      *openapi_types.UUID `json:"org_id,omitempty"`
+	ScimBaseUrl                *string             `json:"scim_base_url,omitempty"`
+	ScimEnabled                *bool               `json:"scim_enabled,omitempty"`
+	SignRequests               *bool               `json:"sign_requests,omitempty"`
+
+	// SloUrl Single logout endpoint (HTTP-POST) for the IdP.
+	SloUrl *string `json:"slo_url,omitempty"`
+
+	// SpCertificate PEM certificate of the connection's SP key: the IdP verifies signed requests and encrypts assertions with it.
+	SpCertificate *string `json:"sp_certificate,omitempty"`
 
 	// SpEntityId Give these three to the IdP admin.
 	SpEntityId string    `json:"sp_entity_id"`
@@ -2388,12 +2401,21 @@ type SAMLConnectionInput struct {
 	// GroupsAttribute Attribute listing the user's IdP groups, e.g. `groups`.
 	GroupsAttribute *string `json:"groups_attribute,omitempty"`
 
-	// IdpCertificate PEM signing certificates; several during rotation.
+	// IdpCertificate PEM signing certificates; several during rotation. Leave out when updating to keep the current ones.
 	IdpCertificate *[]string `json:"idp_certificate,omitempty"`
 	IdpEntityId    *string   `json:"idp_entity_id,omitempty"`
 
+	// IdpInitiatedAppId Accept IdP-initiated sign-in (from the IdP's dashboard) into this browser app. Null refuses unsolicited responses.
+	IdpInitiatedAppId *openapi_types.UUID `json:"idp_initiated_app_id,omitempty"`
+
+	// IdpInitiatedRedirectUri One of that app's redirect URIs, where IdP-initiated sign-ins land.
+	IdpInitiatedRedirectUri *string `json:"idp_initiated_redirect_uri,omitempty"`
+
 	// IdpMetadataXml The IdP's metadata; fills the three fields below.
 	IdpMetadataXml *string `json:"idp_metadata_xml,omitempty"`
+
+	// IdpSloUrl The IdP's single logout URL (HTTP-POST), where logout responses go.
+	IdpSloUrl *string `json:"idp_slo_url,omitempty"`
 
 	// IdpSsoUrl HTTP-Redirect binding.
 	IdpSsoUrl *string `json:"idp_sso_url,omitempty"`
@@ -2401,6 +2423,9 @@ type SAMLConnectionInput struct {
 
 	// OrgId People signing in through this connection join this organization...
 	OrgId *openapi_types.UUID `json:"org_id,omitempty"`
+
+	// SignRequests Sign AuthnRequests with the connection's SP key.
+	SignRequests *bool `json:"sign_requests,omitempty"`
 }
 
 // SAMLConnectionList defines model for SAMLConnectionList.
@@ -2866,8 +2891,15 @@ type Oauth2RegisterClient201JSONResponseBody struct {
 
 // SamlACSFormdataBody defines parameters for SamlACS.
 type SamlACSFormdataBody struct {
-	RelayState   string `form:"RelayState" json:"RelayState"`
-	SAMLResponse string `form:"SAMLResponse" json:"SAMLResponse"`
+	// RelayState Ours for SP-initiated sign-in; absent or the IdP's own for IdP-initiated.
+	RelayState   *string `form:"RelayState,omitempty" json:"RelayState,omitempty"`
+	SAMLResponse string  `form:"SAMLResponse" json:"SAMLResponse"`
+}
+
+// SamlSLOFormdataBody defines parameters for SamlSLO.
+type SamlSLOFormdataBody struct {
+	RelayState  *string `form:"RelayState,omitempty" json:"RelayState,omitempty"`
+	SAMLRequest string  `form:"SAMLRequest" json:"SAMLRequest"`
 }
 
 // ScimListGroupsParams defines parameters for ScimListGroups.
@@ -3127,6 +3159,9 @@ type Oauth2TokenFormdataRequestBody = OAuthTokenRequest
 
 // SamlACSFormdataRequestBody defines body for SamlACS for application/x-www-form-urlencoded ContentType.
 type SamlACSFormdataRequestBody SamlACSFormdataBody
+
+// SamlSLOFormdataRequestBody defines body for SamlSLO for application/x-www-form-urlencoded ContentType.
+type SamlSLOFormdataRequestBody SamlSLOFormdataBody
 
 // ScimCreateGroupJSONRequestBody defines body for ScimCreateGroup for application/json ContentType.
 type ScimCreateGroupJSONRequestBody = ScimGroup
@@ -4351,6 +4386,9 @@ type ServerInterface interface {
 	// GetSAMLMetadata Service provider metadata for a connection
 	// (GET /saml/{connection_id}/metadata)
 	GetSAMLMetadata(w http.ResponseWriter, r *http.Request, connectionId ConnectionId)
+	// SamlSLO Single logout (HTTP-POST binding)
+	// (POST /saml/{connection_id}/slo)
+	SamlSLO(w http.ResponseWriter, r *http.Request, connectionId ConnectionId)
 	// ScimListGroups List or find groups
 	// (GET /scim/v2/Groups)
 	ScimListGroups(w http.ResponseWriter, r *http.Request, params ScimListGroupsParams)
@@ -4978,6 +5016,12 @@ func (_ Unimplemented) SamlACS(w http.ResponseWriter, r *http.Request, connectio
 // GetSAMLMetadata Service provider metadata for a connection
 // (GET /saml/{connection_id}/metadata)
 func (_ Unimplemented) GetSAMLMetadata(w http.ResponseWriter, r *http.Request, connectionId ConnectionId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SamlSLO Single logout (HTTP-POST binding)
+// (POST /saml/{connection_id}/slo)
+func (_ Unimplemented) SamlSLO(w http.ResponseWriter, r *http.Request, connectionId ConnectionId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -6490,6 +6534,32 @@ func (siw *ServerInterfaceWrapper) GetSAMLMetadata(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetSAMLMetadata(w, r, connectionId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SamlSLO operation middleware
+func (siw *ServerInterfaceWrapper) SamlSLO(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "connection_id" -------------
+	var connectionId ConnectionId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "connection_id", chi.URLParam(r, "connection_id"), &connectionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "connection_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SamlSLO(w, r, connectionId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -11385,6 +11455,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/saml/{connection_id}/acs", wrapper.SamlACS)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/saml/{connection_id}/slo", wrapper.SamlSLO)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/admin/sso/connections", wrapper.AdminListSAMLConnections)

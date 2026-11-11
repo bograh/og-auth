@@ -409,7 +409,7 @@ INSERT INTO saml_connections (id, project_id, name, idp_entity_id, idp_sso_url, 
                               org_id, default_role_id, enabled, enforce, groups_attribute, group_roles, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7,
         $8, $9, $10, $11, $12, $13, $14, $14)
-RETURNING id, project_id, name, idp_entity_id, idp_sso_url, idp_certificates, email_attribute, org_id, default_role_id, enabled, created_at, updated_at, scim_token_hash, enforce, groups_attribute, group_roles
+RETURNING id, project_id, name, idp_entity_id, idp_sso_url, idp_certificates, email_attribute, org_id, default_role_id, enabled, created_at, updated_at, scim_token_hash, enforce, groups_attribute, group_roles, idp_initiated_app_id, idp_initiated_redirect_uri, sign_requests, sp_private_key_encrypted, sp_certificate, idp_slo_url
 `
 
 type CreateSAMLConnectionParams struct {
@@ -464,6 +464,12 @@ func (q *Queries) CreateSAMLConnection(ctx context.Context, arg CreateSAMLConnec
 		&i.Enforce,
 		&i.GroupsAttribute,
 		&i.GroupRoles,
+		&i.IdpInitiatedAppID,
+		&i.IdpInitiatedRedirectUri,
+		&i.SignRequests,
+		&i.SpPrivateKeyEncrypted,
+		&i.SpCertificate,
+		&i.IdpSloUrl,
 	)
 	return i, err
 }
@@ -898,7 +904,7 @@ func (q *Queries) GetProjectBySlug(ctx context.Context, slug string) (Project, e
 }
 
 const getSAMLConnection = `-- name: GetSAMLConnection :one
-SELECT id, project_id, name, idp_entity_id, idp_sso_url, idp_certificates, email_attribute, org_id, default_role_id, enabled, created_at, updated_at, scim_token_hash, enforce, groups_attribute, group_roles FROM saml_connections WHERE id = $1 AND project_id = $2
+SELECT id, project_id, name, idp_entity_id, idp_sso_url, idp_certificates, email_attribute, org_id, default_role_id, enabled, created_at, updated_at, scim_token_hash, enforce, groups_attribute, group_roles, idp_initiated_app_id, idp_initiated_redirect_uri, sign_requests, sp_private_key_encrypted, sp_certificate, idp_slo_url FROM saml_connections WHERE id = $1 AND project_id = $2
 `
 
 type GetSAMLConnectionParams struct {
@@ -926,12 +932,18 @@ func (q *Queries) GetSAMLConnection(ctx context.Context, arg GetSAMLConnectionPa
 		&i.Enforce,
 		&i.GroupsAttribute,
 		&i.GroupRoles,
+		&i.IdpInitiatedAppID,
+		&i.IdpInitiatedRedirectUri,
+		&i.SignRequests,
+		&i.SpPrivateKeyEncrypted,
+		&i.SpCertificate,
+		&i.IdpSloUrl,
 	)
 	return i, err
 }
 
 const getSAMLConnectionAnyProject = `-- name: GetSAMLConnectionAnyProject :one
-SELECT id, project_id, name, idp_entity_id, idp_sso_url, idp_certificates, email_attribute, org_id, default_role_id, enabled, created_at, updated_at, scim_token_hash, enforce, groups_attribute, group_roles FROM saml_connections WHERE id = $1
+SELECT id, project_id, name, idp_entity_id, idp_sso_url, idp_certificates, email_attribute, org_id, default_role_id, enabled, created_at, updated_at, scim_token_hash, enforce, groups_attribute, group_roles, idp_initiated_app_id, idp_initiated_redirect_uri, sign_requests, sp_private_key_encrypted, sp_certificate, idp_slo_url FROM saml_connections WHERE id = $1
 `
 
 // Internal: the ACS and metadata URLs carry only the connection ID; the
@@ -956,12 +968,18 @@ func (q *Queries) GetSAMLConnectionAnyProject(ctx context.Context, id uuid.UUID)
 		&i.Enforce,
 		&i.GroupsAttribute,
 		&i.GroupRoles,
+		&i.IdpInitiatedAppID,
+		&i.IdpInitiatedRedirectUri,
+		&i.SignRequests,
+		&i.SpPrivateKeyEncrypted,
+		&i.SpCertificate,
+		&i.IdpSloUrl,
 	)
 	return i, err
 }
 
 const getSAMLConnectionByDomain = `-- name: GetSAMLConnectionByDomain :one
-SELECT c.id, c.project_id, c.name, c.idp_entity_id, c.idp_sso_url, c.idp_certificates, c.email_attribute, c.org_id, c.default_role_id, c.enabled, c.created_at, c.updated_at, c.scim_token_hash, c.enforce, c.groups_attribute, c.group_roles FROM saml_connection_domains d JOIN saml_connections c ON c.id = d.connection_id
+SELECT c.id, c.project_id, c.name, c.idp_entity_id, c.idp_sso_url, c.idp_certificates, c.email_attribute, c.org_id, c.default_role_id, c.enabled, c.created_at, c.updated_at, c.scim_token_hash, c.enforce, c.groups_attribute, c.group_roles, c.idp_initiated_app_id, c.idp_initiated_redirect_uri, c.sign_requests, c.sp_private_key_encrypted, c.sp_certificate, c.idp_slo_url FROM saml_connection_domains d JOIN saml_connections c ON c.id = d.connection_id
 WHERE d.project_id = $1 AND d.domain = $2
 `
 
@@ -990,12 +1008,18 @@ func (q *Queries) GetSAMLConnectionByDomain(ctx context.Context, arg GetSAMLConn
 		&i.Enforce,
 		&i.GroupsAttribute,
 		&i.GroupRoles,
+		&i.IdpInitiatedAppID,
+		&i.IdpInitiatedRedirectUri,
+		&i.SignRequests,
+		&i.SpPrivateKeyEncrypted,
+		&i.SpCertificate,
+		&i.IdpSloUrl,
 	)
 	return i, err
 }
 
 const getSAMLConnectionBySCIMToken = `-- name: GetSAMLConnectionBySCIMToken :one
-SELECT id, project_id, name, idp_entity_id, idp_sso_url, idp_certificates, email_attribute, org_id, default_role_id, enabled, created_at, updated_at, scim_token_hash, enforce, groups_attribute, group_roles FROM saml_connections WHERE scim_token_hash = $1 AND enabled
+SELECT id, project_id, name, idp_entity_id, idp_sso_url, idp_certificates, email_attribute, org_id, default_role_id, enabled, created_at, updated_at, scim_token_hash, enforce, groups_attribute, group_roles, idp_initiated_app_id, idp_initiated_redirect_uri, sign_requests, sp_private_key_encrypted, sp_certificate, idp_slo_url FROM saml_connections WHERE scim_token_hash = $1 AND enabled
 `
 
 func (q *Queries) GetSAMLConnectionBySCIMToken(ctx context.Context, scimTokenHash []byte) (SamlConnection, error) {
@@ -1018,6 +1042,12 @@ func (q *Queries) GetSAMLConnectionBySCIMToken(ctx context.Context, scimTokenHas
 		&i.Enforce,
 		&i.GroupsAttribute,
 		&i.GroupRoles,
+		&i.IdpInitiatedAppID,
+		&i.IdpInitiatedRedirectUri,
+		&i.SignRequests,
+		&i.SpPrivateKeyEncrypted,
+		&i.SpCertificate,
+		&i.IdpSloUrl,
 	)
 	return i, err
 }
@@ -1427,7 +1457,7 @@ func (q *Queries) ListSAMLConnectionDomains(ctx context.Context, projectID uuid.
 }
 
 const listSAMLConnections = `-- name: ListSAMLConnections :many
-SELECT id, project_id, name, idp_entity_id, idp_sso_url, idp_certificates, email_attribute, org_id, default_role_id, enabled, created_at, updated_at, scim_token_hash, enforce, groups_attribute, group_roles FROM saml_connections WHERE project_id = $1 ORDER BY created_at
+SELECT id, project_id, name, idp_entity_id, idp_sso_url, idp_certificates, email_attribute, org_id, default_role_id, enabled, created_at, updated_at, scim_token_hash, enforce, groups_attribute, group_roles, idp_initiated_app_id, idp_initiated_redirect_uri, sign_requests, sp_private_key_encrypted, sp_certificate, idp_slo_url FROM saml_connections WHERE project_id = $1 ORDER BY created_at
 `
 
 func (q *Queries) ListSAMLConnections(ctx context.Context, projectID uuid.UUID) ([]SamlConnection, error) {
@@ -1456,6 +1486,12 @@ func (q *Queries) ListSAMLConnections(ctx context.Context, projectID uuid.UUID) 
 			&i.Enforce,
 			&i.GroupsAttribute,
 			&i.GroupRoles,
+			&i.IdpInitiatedAppID,
+			&i.IdpInitiatedRedirectUri,
+			&i.SignRequests,
+			&i.SpPrivateKeyEncrypted,
+			&i.SpCertificate,
+			&i.IdpSloUrl,
 		); err != nil {
 			return nil, err
 		}
@@ -1936,6 +1972,56 @@ func (q *Queries) SetProjectSettings(ctx context.Context, arg SetProjectSettings
 	return i, err
 }
 
+const setSAMLConnectionOptions = `-- name: SetSAMLConnectionOptions :exec
+UPDATE saml_connections SET idp_initiated_app_id = $1,
+    idp_initiated_redirect_uri = $2, sign_requests = $3,
+    idp_slo_url = $4
+WHERE id = $5 AND project_id = $6
+`
+
+type SetSAMLConnectionOptionsParams struct {
+	IdpInitiatedAppID       *uuid.UUID
+	IdpInitiatedRedirectUri *string
+	SignRequests            bool
+	IdpSloUrl               *string
+	ID                      uuid.UUID
+	ProjectID               uuid.UUID
+}
+
+func (q *Queries) SetSAMLConnectionOptions(ctx context.Context, arg SetSAMLConnectionOptionsParams) error {
+	_, err := q.db.Exec(ctx, setSAMLConnectionOptions,
+		arg.IdpInitiatedAppID,
+		arg.IdpInitiatedRedirectUri,
+		arg.SignRequests,
+		arg.IdpSloUrl,
+		arg.ID,
+		arg.ProjectID,
+	)
+	return err
+}
+
+const setSAMLSPKey = `-- name: SetSAMLSPKey :exec
+UPDATE saml_connections SET sp_private_key_encrypted = $1, sp_certificate = $2
+WHERE id = $3 AND project_id = $4
+`
+
+type SetSAMLSPKeyParams struct {
+	SpPrivateKeyEncrypted []byte
+	SpCertificate         *string
+	ID                    uuid.UUID
+	ProjectID             uuid.UUID
+}
+
+func (q *Queries) SetSAMLSPKey(ctx context.Context, arg SetSAMLSPKeyParams) error {
+	_, err := q.db.Exec(ctx, setSAMLSPKey,
+		arg.SpPrivateKeyEncrypted,
+		arg.SpCertificate,
+		arg.ID,
+		arg.ProjectID,
+	)
+	return err
+}
+
 const setSCIMToken = `-- name: SetSCIMToken :exec
 UPDATE saml_connections SET scim_token_hash = $1, updated_at = $2
 WHERE id = $3 AND project_id = $4
@@ -2147,7 +2233,7 @@ UPDATE saml_connections SET
     default_role_id = $7, enabled = $8, enforce = $9,
     groups_attribute = $10, group_roles = $11, updated_at = $12
 WHERE id = $13 AND project_id = $14
-RETURNING id, project_id, name, idp_entity_id, idp_sso_url, idp_certificates, email_attribute, org_id, default_role_id, enabled, created_at, updated_at, scim_token_hash, enforce, groups_attribute, group_roles
+RETURNING id, project_id, name, idp_entity_id, idp_sso_url, idp_certificates, email_attribute, org_id, default_role_id, enabled, created_at, updated_at, scim_token_hash, enforce, groups_attribute, group_roles, idp_initiated_app_id, idp_initiated_redirect_uri, sign_requests, sp_private_key_encrypted, sp_certificate, idp_slo_url
 `
 
 type UpdateSAMLConnectionParams struct {
@@ -2202,6 +2288,12 @@ func (q *Queries) UpdateSAMLConnection(ctx context.Context, arg UpdateSAMLConnec
 		&i.Enforce,
 		&i.GroupsAttribute,
 		&i.GroupRoles,
+		&i.IdpInitiatedAppID,
+		&i.IdpInitiatedRedirectUri,
+		&i.SignRequests,
+		&i.SpPrivateKeyEncrypted,
+		&i.SpCertificate,
+		&i.IdpSloUrl,
 	)
 	return i, err
 }

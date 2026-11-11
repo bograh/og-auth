@@ -975,6 +975,46 @@ func (q *Queries) RevokeSession(ctx context.Context, arg RevokeSessionParams) (S
 	return i, err
 }
 
+const revokeUserFederatedSessions = `-- name: RevokeUserFederatedSessions :many
+UPDATE sessions SET revoked_at = $1, revoked_reason = $2
+WHERE user_id = $3 AND project_id = $4 AND revoked_at IS NULL AND amr[1] = 'fed'
+RETURNING id
+`
+
+type RevokeUserFederatedSessionsParams struct {
+	Now       *time.Time
+	Reason    *string
+	UserID    uuid.UUID
+	ProjectID uuid.UUID
+}
+
+// Single logout from an IdP: the user's sessions that began with a
+// federated sign-in (SSO or social), not their password sessions.
+func (q *Queries) RevokeUserFederatedSessions(ctx context.Context, arg RevokeUserFederatedSessionsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, revokeUserFederatedSessions,
+		arg.Now,
+		arg.Reason,
+		arg.UserID,
+		arg.ProjectID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const revokeUserSessions = `-- name: RevokeUserSessions :many
 UPDATE sessions SET revoked_at = $1, revoked_reason = $2
 WHERE user_id = $3 AND revoked_at IS NULL

@@ -1,7 +1,13 @@
 package httpapi
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
+	"errors"
+	"html"
 	"net/http"
+	"net/url"
+	"strings"
 
 	"github.com/og-auth/og-auth/server/internal/api"
 	"github.com/og-auth/og-auth/server/internal/service"
@@ -65,6 +71,9 @@ func (s *Server) toSAMLConnection(c service.SAMLConnection) api.SAMLConnection {
 		DefaultRole: nilIfEmpty(c.DefaultRole),
 		ScimEnabled: boolPtr(c.ScimTokenHash != nil), ScimBaseUrl: strPtrOf(s.deps.Service.SCIMBaseURL()),
 		SpEntityId: entity, AcsUrl: acs, MetadataUrl: md, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt,
+		IdpCertificateFingerprints: &c.Fingerprints, IdpSloUrl: c.IdpSloUrl, IdpInitiatedAppId: c.IdpInitiatedAppID,
+		IdpInitiatedRedirectUri: c.IdpInitiatedRedirectUri, SignRequests: &c.SignRequests, SpCertificate: c.SpCertificate,
+		SloUrl: strPtrOf(entity + "/slo"),
 	}
 }
 
@@ -79,6 +88,8 @@ func samlInput(req api.SAMLConnectionInput) service.SAMLConnectionInput {
 	}
 	in.Enforce = req.Enforce != nil && *req.Enforce
 	in.GroupsAttribute = req.GroupsAttribute
+	in.IDPSLOURL, in.IDPInitiatedAppID, in.IDPInitiatedRedirectURI = req.IdpSloUrl, req.IdpInitiatedAppId, req.IdpInitiatedRedirectUri
+	in.SignRequests = req.SignRequests != nil && *req.SignRequests
 	if req.GroupRoles != nil {
 		for _, gr := range *req.GroupRoles {
 			in.GroupRoles = append(in.GroupRoles, service.GroupRole{Group: gr.Group, Role: gr.Role})
@@ -181,4 +192,52 @@ func nilIfEmpty(v string) *string {
 		return nil
 	}
 	return &v
+}
+
+// SamlSLO handles POST /saml/{connection_id}/slo (IdP-initiated single
+// logout, HTTP-POST binding).
+func (s *Server) SamlSLO(w http.ResponseWriter, r *http.Request, id api.ConnectionId) {
+	if err := r.ParseForm(); err != nil {
+		writeProblem(w, r, http.StatusBadRequest, "invalid_request", "The request body is not valid form data.")
+		return
+	}
+	res, err := s.deps.Service.CompleteSAMLLogout(r.Context(), s.meta(r), id, r.PostForm.Get("SAMLRequest"), r.PostForm.Get("RelayState"))
+	var se *service.Error
+	switch {
+	case errors.As(err, &se):
+		htmlPage(w, se.Status, "Sign-out problem", "This sign-out request can’t be used", se.Detail)
+		return
+	case err != nil:
+		s.fail(w, r, err)
+		return
+	case res.PostURL == "":
+		htmlPage(w, http.StatusOK, "Signed out", "You’re signed out", "You can close this page.")
+		return
+	}
+	postForm(w, res.PostURL, map[string]string{"SAMLResponse": res.SAMLResponse, "RelayState": res.RelayState})
+}
+
+// autoSubmit posts the page's only form; its hash is allowed by the CSP.
+const autoSubmit = `document.forms[0].submit()`
+
+// postForm answers with a page that posts fields to target at once (the
+// SAML HTTP-POST binding). Without script, a button does it.
+func postForm(w http.ResponseWriter, target string, fields map[string]string) {
+	sum := sha256.Sum256([]byte(autoSubmit))
+	origin := target
+	if u, err := url.Parse(target); err == nil {
+		origin = u.Scheme + "://" + u.Host
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'sha256-"+base64.StdEncoding.EncodeToString(sum[:])+"'; form-action "+origin)
+	var b strings.Builder
+	b.WriteString(`<!doctype html><meta charset="utf-8"><title>Signing out</title><body><form method="post" action="` + html.EscapeString(target) + `">`)
+	for k, v := range fields {
+		if v != "" {
+			b.WriteString(`<input type="hidden" name="` + html.EscapeString(k) + `" value="` + html.EscapeString(v) + `">`)
+		}
+	}
+	b.WriteString(`<noscript><button type="submit">Continue</button></noscript></form><script>` + autoSubmit + `</script></body>`)
+	_, _ = w.Write([]byte(b.String()))
 }

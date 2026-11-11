@@ -67,27 +67,6 @@ Severity:
   2. Swift (ASWebAuthenticationSession, Keychain) needs macOS runners,
      which cost 10x the Linux rate on private repositories.
 
-### GAP-026: SAML service provider gaps
-
-- **Severity:** Low
-- **PRD:** AUTH-14.
-- **Status:** SP-initiated sign-in with signed assertions, SSO
-  enforcement, group-to-role mapping and profile updates are done (see
-  [sso.md](sso.md)). Not supported:
-  - **IdP-initiated sign-in.** It's refused on purpose (no
-    `InResponseTo`), but some customers launch apps from IdP dashboards.
-  - **Single logout (SLO).**
-  - **Signed AuthnRequests and encrypted assertions.**
-  - **Editing a connection keeps the certificate.** The dashboard can't
-    show the current certificate, so editing means pasting it again (the
-    API needs it on every PUT).
-- **Next steps:**
-  1. Offer optional IdP-initiated sign-in behind a per-connection switch,
-     with a short assertion-ID replay cache.
-  2. Add SP signing keys for signed requests and encrypted assertions.
-  3. Return certificate fingerprints, and accept PUT without certificates
-     to keep the current ones.
-
 ### GAP-027: SCIM gaps
 
 - **Severity:** Low
@@ -147,6 +126,20 @@ Severity:
   session-bound enrollment endpoint).
 
 ## Closed
+
+### GAP-026: SAML service provider gaps
+
+Closed in the Low-gaps work. Connections can accept IdP-initiated sign-in
+into a named app and redirect URI, with each unsolicited assertion ID
+accepted once. Each connection has its own SP key: it decrypts encrypted
+assertions, signs AuthnRequests on request (HTTP-Redirect query
+signatures), and signs logout responses; its certificate is in the
+metadata. IdP-initiated single logout (signed LogoutRequest, HTTP-POST)
+ends the person's federated sessions and answers with a signed
+LogoutResponse. Edits keep the certificates unless new ones are sent, and
+connections show certificate fingerprints. Not done: the HTTP-Redirect
+binding for incoming logout requests, and starting logout at the IdP from
+an app. See [sso.md](sso.md).
 
 ### GAP-025: OIDC provider gaps
 

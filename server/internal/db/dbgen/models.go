@@ -278,22 +278,28 @@ type RolePermission struct {
 }
 
 type SamlConnection struct {
-	ID              uuid.UUID
-	ProjectID       uuid.UUID
-	Name            string
-	IdpEntityID     string
-	IdpSsoUrl       string
-	IdpCertificates []string
-	EmailAttribute  *string
-	OrgID           *uuid.UUID
-	DefaultRoleID   *uuid.UUID
-	Enabled         bool
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
-	ScimTokenHash   []byte
-	Enforce         bool
-	GroupsAttribute *string
-	GroupRoles      []byte
+	ID                      uuid.UUID
+	ProjectID               uuid.UUID
+	Name                    string
+	IdpEntityID             string
+	IdpSsoUrl               string
+	IdpCertificates         []string
+	EmailAttribute          *string
+	OrgID                   *uuid.UUID
+	DefaultRoleID           *uuid.UUID
+	Enabled                 bool
+	CreatedAt               time.Time
+	UpdatedAt               time.Time
+	ScimTokenHash           []byte
+	Enforce                 bool
+	GroupsAttribute         *string
+	GroupRoles              []byte
+	IdpInitiatedAppID       *uuid.UUID
+	IdpInitiatedRedirectUri *string
+	SignRequests            bool
+	SpPrivateKeyEncrypted   []byte
+	SpCertificate           *string
+	IdpSloUrl               *string
 }
 
 type SamlConnectionDomain struct {

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"encoding/xml"
@@ -19,6 +20,7 @@ import (
 	saml2 "github.com/russellhaering/gosaml2"
 	"github.com/russellhaering/gosaml2/types"
 	dsig "github.com/russellhaering/goxmldsig"
+	dsigtypes "github.com/russellhaering/goxmldsig/types"
 
 	"github.com/og-auth/og-auth/server/internal/db/dbgen"
 	ogmail "github.com/og-auth/og-auth/server/internal/mail"
@@ -59,6 +61,8 @@ type SAMLConnection struct {
 	GroupRoles []GroupRole
 	// DefaultRole is the key of DefaultRoleID, or "".
 	DefaultRole string
+	// Fingerprints are the SHA-256 fingerprints of IdpCertificates.
+	Fingerprints []string
 }
 
 // GroupRole maps an IdP group to a role key in the connection's
@@ -93,6 +97,14 @@ type SAMLConnectionInput struct {
 	// GroupRoles maps them to roles in OrgID.
 	GroupsAttribute *string
 	GroupRoles      []GroupRole
+	// IDPInitiatedAppID and IDPInitiatedRedirectURI accept IdP-initiated
+	// sign-in into that app; nil refuses unsolicited responses.
+	IDPInitiatedAppID       *uuid.UUID
+	IDPInitiatedRedirectURI *string
+	// SignRequests signs AuthnRequests with the connection's SP key.
+	SignRequests bool
+	// IDPSLOURL receives logout responses (single logout).
+	IDPSLOURL *string
 }
 
 func (s *Service) samlEntityID(id uuid.UUID) string {
@@ -102,7 +114,7 @@ func (s *Service) samlEntityID(id uuid.UUID) string {
 func (s *Service) samlACS(id uuid.UUID) string { return s.samlEntityID(id) + "/acs" }
 
 // samlSP builds the library's service provider for a connection.
-func (s *Service) samlSP(c dbgen.SamlConnection) (*saml2.SAMLServiceProvider, error) {
+func (s *Service) samlSP(ctx context.Context, c dbgen.SamlConnection) (*saml2.SAMLServiceProvider, error) {
 	store := &dsig.MemoryX509CertificateStore{}
 	for _, raw := range c.IdpCertificates {
 		cert, err := parseCertificate(raw)
@@ -111,7 +123,11 @@ func (s *Service) samlSP(c dbgen.SamlConnection) (*saml2.SAMLServiceProvider, er
 		}
 		store.Roots = append(store.Roots, cert)
 	}
-	return &saml2.SAMLServiceProvider{
+	keys, err := s.spKeyStore(ctx, c)
+	if err != nil {
+		return nil, err
+	}
+	sp := &saml2.SAMLServiceProvider{
 		IdentityProviderSSOURL:      c.IdpSsoUrl,
 		IdentityProviderSSOBinding:  saml2.BindingHttpRedirect,
 		IdentityProviderIssuer:      c.IdpEntityID,
@@ -123,7 +139,18 @@ func (s *Service) samlSP(c dbgen.SamlConnection) (*saml2.SAMLServiceProvider, er
 		AllowMissingAttributes:      true,
 		Clock:                       dsig.NewFakeClockAt(s.now()),
 		MaximumDecompressedBodySize: maxSAMLResponse,
-	}, nil
+		ServiceProviderSLOURL:       s.samlSLO(c.ID),
+	}
+	if c.IdpSloUrl != nil {
+		sp.IdentityProviderSLOURL = *c.IdpSloUrl
+	}
+	if keys != nil {
+		// Decrypts encrypted assertions, and signs what we send.
+		sp.SPKeyStore = keys // SetSPKeyStore doesn\'t feed decryption in this version
+		sp.SPSigningKeyStore = keys
+		sp.SignAuthnRequests = c.SignRequests
+	}
+	return sp, nil
 }
 
 func parseCertificate(raw string) (*x509.Certificate, error) {
@@ -202,11 +229,13 @@ func (s *Service) StartSSO(ctx context.Context, meta RequestMeta, appID uuid.UUI
 	} else if err != nil {
 		return "", fmt.Errorf("service: load connection: %w", err)
 	}
-	sp, err := s.samlSP(conn)
+	sp, err := s.samlSP(ctx, conn)
 	if err != nil {
 		return "", err
 	}
-	doc, err := sp.BuildAuthRequestDocument()
+	// HTTP-Redirect binding: the signature, if any, goes in the query
+	// string, not the document.
+	doc, err := sp.BuildAuthRequestDocumentNoSig()
 	if err != nil {
 		return "", fmt.Errorf("service: build authn request: %w", err)
 	}
@@ -237,15 +266,22 @@ func (s *Service) CompleteSSO(ctx context.Context, meta RequestMeta, connectionI
 	if s.Redis == nil {
 		return nil, errSSOUnavailable
 	}
-	if relayState == "" || len(relayState) > 512 || samlResponse == "" || len(samlResponse) > maxSAMLResponse {
-		return nil, errBadSAMLState
-	}
-	raw, err := s.Redis.GetDel(ctx, samlStateKey(relayState)).Bytes() // single use
-	if err != nil {
+	if len(relayState) > 1024 || samlResponse == "" || len(samlResponse) > maxSAMLResponse {
 		return nil, errBadSAMLState
 	}
 	var st samlState
-	if json.Unmarshal(raw, &st) != nil || st.ConnectionID != connectionID {
+	unsolicited := false
+	raw, err := s.Redis.GetDel(ctx, samlStateKey(relayState)).Bytes() // single use
+	if relayState == "" || err != nil {
+		// Not a sign-in we started: an IdP-initiated one, if the connection
+		// accepts those.
+		conn, err := s.q.GetSAMLConnectionAnyProject(ctx, connectionID)
+		if err != nil || conn.IdpInitiatedAppID == nil || conn.IdpInitiatedRedirectUri == nil {
+			return nil, errBadSAMLState
+		}
+		st = samlState{ConnectionID: conn.ID, AppID: *conn.IdpInitiatedAppID, RedirectURI: *conn.IdpInitiatedRedirectUri}
+		unsolicited = true
+	} else if json.Unmarshal(raw, &st) != nil || st.ConnectionID != connectionID {
 		return nil, errBadSAMLState
 	}
 	ctx, app, err := s.enterApp(ctx, st.AppID)
@@ -264,7 +300,7 @@ func (s *Service) CompleteSSO(ctx context.Context, meta RequestMeta, connectionI
 	if err != nil || !conn.Enabled {
 		return fail("sso_not_configured", err)
 	}
-	sp, err := s.samlSP(conn)
+	sp, err := s.samlSP(ctx, conn)
 	if err != nil {
 		return fail("sso_misconfigured", err)
 	}
@@ -276,11 +312,24 @@ func (s *Service) CompleteSSO(ctx context.Context, meta RequestMeta, connectionI
 	if info.WarningInfo == nil || info.WarningInfo.InvalidTime || info.WarningInfo.NotInAudience {
 		return fail("sso_invalid_response", errors.New("assertion expired, not yet valid, or for another audience"))
 	}
-	// Bound to our request: refuses unsolicited (IdP-initiated) responses
-	// and responses to someone else's sign-in.
-	if a := info.Assertions[0]; a.Subject == nil || a.Subject.SubjectConfirmation == nil || a.Subject.SubjectConfirmation.SubjectConfirmationData == nil ||
+	// Bound to our request: refuses responses to someone else's sign-in.
+	// An IdP-initiated response answers no request, and each one is used
+	// once.
+	a := info.Assertions[0]
+	if a.Subject == nil || a.Subject.SubjectConfirmation == nil || a.Subject.SubjectConfirmation.SubjectConfirmationData == nil ||
 		a.Subject.SubjectConfirmation.SubjectConfirmationData.InResponseTo != st.RequestID {
 		return fail("sso_invalid_response", errors.New("assertion does not answer this request"))
+	}
+	if unsolicited {
+		notAfter := s.now().Add(5 * time.Minute)
+		if a.Conditions != nil {
+			if t, err := time.Parse(time.RFC3339, a.Conditions.NotOnOrAfter); err == nil {
+				notAfter = t
+			}
+		}
+		if err := s.claimAssertion(ctx, conn.ID, a.ID, notAfter); err != nil {
+			return fail("sso_invalid_response", fmt.Errorf("unsolicited assertion: %w", err))
+		}
 	}
 	nameID := strings.TrimSpace(info.NameID)
 	if nameID == "" || len(nameID) > 512 {
@@ -539,18 +588,30 @@ func (s *Service) SAMLMetadata(ctx context.Context, connectionID uuid.UUID) ([]b
 	} else if err != nil {
 		return nil, fmt.Errorf("service: load connection: %w", err)
 	}
-	// Built here rather than by the library, which insists on an SP key:
-	// AuthnRequests are unsigned and assertions are not encrypted.
 	md := types.EntityDescriptor{
 		ValidUntil: s.now().Add(7 * 24 * time.Hour),
 		EntityID:   s.samlEntityID(conn.ID),
 		SPSSODescriptor: &types.SPSSODescriptor{
+			AuthnRequestsSigned:        conn.SignRequests,
 			WantAssertionsSigned:       true,
 			ProtocolSupportEnumeration: saml2.SAMLProtocolNamespace,
 			AssertionConsumerServices: []types.IndexedEndpoint{{
 				Binding: saml2.BindingHttpPost, Location: s.samlACS(conn.ID), Index: 1,
 			}},
+			SingleLogoutServices: []types.Endpoint{{Binding: saml2.BindingHttpPost, Location: s.samlSLO(conn.ID)}},
 		},
+	}
+	if conn.SpCertificate != nil {
+		// The SP key: the IdP checks our signatures with it, and may encrypt
+		// assertions to it.
+		if block, _ := pem.Decode([]byte(*conn.SpCertificate)); block != nil {
+			cert := base64.StdEncoding.EncodeToString(block.Bytes)
+			for _, use := range []string{"signing", "encryption"} {
+				md.SPSSODescriptor.KeyDescriptors = append(md.SPSSODescriptor.KeyDescriptors, types.KeyDescriptor{
+					Use: use, KeyInfo: dsigtypes.KeyInfo{X509Data: dsigtypes.X509Data{X509Certificates: []dsigtypes.X509Certificate{{Data: cert}}}},
+				})
+			}
+		}
 	}
 	out, err := xml.MarshalIndent(md, "", "  ")
 	if err != nil {
@@ -688,7 +749,10 @@ func (s *Service) samlConnection(ctx context.Context, c dbgen.SamlConnection) (S
 	if domains == nil {
 		domains = []string{}
 	}
-	out := SAMLConnection{SamlConnection: c, Domains: domains, GroupRoles: groupRoles(c.GroupRoles)}
+	out := SAMLConnection{SamlConnection: c, Domains: domains, GroupRoles: groupRoles(c.GroupRoles), Fingerprints: []string{}}
+	for _, cert := range c.IdpCertificates {
+		out.Fingerprints = append(out.Fingerprints, certFingerprint(cert))
+	}
 	if c.DefaultRoleID != nil {
 		if role, err := s.q.GetRole(ctx, dbgen.GetRoleParams{ID: *c.DefaultRoleID, ProjectID: c.ProjectID}); err == nil {
 			out.DefaultRole = role.Key
@@ -711,6 +775,15 @@ func (s *Service) saveSAMLConnection(ctx context.Context, meta RequestMeta, acto
 	project, err := projectOf(ctx)
 	if err != nil {
 		return SAMLConnection{}, err
+	}
+	if id != nil && len(in.IDPCertificate) == 0 && in.IDPMetadataXML == "" {
+		// Not sent: keep the certificates the connection has.
+		if cur, err := s.q.GetSAMLConnection(ctx, dbgen.GetSAMLConnectionParams{ID: *id, ProjectID: project}); err == nil {
+			in.IDPCertificate = cur.IdpCertificates
+		}
+	}
+	if verr := s.checkSAMLOptions(ctx, project, &in); verr != nil {
+		return SAMLConnection{}, verr
 	}
 	roleID, err := s.checkSAMLInput(ctx, project, &in)
 	if err != nil {
@@ -752,7 +825,15 @@ func (s *Service) saveSAMLConnection(ctx context.Context, meta RequestMeta, acto
 			}
 			return fmt.Errorf("service: save domains: %w", err)
 		}
-		return nil
+		if err := t.q.SetSAMLConnectionOptions(ctx, dbgen.SetSAMLConnectionOptionsParams{ID: out.ID, ProjectID: project,
+			IdpInitiatedAppID: in.IDPInitiatedAppID, IdpInitiatedRedirectUri: in.IDPInitiatedRedirectURI, SignRequests: in.SignRequests, IdpSloUrl: in.IDPSLOURL}); err != nil {
+			return fmt.Errorf("service: save options: %w", err)
+		}
+		if err := s.ensureSPKey(ctx, t, out); err != nil {
+			return err
+		}
+		out, err = t.q.GetSAMLConnection(ctx, dbgen.GetSAMLConnectionParams{ID: out.ID, ProjectID: project})
+		return err
 	})
 	if err != nil {
 		return SAMLConnection{}, err

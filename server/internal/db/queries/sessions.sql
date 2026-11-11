@@ -174,3 +174,10 @@ LIMIT @lim;
 UPDATE sessions SET logout_attempts = logout_attempts + 1,
     logout_notified_at = CASE WHEN @done::bool THEN @now::timestamptz ELSE NULL END
 WHERE id = @id;
+
+-- name: RevokeUserFederatedSessions :many
+-- Single logout from an IdP: the user's sessions that began with a
+-- federated sign-in (SSO or social), not their password sessions.
+UPDATE sessions SET revoked_at = @now, revoked_reason = @reason
+WHERE user_id = @user_id AND project_id = @project_id AND revoked_at IS NULL AND amr[1] = 'fed'
+RETURNING id;

@@ -321,3 +321,13 @@ UPDATE apps SET subject_type = @subject_type, post_logout_redirect_uris = @post_
     backchannel_logout_uri = sqlc.narg('backchannel_logout_uri'), updated_at = @now
 WHERE id = @id AND project_id = @project_id AND type = 'oidc'
 RETURNING *;
+
+-- name: SetSAMLConnectionOptions :exec
+UPDATE saml_connections SET idp_initiated_app_id = sqlc.narg('idp_initiated_app_id'),
+    idp_initiated_redirect_uri = sqlc.narg('idp_initiated_redirect_uri'), sign_requests = @sign_requests,
+    idp_slo_url = sqlc.narg('idp_slo_url')
+WHERE id = @id AND project_id = @project_id;
+
+-- name: SetSAMLSPKey :exec
+UPDATE saml_connections SET sp_private_key_encrypted = @sp_private_key_encrypted, sp_certificate = @sp_certificate
+WHERE id = @id AND project_id = @project_id;

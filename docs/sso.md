@@ -86,9 +86,11 @@ The name the IdP sends replaces the user's display name at each sign-in.
 - **The IdP is trusted only for the connection's domains.** An assertion
   for `ceo@other-company.com` from Acme's IdP is refused. A domain belongs
   to at most one connection per project.
-- **SP-initiated only.** Every response must answer a sign-in that Og-Auth
-  started (`InResponseTo`), and each one is single use. Unsolicited
-  (IdP-initiated) and replayed responses are refused.
+- **SP-initiated by default.** A response must answer a sign-in that
+  Og-Auth started (`InResponseTo`), and each one is single use. A
+  connection can also accept IdP-initiated sign-in (below); a response to
+  someone's SP-initiated request still can't be passed off as unsolicited,
+  and each unsolicited assertion ID is accepted once.
 - **Signatures are required.** Each assertion or response must be signed
   with a configured certificate. Expired assertions, assertions not yet
   valid, assertions for another audience or recipient, and tampered ones
@@ -96,6 +98,46 @@ The name the IdP sends replaces the user's display name at each sign-in.
 - **Pinned libraries.** XML signature handling uses `gosaml2` v0.12.0 and
   `goxmldsig` v1.6.1, with every known advisory fixed. Their XML
   round-trip validation is on.
+
+## Sign-in from the IdP's dashboard (IdP-initiated)
+
+People who start from the IdP's app dashboard arrive with an unsolicited
+response. Accept those by naming the browser app they sign in to and the
+redirect URI they land on (`idp_initiated_app_id`,
+`idp_initiated_redirect_uri`, or "Sign-in started at the IdP" in the
+dashboard). Without these, unsolicited responses are refused. Each
+assertion is remembered until it expires, so a captured response can't be
+replayed.
+
+## Signed requests and encrypted assertions
+
+Each connection has its own SP key, shown as the SP certificate and
+published in its metadata (for signing and encryption):
+
+- **Encrypted assertions** are decrypted with it whenever the IdP sends
+  them (AES-GCM or AES-CBC, with RSA-OAEP or RSA 1.5 key transport). Give
+  the IdP the SP certificate, or the metadata URL, to turn encryption on.
+- **Signed AuthnRequests:** turn on `sign_requests` for IdPs that require
+  them. Requests are signed in the HTTP-Redirect query string with
+  RSA-SHA256.
+
+## Single logout
+
+When someone signs out at the IdP, it can post a signed `LogoutRequest` to
+the connection's single logout URL (`/saml/{id}/slo`, HTTP-POST binding,
+listed in the metadata). Their sessions that began with SSO or social
+sign-in end at once, and SDKs in strict mode hear about it within seconds;
+sessions they started with a password are left alone. With the IdP's
+logout URL set (`idp_slo_url`), a signed `LogoutResponse` goes back to it;
+otherwise the person sees a signed-out page. Only the HTTP-POST binding is
+supported for incoming logout requests, and Og-Auth doesn't start logout at
+the IdP when someone signs out of an app.
+
+## Certificates
+
+The connection shows the SHA-256 fingerprint of each IdP certificate in
+use. When editing, leave the certificate out to keep the current one; send
+a new list (up to five, for rotation) to replace it.
 
 ## Provisioning (SCIM 2.0)
 
