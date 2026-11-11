@@ -80,6 +80,8 @@ type Deps struct {
 	AllowPrivateWebhooks bool
 	// StreamInterval and StreamLag pace the SIEM export (AUD-4).
 	StreamInterval, StreamLag time.Duration
+	// Importer runs background user imports.
+	Importer Importer
 }
 
 // Runner owns the River client.
@@ -109,6 +111,7 @@ func New(deps Deps, work bool) (*Runner, error) {
 	river.AddWorker(workers, &maintenanceWorker{deps: deps})
 	river.AddWorker(workers, &dispatchWorker{deps: deps})
 	river.AddWorker(workers, &deliverWorker{deps: deps, client: webhook.NewClient(deps.AllowPrivateWebhooks, deliveryTimeout)})
+	river.AddWorker(workers, &importWorker{deps: deps})
 	river.AddWorker(workers, &streamWorker{deps: deps, client: webhook.NewClient(deps.AllowPrivateWebhooks, deliveryTimeout)})
 
 	cfg := &river.Config{Workers: workers, Logger: deps.Logger, JobTimeout: time.Minute}

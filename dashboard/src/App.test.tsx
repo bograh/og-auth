@@ -15,6 +15,8 @@ class FakeAdmin extends FakeOgAuth {
   scopes = ["users:read", "users:write", "users:actions", "sessions:read", "sessions:write", "apps:read", "audit:read", "orgs:read", "roles:read", "webhooks:read", "templates:read"];
   revoked: string[] = [];
   impersonations: Record<string, unknown>[] = [];
+  uploads: { type: string | null; body: string }[] = [];
+  importPolls = 0;
   apps = [
     { id: "app-spa", name: "Storefront", type: "spa", redirect_uris: ["https://shop.example/callback"], allowed_origins: [] },
     { id: "app-ios", name: "iOS", type: "native", redirect_uris: ["com.example:/cb"], allowed_origins: [] },
@@ -54,6 +56,18 @@ class FakeAdmin extends FakeOgAuth {
     if (method === "GET" && path === "/projects") return json(200, { data: this.projects });
     const current = this.projects.find((p) => p.id === project) ?? this.projects[0];
     if (method === "GET" && path === "/apps") return json(200, { data: this.apps });
+    if (method === "POST" && path === "/user-imports") {
+      this.uploads.push({ type: new Headers(init.headers).get("Content-Type"), body: "" });
+      const blob = init.body as Blob;
+      void blob.text().then((t) => (this.uploads[this.uploads.length - 1]!.body = t));
+      return json(202, { id: "imp-1", status: "queued", format: "csv", total: 3, processed: 0, created: 0, skipped: 0, failed: 0, errors: [] });
+    }
+    if (method === "GET" && path === "/user-imports/imp-1") {
+      this.importPolls++;
+      return this.importPolls < 2
+        ? json(200, { id: "imp-1", status: "running", total: 3, processed: 1, created: 1, skipped: 0, failed: 0, errors: [] })
+        : json(200, { id: "imp-1", status: "succeeded", total: 3, processed: 3, created: 1, skipped: 1, failed: 1, errors: [{ index: 2, email: "bad", message: "Invalid email address." }] });
+    }
     if (method === "POST" && path === "/users/u-1/impersonate") {
       const body = JSON.parse(String(init.body)) as Record<string, unknown>;
       this.impersonations.push(body);
@@ -181,6 +195,22 @@ test("support starts a session as the user and gets a one-time link for a browse
   await user.click(within(started).getByRole("button", { name: "End session now" }));
   await expect.poll(() => server.revoked).toEqual(["s-imp"]);
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+test("operators import a CSV of users and follow its progress", async () => {
+  server.cookie = true;
+  renderApp();
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Import" }));
+  const dialog = await screen.findByRole("dialog", { name: "Import users" });
+  const csv = new File(["email\nama@example.com\nkofi@example.com\nbad\n"], "users.csv", { type: "text/csv" });
+  await user.upload(within(dialog).getByLabelText("CSV file"), csv);
+  await user.click(within(dialog).getByRole("button", { name: "Start import" }));
+  expect(await within(dialog).findByText("Import finished.", {}, { timeout: 4000 })).toBeInTheDocument();
+  const failed = within(dialog).getByRole("table", { name: "Rows that failed" });
+  expect(within(failed).getByText("Invalid email address.")).toBeInTheDocument();
+  expect(within(failed).getByText("3")).toBeInTheDocument();
+  expect(server.uploads[0]).toEqual({ type: "text/csv", body: "email\nama@example.com\nkofi@example.com\nbad\n" });
 });
 
 test("native apps get tokens instead of a link, and operators without the scope see no button", async () => {

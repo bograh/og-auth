@@ -21,17 +21,19 @@ export const ALL_SCOPES = [
 
 /** Calls the Admin API with the operator's session. Throws OgAuthError on failure. */
 export function adminApi(client: OgAuthClient) {
-  return async function call<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+  return async function call<T>(path: string, init: { method?: string; body?: unknown; file?: { data: Blob; type: string } } = {}): Promise<T> {
     let res: Response;
     try {
       const headers: Record<string, string> = {};
       if (init.body !== undefined) headers["Content-Type"] = "application/json";
+      if (init.file) headers["Content-Type"] = init.file.type;
       const project = currentProject();
       if (project) headers["Og-Auth-Project"] = project;
+      const body = init.file ? init.file.data : init.body === undefined ? undefined : JSON.stringify(init.body);
       res = await client.fetch(`${client.issuer}/v1/admin${path}`, {
-        method: init.method ?? (init.body === undefined ? "GET" : "POST"),
+        method: init.method ?? (body === undefined ? "GET" : "POST"),
         headers,
-        ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+        ...(body === undefined ? {} : { body }),
       });
     } catch {
       throw new OgAuthError(0, "network_error", "Can’t reach the server. Check your connection and try again.");

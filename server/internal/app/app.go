@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 
@@ -188,8 +189,10 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger, opts Opti
 		work = false
 	}
 	templates := mail.NewTemplates(cfg.Email.TemplatesDir).WithStore(service.NewTemplateStore(dbgen.New(pool)))
+	importer := &lazyImporter{}
 	a.jobs, err = jobs.New(jobs.Deps{
-		Pool: pool, Logger: logger, Sealer: sealer, Sender: sender, Templates: templates,
+		Importer: importer,
+		Pool:     pool, Logger: logger, Sealer: sealer, Sender: sender, Templates: templates,
 		Keys: a.keys, KeyInterval: cfg.Tokens.KeyRotationInterval, Retention: dataRetention, JobMiddleware: tracing.JobMiddleware(), IPRetention: cfg.Geo.IPRetention,
 		AuditRetention: cfg.Audit.Retention, AllowPrivateWebhooks: cfg.Security.WebhookAllowPrivate,
 		StreamInterval: cfg.Audit.StreamInterval, StreamLag: cfg.Audit.StreamLag,
@@ -209,7 +212,7 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger, opts Opti
 	deps := service.Deps{
 		Config: cfg, Logger: logger, Pool: pool, Redis: a.redis, Hasher: hasher, Breach: breach,
 		Tokens: accesstoken.New(a.keys, cfg.Issuer(), opts.Now), Keys: a.keys, Sealer: sealer,
-		Limiter: ratelimit.New(a.redis, logger), SMS: smsSender, Email: a.jobs, Events: a.jobs, Webhooks: a.jobs, Templates: templates, Now: opts.Now, OAuth: opts.OAuth, Geo: a.geo,
+		Limiter: ratelimit.New(a.redis, logger), SMS: smsSender, Email: a.jobs, Events: a.jobs, Webhooks: a.jobs, Imports: a.jobs, Templates: templates, Now: opts.Now, OAuth: opts.OAuth, Geo: a.geo,
 	}
 	// The hub reads revocations from the service, and the service publishes
 	// to the hub.
@@ -218,6 +221,7 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger, opts Opti
 	deps.Hub = a.hub
 	a.service = service.New(deps)
 	source.svc = a.service
+	importer.svc = a.service
 
 	if !opts.SkipBootstrap {
 		if err := a.service.EnsureDashboardApp(ctx); err != nil {
@@ -228,6 +232,17 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger, opts Opti
 }
 
 type lazySource struct{ svc *service.Service }
+
+// lazyImporter lets the job runner, built before the service, call it.
+type lazyImporter struct{ svc *service.Service }
+
+func (l *lazyImporter) RunUserImport(ctx context.Context, id uuid.UUID) error {
+	return l.svc.RunUserImport(ctx, id)
+}
+
+func (l *lazyImporter) FailUserImport(ctx context.Context, id uuid.UUID) error {
+	return l.svc.FailUserImport(ctx, id)
+}
 
 func (l *lazySource) RevocationsSince(ctx context.Context, since time.Time) ([]revocation.Event, error) {
 	return l.svc.RevocationsSince(ctx, since)

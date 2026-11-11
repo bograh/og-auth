@@ -66,6 +66,8 @@ type Deps struct {
 	Templates *ogmail.Templates
 	// Webhooks schedules test events and replays.
 	Webhooks WebhookQueue
+	// Imports runs background user imports.
+	Imports ImportQueue
 	// OAuth overrides social provider endpoints by provider type (tests).
 	OAuth map[string]OAuthEndpoints
 	// Geo locates session IP addresses (SES-1); nil records no location.

@@ -367,6 +367,25 @@ type User struct {
 	OperatorRestricted bool
 }
 
+type UserImport struct {
+	ID         uuid.UUID
+	ProjectID  uuid.UUID
+	Status     string
+	Format     string
+	Total      int32
+	Processed  int32
+	Created    int32
+	Skipped    int32
+	Failed     int32
+	Errors     []byte
+	Payload    []byte
+	ActorType  string
+	ActorID    string
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+	FinishedAt *time.Time
+}
+
 type UserRole struct {
 	UserID    uuid.UUID
 	RoleID    uuid.UUID

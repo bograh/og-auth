@@ -81,9 +81,24 @@ Prometheus metrics are served at `/metrics` on `server.metrics_addr`
 
 ## Import and export
 
-- **Import** (`POST /v1/admin/users/import`): up to 1,000 users per
-  request. It keeps argon2id, bcrypt and scrypt hashes, and upgrades them
-  to argon2id at the user's next sign-in. Existing addresses are skipped.
+- **Import** keeps argon2id, bcrypt and scrypt hashes, and upgrades them
+  to argon2id at the user's next sign-in. Existing addresses are skipped,
+  never overwritten.
+  - **Small batches** (`POST /v1/admin/users/import`): up to 1,000 users
+    as JSON, imported within the request.
+  - **Large migrations** (`POST /v1/admin/user-imports`, or Users →
+    Import in the dashboard): up to 100,000 users as JSON or CSV,
+    imported by a background job. The file's shape is checked at once;
+    then follow `GET /v1/admin/user-imports/{id}` for progress and the
+    error report (the first 1,000 failed rows). The uploaded rows are
+    stored encrypted until the job finishes, then deleted. If a worker
+    stops, the job carries on from the last saved batch.
+  - **CSV columns:** `email` (required), `email_verified`,
+    `display_name`, `phone`, `locale`, `created_at` (RFC 3339),
+    `password_algorithm` with `password_hash`, and `public_metadata`,
+    `private_metadata` and `server_metadata` as JSON objects. A CSV export
+    can be imported as it is: its `id` and `status` columns are ignored,
+    and deleted users are reported and skipped.
 - **Export** (`GET /v1/admin/users/export?format=jsonl|csv`): streams
   every user, with no hashes or secrets. CSV cells are protected against
   formula injection.

@@ -6,6 +6,7 @@ import { adminApi, errorMessage, formatDate, timeAgo, type AdminUser, type Sessi
 import { href, navigate } from "../router";
 import { Badge, Button, Card, cell, ConfirmButton, Dialog, Empty, ErrorNote, PageHeader, StatusBadge, Table, TextField } from "../ui";
 import { useCan } from "../scopes";
+import { ImportUsersButton } from "./ImportUsers";
 import { SupportSessionButton } from "./SupportSession";
 
 function useDebounced<T>(value: T, ms: number): T {
@@ -71,6 +72,7 @@ function NewUserDialog({ open, onClose }: { open: boolean; onClose: () => void }
 
 export function UsersPage() {
   const api = adminApi(useOgAuth());
+  const can = useCan();
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
   const [creating, setCreating] = useState(false);
@@ -99,9 +101,12 @@ export function UsersPage() {
         title="Users"
         description="Everyone who can sign in to your apps."
         actions={
-          <Button variant="primary" onClick={() => setCreating(true)}>
-            New user
-          </Button>
+          <div className="flex gap-2">
+            {can("users:write") && <ImportUsersButton />}
+            <Button variant="primary" onClick={() => setCreating(true)}>
+              New user
+            </Button>
+          </div>
         }
       />
       <div className="mb-4 flex flex-wrap gap-3">

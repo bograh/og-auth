@@ -34,16 +34,6 @@ Severity:
 - **Next steps:** Engage an external tester against a staging deployment
   built from the v1.0 release candidate. Fix and retest findings before GA.
 
-### GAP-014: Import is JSON only and synchronous
-
-- **Severity:** Low
-- **PRD:** ADM bulk import (CSV/JSON).
-- **Status:** `POST /v1/admin/users/import` takes up to 1,000 users as JSON
-  and finishes inside the request. There is no CSV import, and no progress
-  tracking for larger migrations.
-- **Next steps:** Accept CSV, and run large imports as a River job with a
-  status endpoint and a per-row error report.
-
 ### GAP-016: No documentation site
 
 - **Severity:** Low
@@ -270,6 +260,16 @@ Severity:
   need per-project issuers (GAP-022).
 
 ## Closed
+
+### GAP-014: Import is JSON only and synchronous
+
+Closed in the Low-gaps work. `POST /v1/admin/user-imports` takes up to
+100,000 users as JSON or CSV, checks the file at once, and imports the rows
+in a River job that saves progress every 200 rows and resumes after a
+crash. `GET /v1/admin/user-imports/{id}` reports progress and the first
+1,000 failed rows. Uploaded rows are sealed with the master key until the
+job finishes. The dashboard's Users page has an Import dialog. See
+[operations.md](operations.md).
 
 ### GAP-011: Email goes through SMTP only
 

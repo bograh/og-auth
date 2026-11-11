@@ -1532,6 +1532,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/user-imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List recent imports
+         * @description The project's 20 most recent background imports, without their error reports.
+         */
+        get: operations["adminListUserImports"];
+        put?: never;
+        /**
+         * Start a background import
+         * @description Imports up to 100,000 users in the background (USR-7). Send the
+         *     same JSON as the synchronous import, or a CSV file with a header
+         *     row. CSV columns: `email` (required), `email_verified`,
+         *     `display_name`, `phone`, `locale`, `created_at` (RFC 3339),
+         *     `password_algorithm` and `password_hash` (together),
+         *     `public_metadata`, `private_metadata` and `server_metadata` (JSON
+         *     objects). The `id` and `status` columns of a CSV export are ignored;
+         *     rows with a `deleted_at` are reported and skipped. An unknown column
+         *     refuses the whole file. Rows that can't be read are in the error
+         *     report from the start. Existing addresses are skipped, never
+         *     overwritten. Follow progress with the returned import's ID.
+         */
+        post: operations["adminStartUserImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/user-imports/{import_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get an import's progress */
+        get: operations["adminGetUserImport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/users/export": {
         parameters: {
             query?: never;
@@ -3589,6 +3640,31 @@ export interface components {
                 email?: string;
                 message: string;
             }[];
+        };
+        UserImport: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            status: "queued" | "running" | "succeeded" | "failed";
+            /** @enum {string} */
+            format: "json" | "csv";
+            /** @description Rows in the upload. */
+            total: number;
+            processed: number;
+            created: number;
+            /** @description Addresses that already had an account. */
+            skipped: number;
+            failed: number;
+            /** @description The first 1,000 rows that failed; `index` is the row's position (0 is the first user). */
+            errors?: {
+                index: number;
+                email?: string;
+                message: string;
+            }[];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            finished_at?: string;
         };
         /** @description Profile, sign-in methods, sessions, second factors (no secrets), organizations and audit events. */
         PersonalData: {
@@ -6453,6 +6529,105 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             422: components["responses"]["Unprocessable"];
+        };
+    };
+    adminListUserImports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Imports, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["UserImport"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    adminStartUserImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    users: components["schemas"]["ImportUser"][];
+                };
+                "text/csv": string;
+            };
+        };
+        responses: {
+            /** @description The import is queued. */
+            202: {
+                headers: {
+                    Location: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserImport"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description The upload is larger than 64 MiB. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Send application/json or text/csv. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    adminGetUserImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                import_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The import, with its error report (at most 1,000 rows). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserImport"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     adminExportUsers: {

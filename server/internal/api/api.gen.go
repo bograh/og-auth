@@ -341,22 +341,22 @@ func (e CheckStatus) Valid() bool {
 
 // Defines values for DeliveryStatus.
 const (
-	Dead      DeliveryStatus = "dead"
-	Failed    DeliveryStatus = "failed"
-	Pending   DeliveryStatus = "pending"
-	Succeeded DeliveryStatus = "succeeded"
+	DeliveryStatusDead      DeliveryStatus = "dead"
+	DeliveryStatusFailed    DeliveryStatus = "failed"
+	DeliveryStatusPending   DeliveryStatus = "pending"
+	DeliveryStatusSucceeded DeliveryStatus = "succeeded"
 )
 
 // Valid indicates whether the value is a known member of the DeliveryStatus enum.
 func (e DeliveryStatus) Valid() bool {
 	switch e {
-	case Dead:
+	case DeliveryStatusDead:
 		return true
-	case Failed:
+	case DeliveryStatusFailed:
 		return true
-	case Pending:
+	case DeliveryStatusPending:
 		return true
-	case Succeeded:
+	case DeliveryStatusSucceeded:
 		return true
 	default:
 		return false
@@ -786,6 +786,48 @@ func (e SigningKeyStatus) Valid() bool {
 	}
 }
 
+// Defines values for UserImportFormat.
+const (
+	UserImportFormatCsv  UserImportFormat = "csv"
+	UserImportFormatJson UserImportFormat = "json"
+)
+
+// Valid indicates whether the value is a known member of the UserImportFormat enum.
+func (e UserImportFormat) Valid() bool {
+	switch e {
+	case UserImportFormatCsv:
+		return true
+	case UserImportFormatJson:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for UserImportStatus.
+const (
+	UserImportStatusFailed    UserImportStatus = "failed"
+	UserImportStatusQueued    UserImportStatus = "queued"
+	UserImportStatusRunning   UserImportStatus = "running"
+	UserImportStatusSucceeded UserImportStatus = "succeeded"
+)
+
+// Valid indicates whether the value is a known member of the UserImportStatus enum.
+func (e UserImportStatus) Valid() bool {
+	switch e {
+	case UserImportStatusFailed:
+		return true
+	case UserImportStatusQueued:
+		return true
+	case UserImportStatusRunning:
+		return true
+	case UserImportStatusSucceeded:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for UserStatus.
 const (
 	UserStatusActive     UserStatus = "active"
@@ -815,16 +857,16 @@ func (e UserStatus) Valid() bool {
 
 // Defines values for AdminExportUsersParamsFormat.
 const (
-	Csv   AdminExportUsersParamsFormat = "csv"
-	Jsonl AdminExportUsersParamsFormat = "jsonl"
+	AdminExportUsersParamsFormatCsv   AdminExportUsersParamsFormat = "csv"
+	AdminExportUsersParamsFormatJsonl AdminExportUsersParamsFormat = "jsonl"
 )
 
 // Valid indicates whether the value is a known member of the AdminExportUsersParamsFormat enum.
 func (e AdminExportUsersParamsFormat) Valid() bool {
 	switch e {
-	case Csv:
+	case AdminExportUsersParamsFormatCsv:
 		return true
-	case Jsonl:
+	case AdminExportUsersParamsFormatJsonl:
 		return true
 	default:
 		return false
@@ -2439,6 +2481,37 @@ type User struct {
 	Status         UserStatus `json:"status"`
 }
 
+// UserImport defines model for UserImport.
+type UserImport struct {
+	Created   int       `json:"created"`
+	CreatedAt time.Time `json:"created_at"`
+
+	// Errors The first 1,000 rows that failed; `index` is the row's position (0 is the first user).
+	Errors *[]struct {
+		Email   *string `json:"email,omitempty"`
+		Index   int     `json:"index"`
+		Message string  `json:"message"`
+	} `json:"errors,omitempty"`
+	Failed     int                `json:"failed"`
+	FinishedAt *time.Time         `json:"finished_at,omitempty"`
+	Format     UserImportFormat   `json:"format"`
+	Id         openapi_types.UUID `json:"id"`
+	Processed  int                `json:"processed"`
+
+	// Skipped Addresses that already had an account.
+	Skipped int              `json:"skipped"`
+	Status  UserImportStatus `json:"status"`
+
+	// Total Rows in the upload.
+	Total int `json:"total"`
+}
+
+// UserImportFormat defines model for UserImport.Format.
+type UserImportFormat string
+
+// UserImportStatus defines model for UserImport.Status.
+type UserImportStatus string
+
 // UserRevocation Reject every token for `user_id` issued before `tokens_valid_after`.
 type UserRevocation struct {
 	TokensValidAfter time.Time          `json:"tokens_valid_after"`
@@ -2678,6 +2751,11 @@ type AdminCreateProviderParams struct {
 	// IdempotencyKey Unique value per logical request. Retrying with the same key returns
 	// the original result instead of creating a duplicate.
 	IdempotencyKey *IdempotencyKey `json:"Idempotency-Key,omitempty"`
+}
+
+// AdminStartUserImportJSONBody defines parameters for AdminStartUserImport.
+type AdminStartUserImportJSONBody struct {
+	Users []ImportUser `json:"users"`
 }
 
 // AdminListUsersParams defines parameters for AdminListUsers.
@@ -2949,6 +3027,9 @@ type AdminCreateSAMLConnectionJSONRequestBody = SAMLConnectionInput
 
 // AdminUpdateSAMLConnectionJSONRequestBody defines body for AdminUpdateSAMLConnection for application/json ContentType.
 type AdminUpdateSAMLConnectionJSONRequestBody = SAMLConnectionInput
+
+// AdminStartUserImportJSONRequestBody defines body for AdminStartUserImport for application/json ContentType.
+type AdminStartUserImportJSONRequestBody AdminStartUserImportJSONBody
 
 // AdminCreateUserJSONRequestBody defines body for AdminCreateUser for application/json ContentType.
 type AdminCreateUserJSONRequestBody = AdminCreateUserRequest
@@ -4157,6 +4238,15 @@ type ServerInterface interface {
 	// AdminIssueSCIMToken Issue a SCIM token
 	// (POST /v1/admin/sso/connections/{connection_id}/scim-token)
 	AdminIssueSCIMToken(w http.ResponseWriter, r *http.Request, connectionId ConnectionId)
+	// AdminListUserImports List recent imports
+	// (GET /v1/admin/user-imports)
+	AdminListUserImports(w http.ResponseWriter, r *http.Request)
+	// AdminStartUserImport Start a background import
+	// (POST /v1/admin/user-imports)
+	AdminStartUserImport(w http.ResponseWriter, r *http.Request)
+	// AdminGetUserImport Get an import's progress
+	// (GET /v1/admin/user-imports/{import_id})
+	AdminGetUserImport(w http.ResponseWriter, r *http.Request, importId openapi_types.UUID)
 	// AdminListUsers List and search users
 	// (GET /v1/admin/users)
 	AdminListUsers(w http.ResponseWriter, r *http.Request, params AdminListUsersParams)
@@ -4973,6 +5063,24 @@ func (_ Unimplemented) AdminDisableSCIM(w http.ResponseWriter, r *http.Request, 
 // AdminIssueSCIMToken Issue a SCIM token
 // (POST /v1/admin/sso/connections/{connection_id}/scim-token)
 func (_ Unimplemented) AdminIssueSCIMToken(w http.ResponseWriter, r *http.Request, connectionId ConnectionId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminListUserImports List recent imports
+// (GET /v1/admin/user-imports)
+func (_ Unimplemented) AdminListUserImports(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminStartUserImport Start a background import
+// (POST /v1/admin/user-imports)
+func (_ Unimplemented) AdminStartUserImport(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminGetUserImport Get an import's progress
+// (GET /v1/admin/user-imports/{import_id})
+func (_ Unimplemented) AdminGetUserImport(w http.ResponseWriter, r *http.Request, importId openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -7896,6 +8004,60 @@ func (siw *ServerInterfaceWrapper) AdminIssueSCIMToken(w http.ResponseWriter, r 
 	handler.ServeHTTP(w, r)
 }
 
+// AdminListUserImports operation middleware
+func (siw *ServerInterfaceWrapper) AdminListUserImports(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminListUserImports(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminStartUserImport operation middleware
+func (siw *ServerInterfaceWrapper) AdminStartUserImport(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminStartUserImport(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminGetUserImport operation middleware
+func (siw *ServerInterfaceWrapper) AdminGetUserImport(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "import_id" -------------
+	var importId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "import_id", chi.URLParam(r, "import_id"), &importId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "import_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminGetUserImport(w, r, importId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // AdminListUsers operation middleware
 func (siw *ServerInterfaceWrapper) AdminListUsers(w http.ResponseWriter, r *http.Request) {
 
@@ -10275,6 +10437,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/admin/users/import", wrapper.AdminImportUsers)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/admin/user-imports", wrapper.AdminListUserImports)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/admin/user-imports", wrapper.AdminStartUserImport)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/admin/user-imports/{import_id}", wrapper.AdminGetUserImport)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/admin/users/export", wrapper.AdminExportUsers)

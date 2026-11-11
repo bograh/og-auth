@@ -60,77 +60,90 @@ func (s *Service) AdminImportUsers(ctx context.Context, meta RequestMeta, actor 
 		return nil, validationError(FieldError{Field: "users", Message: fmt.Sprintf("Send between 1 and %d users per request.", MaxImportBatch)})
 	}
 	res := &ImportResult{Errors: []ImportError{}}
-	fail := func(i int, email, msg string) {
-		res.Errors = append(res.Errors, ImportError{Index: i, Email: email, Message: msg})
-	}
-
 	for i, row := range rows {
-		email, ok := normalizeEmail(row.Email)
-		if !ok {
-			fail(i, row.Email, "Invalid email address.")
-			continue
-		}
-		in := AdminUserInput{PublicMetadata: row.PublicMetadata, PrivateMetadata: row.PrivateMetadata, ServerMetadata: row.ServerMetadata}
-		if verr := in.validate(); verr != nil {
-			fail(i, email, verr.Fields[0].Field+": "+verr.Fields[0].Message)
-			continue
-		}
-		var hashAlg string
-		if row.PasswordHash != nil {
-			var err error
-			if hashAlg, err = password.ValidateImported(row.PasswordHash.Algorithm, row.PasswordHash.Hash); err != nil {
-				fail(i, email, err.Error())
-				continue
-			}
-		}
-		err := s.inTx(ctx, func(t *txScope) error {
-			if _, err := t.q.GetLiveUserByEmail(ctx, dbgen.GetLiveUserByEmailParams{Email: email, ProjectID: mustProject(ctx)}); err == nil {
-				res.Skipped++
-				return nil
-			} else if !notFound(err) {
-				return err
-			}
-			now := s.now()
-			createdAt := now
-			if row.CreatedAt != nil && row.CreatedAt.Before(now) {
-				createdAt = row.CreatedAt.UTC().Truncate(time.Microsecond)
-			}
-			params := dbgen.CreateUserParams{ProjectID: mustProject(ctx),
-				ID: newID(), Email: email, Status: statusUnverified, Now: createdAt,
-				DisplayName: row.DisplayName, Phone: row.Phone, Locale: row.Locale,
-				PublicMetadata: orEmptyObject(row.PublicMetadata), PrivateMetadata: orEmptyObject(row.PrivateMetadata), ServerMetadata: orEmptyObject(row.ServerMetadata),
-			}
-			if row.EmailVerified {
-				params.Status, params.EmailVerifiedAt = statusActive, &now
-			}
-			user, err := t.q.CreateUser(ctx, params)
-			if err != nil {
-				return err
-			}
-			if row.PasswordHash != nil {
-				if _, err := t.q.CreateIdentity(ctx, dbgen.CreateIdentityParams{ProjectID: mustProject(ctx),
-					ID: newID(), UserID: user.ID, Provider: providerPassword, ProviderSubject: user.ID.String(),
-					ProviderEmail: &email, RawProfile: []byte("{}"), Now: now,
-				}); err != nil {
-					return err
-				}
-				if err := t.q.ImportPasswordCredential(ctx, dbgen.ImportPasswordCredentialParams{UserID: user.ID, Hash: row.PasswordHash.Hash, Algorithm: hashAlg, Now: now}); err != nil {
-					return err
-				}
-			}
-			t.emit(ctx, EventUserCreated, userPayload(user))
-			res.Created++
-			return nil
-		})
-		if isUniqueViolation(err) {
-			res.Skipped++
-		} else if err != nil {
-			return nil, fmt.Errorf("service: import row %d: %w", i, err)
+		if err := s.importRow(ctx, i, row, res); err != nil {
+			return nil, err
 		}
 	}
 	s.audit(ctx, meta, auditEntry{Actor: actor, Action: "user.imported", Details: map[string]any{
 		"created": res.Created, "skipped": res.Skipped, "failed": len(res.Errors)}})
 	return res, nil
+}
+
+// importRow imports one row, counting the outcome in res. Only database
+// failures are returned; a bad row is reported in res.Errors.
+func (s *Service) importRow(ctx context.Context, i int, row ImportUser, res *ImportResult) error {
+	fail := func(email, msg string) {
+		res.Errors = append(res.Errors, ImportError{Index: i, Email: email, Message: msg})
+	}
+	email, ok := normalizeEmail(row.Email)
+	if !ok {
+		fail(row.Email, "Invalid email address.")
+		return nil
+	}
+	for _, m := range []*json.RawMessage{&row.PublicMetadata, &row.PrivateMetadata, &row.ServerMetadata} {
+		if string(*m) == "null" {
+			*m = nil
+		}
+	}
+	in := AdminUserInput{PublicMetadata: row.PublicMetadata, PrivateMetadata: row.PrivateMetadata, ServerMetadata: row.ServerMetadata}
+	if verr := in.validate(); verr != nil {
+		fail(email, verr.Fields[0].Field+": "+verr.Fields[0].Message)
+		return nil
+	}
+	var hashAlg string
+	if row.PasswordHash != nil {
+		var err error
+		if hashAlg, err = password.ValidateImported(row.PasswordHash.Algorithm, row.PasswordHash.Hash); err != nil {
+			fail(email, err.Error())
+			return nil
+		}
+	}
+	err := s.inTx(ctx, func(t *txScope) error {
+		if _, err := t.q.GetLiveUserByEmail(ctx, dbgen.GetLiveUserByEmailParams{Email: email, ProjectID: mustProject(ctx)}); err == nil {
+			res.Skipped++
+			return nil
+		} else if !notFound(err) {
+			return err
+		}
+		now := s.now()
+		createdAt := now
+		if row.CreatedAt != nil && row.CreatedAt.Before(now) {
+			createdAt = row.CreatedAt.UTC().Truncate(time.Microsecond)
+		}
+		params := dbgen.CreateUserParams{ProjectID: mustProject(ctx),
+			ID: newID(), Email: email, Status: statusUnverified, Now: createdAt,
+			DisplayName: row.DisplayName, Phone: row.Phone, Locale: row.Locale,
+			PublicMetadata: orEmptyObject(row.PublicMetadata), PrivateMetadata: orEmptyObject(row.PrivateMetadata), ServerMetadata: orEmptyObject(row.ServerMetadata),
+		}
+		if row.EmailVerified {
+			params.Status, params.EmailVerifiedAt = statusActive, &now
+		}
+		user, err := t.q.CreateUser(ctx, params)
+		if err != nil {
+			return err
+		}
+		if row.PasswordHash != nil {
+			if _, err := t.q.CreateIdentity(ctx, dbgen.CreateIdentityParams{ProjectID: mustProject(ctx),
+				ID: newID(), UserID: user.ID, Provider: providerPassword, ProviderSubject: user.ID.String(),
+				ProviderEmail: &email, RawProfile: []byte("{}"), Now: now,
+			}); err != nil {
+				return err
+			}
+			if err := t.q.ImportPasswordCredential(ctx, dbgen.ImportPasswordCredentialParams{UserID: user.ID, Hash: row.PasswordHash.Hash, Algorithm: hashAlg, Now: now}); err != nil {
+				return err
+			}
+		}
+		t.emit(ctx, EventUserCreated, userPayload(user))
+		res.Created++
+		return nil
+	})
+	if isUniqueViolation(err) {
+		res.Skipped++
+	} else if err != nil {
+		return fmt.Errorf("service: import row %d: %w", i, err)
+	}
+	return nil
 }
 
 // ExportUser is one user in a bulk export (USR-8). Password hashes and

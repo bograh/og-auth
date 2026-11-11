@@ -3,6 +3,8 @@ package httpapi
 import (
 	"encoding/csv"
 	"encoding/json"
+	"errors"
+	"mime"
 	"net/http"
 	"strconv"
 	"strings"
@@ -230,7 +232,7 @@ func (s *Server) AdminExportUsers(w http.ResponseWriter, r *http.Request, params
 	}
 	rc := http.NewResponseController(w)
 	_ = rc.SetWriteDeadline(time.Time{}) // large exports outlast the usual write timeout
-	asCSV := params.Format != nil && *params.Format == api.Csv
+	asCSV := params.Format != nil && *params.Format == api.AdminExportUsersParamsFormatCsv
 	if asCSV {
 		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 		w.Header().Set("Content-Disposition", `attachment; filename="users.csv"`)
@@ -1004,4 +1006,84 @@ func (s *Server) AdminPreviewEmailTemplate(w http.ResponseWriter, r *http.Reques
 		out.Html = &msg.HTML
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// AdminStartUserImport handles POST /v1/admin/user-imports.
+func (s *Server) AdminStartUserImport(w http.ResponseWriter, r *http.Request) {
+	a, ok := s.admin(w, r, service.ScopeUsersWrite)
+	if !ok {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<20)
+	mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	var (
+		rows   []service.ImportUser
+		errs   []service.ImportError
+		format = "json"
+	)
+	switch mt {
+	case "text/csv":
+		format = "csv"
+		var err error
+		rows, errs, err = service.ParseImportCSV(r.Body)
+		var (
+			tooBig *http.MaxBytesError
+			svcErr *service.Error
+		)
+		switch {
+		case errors.As(err, &tooBig):
+			writeProblem(w, r, http.StatusRequestEntityTooLarge, "request_too_large", "The upload is larger than 64 MiB.")
+			return
+		case errors.As(err, &svcErr):
+			s.fail(w, r, err)
+			return
+		case err != nil:
+			writeProblem(w, r, http.StatusBadRequest, "invalid_request", "The upload couldn't be read.")
+			return
+		}
+	case "application/json", "":
+		var req struct {
+			Users []service.ImportUser `json:"users"`
+		}
+		if !s.decode(w, r, &req) {
+			return
+		}
+		rows = req.Users
+	default:
+		writeProblem(w, r, http.StatusUnsupportedMediaType, "unsupported_media_type", "Send application/json or text/csv.")
+		return
+	}
+	imp, err := s.deps.Service.StartUserImport(r.Context(), s.meta(r), a.Actor, format, rows, errs)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	w.Header().Set("Location", "/v1/admin/user-imports/"+imp.ID.String())
+	writeJSON(w, http.StatusAccepted, imp)
+}
+
+// AdminListUserImports handles GET /v1/admin/user-imports.
+func (s *Server) AdminListUserImports(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.admin(w, r, service.ScopeUsersRead); !ok {
+		return
+	}
+	list, err := s.deps.Service.ListUserImports(r.Context())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": list})
+}
+
+// AdminGetUserImport handles GET /v1/admin/user-imports/{import_id}.
+func (s *Server) AdminGetUserImport(w http.ResponseWriter, r *http.Request, id uuid.UUID) {
+	if _, ok := s.admin(w, r, service.ScopeUsersRead); !ok {
+		return
+	}
+	imp, err := s.deps.Service.GetUserImport(r.Context(), id)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, imp)
 }

@@ -1871,6 +1871,105 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/Unprocessable" }
 
+  /v1/admin/user-imports:
+    post:
+      tags: [admin-users]
+      operationId: adminStartUserImport
+      summary: Start a background import
+      description: |
+        Imports up to 100,000 users in the background (USR-7). Send the
+        same JSON as the synchronous import, or a CSV file with a header
+        row. CSV columns: `email` (required), `email_verified`,
+        `display_name`, `phone`, `locale`, `created_at` (RFC 3339),
+        `password_algorithm` and `password_hash` (together),
+        `public_metadata`, `private_metadata` and `server_metadata` (JSON
+        objects). The `id` and `status` columns of a CSV export are ignored;
+        rows with a `deleted_at` are reported and skipped. An unknown column
+        refuses the whole file. Rows that can't be read are in the error
+        report from the start. Existing addresses are skipped, never
+        overwritten. Follow progress with the returned import's ID.
+      security: *adminSecurity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [users]
+              properties:
+                users:
+                  type: array
+                  minItems: 1
+                  maxItems: 100000
+                  items: { $ref: "#/components/schemas/ImportUser" }
+          text/csv:
+            schema: { type: string }
+      responses:
+        "202":
+          description: The import is queued.
+          headers:
+            Location:
+              required: true
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserImport" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "413":
+          description: The upload is larger than 64 MiB.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "415":
+          description: Send application/json or text/csv.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+    get:
+      tags: [admin-users]
+      operationId: adminListUserImports
+      summary: List recent imports
+      description: The project's 20 most recent background imports, without their error reports.
+      security: *adminSecurity
+      responses:
+        "200":
+          description: Imports, newest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/UserImport" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/admin/user-imports/{import_id}:
+    get:
+      tags: [admin-users]
+      operationId: adminGetUserImport
+      summary: Get an import's progress
+      security: *adminSecurity
+      parameters:
+        - name: import_id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: The import, with its error report (at most 1,000 rows).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserImport" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /v1/admin/users/export:
     get:
       tags: [admin-users]
@@ -4891,6 +4990,30 @@ components:
               index: { type: integer }
               email: { type: string }
               message: { type: string }
+    UserImport:
+      type: object
+      required: [id, status, format, total, processed, created, skipped, failed, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [queued, running, succeeded, failed] }
+        format: { type: string, enum: [json, csv] }
+        total: { type: integer, description: Rows in the upload. }
+        processed: { type: integer }
+        created: { type: integer }
+        skipped: { type: integer, description: Addresses that already had an account. }
+        failed: { type: integer }
+        errors:
+          type: array
+          description: The first 1,000 rows that failed; `index` is the row's position (0 is the first user).
+          items:
+            type: object
+            required: [index, message]
+            properties:
+              index: { type: integer }
+              email: { type: string }
+              message: { type: string }
+        created_at: { type: string, format: date-time }
+        finished_at: { type: string, format: date-time }
     PersonalData:
       type: object
       additionalProperties: true
