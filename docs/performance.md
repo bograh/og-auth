@@ -68,4 +68,6 @@ concurrently through a two-connection pool.
 ## Micro-benchmarks
 
 Token verification in the Go SDK is covered by `go test -bench` in
-`sdks/go`. See GAP-001 for the cold-cache case.
+`sdks/go`. A new token costs the Ed25519 check (`BenchmarkSignatureOnly`,
+70–110 µs on the laptop above) plus a few microseconds; see
+[sdk-go.md](sdk-go.md#performance).

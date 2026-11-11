@@ -12,18 +12,6 @@ Severity:
 
 ## Open
 
-### GAP-001: Cold token verification is slower than the PRD target
-
-- **Severity:** Low
-- **PRD:** §9.1, local token verification in the Go SDK under 50 µs p99.
-- **Status:** A token the verifier has not seen before takes about 100 µs
-  on a development laptop (WSL2): an Ed25519 check plus JSON parsing. A
-  repeat token takes about 3 µs, because the signature result is cached.
-- **Next steps:** Benchmark on the reference 4-vCPU server before
-  optimising. Candidates are hand-rolled claim parsing instead of
-  `encoding/json`, and fewer allocations. Add a CI benchmark guard once
-  the numbers are stable.
-
 ### GAP-004: External penetration test not done
 
 - **Severity:** High (a release requirement, not a code gap)
@@ -61,6 +49,9 @@ Severity:
      few seconds, and fold the MFA-policy check into another query.
   3. Measure admin user search with 1M users (needs a bulk seed like the
      runner's).
+  4. Run the Go SDK's `BenchmarkVerifyUncached` and
+     `BenchmarkSignatureOnly` there, to check the < 50 µs cold-verify
+     target (GAP-001 showed it is the CPU's Ed25519 speed).
 
 ### GAP-019: Next.js tested against mocks only
 
@@ -260,6 +251,16 @@ Severity:
   need per-project issuers (GAP-022).
 
 ## Closed
+
+### GAP-001: Cold token verification is slower than the PRD target
+
+Closed in the Low-gaps work by measurement. Profiling showed over 90% of a
+cold verification is the Ed25519 check in Go's standard library; parsing
+and claim checks add a few microseconds, so hand-rolled parsing would not
+help. `BenchmarkSignatureOnly` now shows the floor next to
+`BenchmarkVerifyUncached`, and an allocation test guards the SDK's own
+overhead in CI. Whether the reference server meets < 50 µs is part of
+GAP-018's reference run.
 
 ### GAP-014: Import is JSON only and synchronous
 

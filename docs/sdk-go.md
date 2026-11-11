@@ -152,11 +152,14 @@ On a laptop (go test -bench):
 | | Time per verification |
 |---|---|
 | Repeat token (signature cached) | ~3 µs |
-| New token (EdDSA signature check) | ~100 µs |
+| New token (EdDSA signature check) | ~70–120 µs |
+| The Ed25519 check alone (`BenchmarkSignatureOnly`) | ~70–110 µs |
 
-The PRD target is < 50 µs p99. Busy APIs see mostly repeat tokens, but a
-cold token is slower than the target on this hardware. This is tracked as a
-known gap.
+Nearly all of a new token's time is the Ed25519 signature check in Go's
+standard library; parsing and the claim checks add a few microseconds and
+17 allocations (a test keeps it under 20). So the PRD's < 50 µs target
+depends on the CPU: compare `BenchmarkSignatureOnly` on your servers. Busy
+APIs mostly see repeat tokens, which are cached.
 
 ## Machine tokens
 

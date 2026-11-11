@@ -617,6 +617,53 @@ func BenchmarkVerifyUncached(b *testing.B) {
 	}
 }
 
+// BenchmarkSignatureOnly is the Ed25519 check alone on a realistic token:
+// the floor for BenchmarkVerifyUncached. The difference between the two is
+// what the SDK adds (parsing, claim checks, caching), a few microseconds;
+// the rest depends on the CPU (GAP-001).
+func BenchmarkSignatureOnly(b *testing.B) {
+	f := newFakeAuth(b)
+	token := f.sign(f.spec())
+	i := strings.LastIndexByte(token, '.')
+	signed := []byte(token[:i])
+	sig, _ := b64.DecodeString(token[i+1:])
+	pub := f.edPriv.Public().(ed25519.PublicKey)
+	for b.Loop() {
+		if !ed25519.Verify(pub, signed, sig) {
+			b.Fatal("bad signature")
+		}
+	}
+}
+
+// The uncached path's allocations are a stable proxy for its overhead,
+// unlike timings on shared CI machines.
+func TestVerifyAllocations(t *testing.T) {
+	f := newFakeAuth(t)
+	v, err := NewVerifier(context.Background(), Config{Issuer: f.srv.URL, Audience: testAudience})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v.Close()
+	token := f.sign(f.spec())
+	ctx := context.Background()
+	uncached := testing.AllocsPerRun(200, func() {
+		v.mu.Lock()
+		clear(v.verified)
+		v.mu.Unlock()
+		if _, err := v.Verify(ctx, token); err != nil {
+			t.Fatal(err)
+		}
+	})
+	cached := testing.AllocsPerRun(200, func() {
+		if _, err := v.Verify(ctx, token); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if uncached > 20 || cached > 4 {
+		t.Fatalf("allocations per verify: uncached %.0f (max 20), cached %.0f (max 4)", uncached, cached)
+	}
+}
+
 // flipByte changes one decoded byte of a base64url segment. Editing the
 // encoded text directly can decode to the same bytes (padding bits).
 func flipByte(segment string) string {
