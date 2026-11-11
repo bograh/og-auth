@@ -120,6 +120,14 @@ proxy, so all users share one rate-limit bucket.
 | `webauthn.rp_id` | public URL host | Passkey relying-party ID: a domain shared by the server and your apps (e.g. `example.com`) |
 | `webauthn.rp_name` | `Og-Auth` | Name the browser shows when creating a passkey |
 
+## Audit streaming
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `audit.stream_interval` | `30s` | How often sinks are sent new events |
+| `audit.stream_lag` | `30s` | How old an event must be before it's sent |
+| `audit.s3_instance_credentials` | `false` | Let S3 sinks without keys use the server's own AWS credentials. See [audit-streaming.md](audit-streaming.md). |
+
 ## SMS (one-time sign-in codes)
 
 | Setting | Default | Meaning |

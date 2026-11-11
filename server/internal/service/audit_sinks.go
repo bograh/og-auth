@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"regexp"
 	"strings"
 
 	"github.com/google/uuid"
@@ -20,12 +21,16 @@ import (
 
 // AuditSinkInput creates a sink.
 type AuditSinkInput struct {
-	Name string
-	Kind string // http or s3
-	HTTP siem.HTTPConfig
-	S3   siem.S3Config
+	Name    string
+	Kind    string // http, s3, splunk or datadog
+	HTTP    siem.HTTPConfig
+	S3      siem.S3Config
+	Splunk  siem.SplunkConfig
+	Datadog siem.DatadogConfig
 	// SecretAccessKey is the S3 secret; HTTP sinks get a signing secret.
 	SecretAccessKey string
+	// Token is the Splunk HEC token or the Datadog API key.
+	Token string
 	// FromBeginning also sends events already in the log; otherwise the
 	// sink starts with events from now on.
 	FromBeginning bool
@@ -69,16 +74,43 @@ func (s *Service) AdminCreateAuditSink(ctx context.Context, meta RequestMeta, ac
 		if verr := s.checkSinkURL("endpoint", in.S3.Endpoint); verr != nil {
 			return dbgen.AuditSink{}, "", verr
 		}
-		if in.S3.Bucket == "" || in.S3.AccessKeyID == "" || in.SecretAccessKey == "" {
-			return dbgen.AuditSink{}, "", validationError(FieldError{Field: "bucket", Message: "Bucket, access key ID and secret access key are required."})
+		keyless := in.S3.AccessKeyID == "" && in.SecretAccessKey == ""
+		switch {
+		case in.S3.Bucket == "":
+			return dbgen.AuditSink{}, "", validationError(FieldError{Field: "bucket", Message: "Enter the bucket."})
+		case keyless && !s.Config.Audit.S3InstanceCredentials:
+			return dbgen.AuditSink{}, "", validationError(FieldError{Field: "access_key_id", Message: "Enter an access key ID and secret access key."})
+		case !keyless && (in.S3.AccessKeyID == "" || in.SecretAccessKey == ""):
+			return dbgen.AuditSink{}, "", validationError(FieldError{Field: "access_key_id", Message: "Give both the access key ID and the secret access key."})
 		}
 		if in.S3.Region == "" {
 			in.S3.Region = "us-east-1"
 		}
 		config, _ = json.Marshal(in.S3)
 		secret = in.SecretAccessKey
+	case "splunk":
+		if verr := s.checkSinkURL("url", in.Splunk.URL); verr != nil {
+			return dbgen.AuditSink{}, "", verr
+		}
+		if in.Token == "" || len(in.Token) > 256 {
+			return dbgen.AuditSink{}, "", validationError(FieldError{Field: "token", Message: "Enter the HTTP Event Collector token."})
+		}
+		config, _ = json.Marshal(in.Splunk)
+		secret = in.Token
+	case "datadog":
+		if !datadogSite.MatchString(in.Datadog.Site) {
+			return dbgen.AuditSink{}, "", validationError(FieldError{Field: "site", Message: "Enter your Datadog site, such as datadoghq.com or datadoghq.eu."})
+		}
+		if in.Datadog.URL != "" && s.Config.IsProduction() {
+			return dbgen.AuditSink{}, "", validationError(FieldError{Field: "url", Message: "The intake URL comes from the site."})
+		}
+		if in.Token == "" || len(in.Token) > 256 {
+			return dbgen.AuditSink{}, "", validationError(FieldError{Field: "token", Message: "Enter a Datadog API key."})
+		}
+		config, _ = json.Marshal(in.Datadog)
+		secret = in.Token
 	default:
-		return dbgen.AuditSink{}, "", validationError(FieldError{Field: "kind", Message: "Must be http or s3."})
+		return dbgen.AuditSink{}, "", validationError(FieldError{Field: "kind", Message: "Must be http, s3, splunk or datadog."})
 	}
 	id := newID()
 	sealed, err := s.Sealer.Seal(ctx, []byte(secret), jobs.SinkAAD(id))
@@ -135,3 +167,5 @@ func (s *Service) AdminDeleteAuditSink(ctx context.Context, meta RequestMeta, ac
 	s.audit(ctx, meta, auditEntry{Actor: actor, Action: "audit_sink.deleted", TargetType: "audit_sink", TargetID: id.String()})
 	return nil
 }
+
+var datadogSite = regexp.MustCompile(`^([a-z0-9-]+\.)?(datadoghq\.com|datadoghq\.eu|ddog-gov\.com)$`)

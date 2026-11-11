@@ -5788,8 +5788,8 @@ components:
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
-        kind: { type: string, enum: [http, s3] }
-        config: { type: object, additionalProperties: true, description: "url, or endpoint, region, bucket, prefix and access_key_id." }
+        kind: { type: string, enum: [http, s3, splunk, datadog] }
+        config: { type: object, additionalProperties: true, description: "url (http, splunk); endpoint, region, bucket, prefix and access_key_id (s3); index (splunk); site (datadog)." }
         enabled: { type: boolean }
         cursor: { type: [string, "null"], format: date-time, description: Events up to here have been delivered. }
         last_success_at: { type: [string, "null"], format: date-time }
@@ -5805,13 +5805,16 @@ components:
       required: [name, kind]
       properties:
         name: { type: string }
-        kind: { type: string, enum: [http, s3] }
-        url: { type: string, description: http sinks. }
+        kind: { type: string, enum: [http, s3, splunk, datadog] }
+        url: { type: string, description: "http sinks, and the Splunk HEC base URL (e.g. https://splunk.example.com:8088)." }
+        index: { type: string, description: Splunk index (optional). }
+        site: { type: string, description: "Datadog site, e.g. datadoghq.com or datadoghq.eu." }
+        token: { type: string, description: The Splunk HEC token or the Datadog API key. Stored encrypted; never shown again. }
         endpoint: { type: string, description: "s3 sinks, e.g. https://s3.eu-west-1.amazonaws.com" }
         region: { type: string }
         bucket: { type: string }
         prefix: { type: string }
-        access_key_id: { type: string }
+        access_key_id: { type: string, description: "Leave out both keys to use the server's own AWS credentials, when the deployment allows it (audit.s3_instance_credentials)." }
         secret_access_key: { type: string }
         from_beginning: { type: boolean }
     Analytics:

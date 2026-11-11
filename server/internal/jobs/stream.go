@@ -52,6 +52,9 @@ type streamEvent struct {
 	Details    json.RawMessage `json:"details"`
 }
 
+// When implements siem.Timestamped.
+func (e streamEvent) When() time.Time { return e.OccurredAt }
+
 func (w *streamWorker) Work(ctx context.Context, _ *river.Job[StreamArgs]) error {
 	tx, err := w.deps.Pool.Begin(ctx)
 	if err != nil {
@@ -113,6 +116,14 @@ func (w *streamWorker) export(ctx context.Context, q *dbgen.Queries, sink dbgen.
 			var cfg siem.S3Config
 			_ = json.Unmarshal(sink.Config, &cfg)
 			err = siem.SendS3(ctx, w.client.Transport, cfg, string(secret), siem.ObjectKey(cfg.Prefix, events[0].OccurredAt, batchID), body)
+		case "splunk":
+			var cfg siem.SplunkConfig
+			_ = json.Unmarshal(sink.Config, &cfg)
+			err = siem.SendSplunk(ctx, w.client, cfg, string(secret), lines)
+		case "datadog":
+			var cfg siem.DatadogConfig
+			_ = json.Unmarshal(sink.Config, &cfg)
+			err = siem.SendDatadog(ctx, w.client, cfg, string(secret), lines)
 		default:
 			err = errors.New("unknown sink kind")
 		}

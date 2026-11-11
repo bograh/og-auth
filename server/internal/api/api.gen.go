@@ -257,16 +257,22 @@ func (e AuditResult) Valid() bool {
 
 // Defines values for AuditSinkKind.
 const (
-	AuditSinkKindHttp AuditSinkKind = "http"
-	AuditSinkKindS3   AuditSinkKind = "s3"
+	AuditSinkKindDatadog AuditSinkKind = "datadog"
+	AuditSinkKindHttp    AuditSinkKind = "http"
+	AuditSinkKindS3      AuditSinkKind = "s3"
+	AuditSinkKindSplunk  AuditSinkKind = "splunk"
 )
 
 // Valid indicates whether the value is a known member of the AuditSinkKind enum.
 func (e AuditSinkKind) Valid() bool {
 	switch e {
+	case AuditSinkKindDatadog:
+		return true
 	case AuditSinkKindHttp:
 		return true
 	case AuditSinkKindS3:
+		return true
+	case AuditSinkKindSplunk:
 		return true
 	default:
 		return false
@@ -275,16 +281,22 @@ func (e AuditSinkKind) Valid() bool {
 
 // Defines values for AuditSinkInputKind.
 const (
-	AuditSinkInputKindHttp AuditSinkInputKind = "http"
-	AuditSinkInputKindS3   AuditSinkInputKind = "s3"
+	AuditSinkInputKindDatadog AuditSinkInputKind = "datadog"
+	AuditSinkInputKindHttp    AuditSinkInputKind = "http"
+	AuditSinkInputKindS3      AuditSinkInputKind = "s3"
+	AuditSinkInputKindSplunk  AuditSinkInputKind = "splunk"
 )
 
 // Valid indicates whether the value is a known member of the AuditSinkInputKind enum.
 func (e AuditSinkInputKind) Valid() bool {
 	switch e {
+	case AuditSinkInputKindDatadog:
+		return true
 	case AuditSinkInputKindHttp:
 		return true
 	case AuditSinkInputKindS3:
+		return true
+	case AuditSinkInputKindSplunk:
 		return true
 	default:
 		return false
@@ -1305,7 +1317,7 @@ type AuditResult string
 
 // AuditSink defines model for AuditSink.
 type AuditSink struct {
-	// Config url, or endpoint, region, bucket, prefix and access_key_id.
+	// Config url (http, splunk); endpoint, region, bucket, prefix and access_key_id (s3); index (splunk); site (datadog).
 	Config    map[string]interface{} `json:"config"`
 	CreatedAt time.Time              `json:"created_at"`
 
@@ -1324,19 +1336,29 @@ type AuditSinkKind string
 
 // AuditSinkInput defines model for AuditSinkInput.
 type AuditSinkInput struct {
+	// AccessKeyId Leave out both keys to use the server's own AWS credentials, when the deployment allows it (audit.s3_instance_credentials).
 	AccessKeyId *string `json:"access_key_id,omitempty"`
 	Bucket      *string `json:"bucket,omitempty"`
 
 	// Endpoint s3 sinks, e.g. https://s3.eu-west-1.amazonaws.com
-	Endpoint        *string            `json:"endpoint,omitempty"`
-	FromBeginning   *bool              `json:"from_beginning,omitempty"`
+	Endpoint      *string `json:"endpoint,omitempty"`
+	FromBeginning *bool   `json:"from_beginning,omitempty"`
+
+	// Index Splunk index (optional).
+	Index           *string            `json:"index,omitempty"`
 	Kind            AuditSinkInputKind `json:"kind"`
 	Name            string             `json:"name"`
 	Prefix          *string            `json:"prefix,omitempty"`
 	Region          *string            `json:"region,omitempty"`
 	SecretAccessKey *string            `json:"secret_access_key,omitempty"`
 
-	// Url http sinks.
+	// Site Datadog site, e.g. datadoghq.com or datadoghq.eu.
+	Site *string `json:"site,omitempty"`
+
+	// Token The Splunk HEC token or the Datadog API key. Stored encrypted; never shown again.
+	Token *string `json:"token,omitempty"`
+
+	// Url http sinks, and the Splunk HEC base URL (e.g. https://splunk.example.com:8088).
 	Url *string `json:"url,omitempty"`
 }
 

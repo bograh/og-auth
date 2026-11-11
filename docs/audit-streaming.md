@@ -8,6 +8,8 @@ HTTP endpoint. Set it up on the dashboard's Integrations page, or with
 |---|---|
 | `http` | Batches of up to 500 events as JSON lines (`application/x-ndjson`), POSTed and signed like webhooks (`Og-Auth-Signature`). The signing secret is shown once. |
 | `s3` | Gzipped JSON-lines objects at `<prefix>/YYYY/MM/DD/<first event>-<batch>.jsonl.gz`, in any S3-compatible store (AWS S3, R2, MinIO and others) |
+| `splunk` | A Splunk HTTP Event Collector: `url` (the HEC base, such as `https://splunk.example.com:8088`), `token`, and optionally `index`. Each event goes with its own time, sourcetype `og-auth:audit`. |
+| `datadog` | Datadog Logs: `site` (such as `datadoghq.com` or `datadoghq.eu`) and an API key as `token`. Events arrive with source `og-auth`, the event JSON as the message. |
 
 Each line is one event:
 
@@ -34,6 +36,13 @@ Each line is one event:
   signing keys and operators.
 - **Status.** The dashboard shows each sink's progress and its last
   error. Pause and resume freely; a resumed sink catches up.
+
+For S3 in AWS, a sink may leave out both keys to use the server's own
+credentials (environment variables, an EKS pod role, an ECS task role or an
+EC2 instance role) when the deployment sets
+`audit.s3_instance_credentials: true`. Any project's admins can then write
+with that role, so limit its policy to the audit buckets. The S3 sink is
+tested against a server that checks request signatures.
 
 Sink destinations are reached through the same SSRF-safe client as
 webhooks, so internal addresses are refused unless

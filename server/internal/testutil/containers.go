@@ -4,6 +4,7 @@ package testutil
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -161,4 +162,40 @@ func S3(t *testing.T, bucket string) string {
 		t.Fatalf("s3 endpoint: %v", err)
 	}
 	return ep
+}
+
+const seaweedImage = "chrislusf/seaweedfs:4.50"
+
+// SignedS3 starts SeaweedFS's S3 gateway with one identity, so requests
+// must carry a valid SigV4 signature (unlike S3Mock). It returns the
+// http://host:port endpoint and the identity's keys.
+func SignedS3(t *testing.T) (endpoint, accessKey, secretKey string) {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("integration test: needs Docker (skipped with -short)")
+	}
+	accessKey, secretKey = "AKIDOGAUTHTEST", "og-auth-test-secret-key-0123456789" //nolint:gosec // a throwaway test container's keys
+	conf := `{"identities":[{"name":"ogauth","credentials":[{"accessKey":"` + accessKey + `","secretKey":"` + secretKey +
+		`"}],"actions":["Admin","Read","List","Tagging","Write"]}]}`
+	ctx := context.Background()
+	c, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
+		ContainerRequest: testcontainers.ContainerRequest{
+			Image:        seaweedImage,
+			Cmd:          []string{"server", "-dir=/data", "-s3", "-s3.port=8333", "-s3.config=/etc/s3.json", "-volume.max=5"},
+			ExposedPorts: []string{"8333/tcp"},
+			Files:        []testcontainers.ContainerFile{{Reader: strings.NewReader(conf), ContainerFilePath: "/etc/s3.json", FileMode: 0o644}},
+			WaitingFor: wait.ForHTTP("/").WithPort("8333/tcp").WithStatusCodeMatcher(func(int) bool { return true }).
+				WithStartupTimeout(90 * time.Second),
+		},
+		Started: true,
+	})
+	testcontainers.CleanupContainer(t, c)
+	if err != nil {
+		t.Fatalf("start seaweedfs: %v", err)
+	}
+	ep, err := c.PortEndpoint(ctx, "8333/tcp", "http")
+	if err != nil {
+		t.Fatalf("seaweedfs endpoint: %v", err)
+	}
+	return ep, accessKey, secretKey
 }

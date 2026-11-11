@@ -55,6 +55,9 @@ func (s *Server) AdminCreateAuditSink(w http.ResponseWriter, r *http.Request) {
 		S3: siem.S3Config{Endpoint: opt(req.Endpoint), Region: opt(req.Region), Bucket: opt(req.Bucket), Prefix: opt(req.Prefix),
 			AccessKeyID: opt(req.AccessKeyId)},
 		SecretAccessKey: opt(req.SecretAccessKey), FromBeginning: req.FromBeginning != nil && *req.FromBeginning,
+		Splunk:  siem.SplunkConfig{URL: opt(req.Url), Index: opt(req.Index)},
+		Datadog: siem.DatadogConfig{Site: opt(req.Site)},
+		Token:   opt(req.Token),
 	}
 	sink, secret, err := s.deps.Service.AdminCreateAuditSink(r.Context(), s.meta(r), a.Actor, in)
 	if err != nil {

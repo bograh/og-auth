@@ -173,6 +173,11 @@ type Audit struct {
 	// StreamLag is how old an event must be before it is sent, so events
 	// committed out of order are never skipped.
 	StreamLag time.Duration `yaml:"stream_lag"`
+	// S3InstanceCredentials lets S3 sinks without keys use the server's own
+	// AWS credentials (an instance or pod IAM role, or the AWS_* variables).
+	// Off by default: every project's admins could then write with that
+	// role, so limit the role's policy to the audit buckets.
+	S3InstanceCredentials bool `yaml:"s3_instance_credentials"`
 }
 
 // WebAuthn configures passkeys (AUTH-9).

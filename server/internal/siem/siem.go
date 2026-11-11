@@ -86,8 +86,14 @@ func SendS3(ctx context.Context, transport http.RoundTripper, cfg S3Config, secr
 	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
 		return errors.New("siem: invalid S3 endpoint")
 	}
+	creds := credentials.NewStaticV4(cfg.AccessKeyID, secretKey, "")
+	if cfg.AccessKeyID == "" {
+		// The server's own AWS credentials: environment, web identity
+		// (EKS pod roles), ECS task role or EC2 instance role.
+		creds = credentials.NewChainCredentials([]credentials.Provider{&credentials.EnvAWS{}, &credentials.IAM{}})
+	}
 	client, err := minio.New(u.Host, &minio.Options{
-		Creds:     credentials.NewStaticV4(cfg.AccessKeyID, secretKey, ""),
+		Creds:     creds,
 		Secure:    u.Scheme == "https",
 		Region:    cfg.Region,
 		Transport: transport,
@@ -117,4 +123,96 @@ func SendS3(ctx context.Context, transport http.RoundTripper, cfg S3Config, secr
 		return errors.New("siem: could not reach S3")
 	}
 	return nil
+}
+
+// SplunkConfig is a Splunk HTTP Event Collector sink. The HEC token is
+// stored separately, sealed.
+type SplunkConfig struct {
+	// URL is the HEC base, e.g. https://splunk.example.com:8088.
+	URL string `json:"url"`
+	// Index optionally routes the events.
+	Index string `json:"index,omitempty"`
+}
+
+// DatadogConfig is a Datadog Logs sink. The API key is stored separately.
+type DatadogConfig struct {
+	// Site is the Datadog site, e.g. datadoghq.com or datadoghq.eu.
+	Site string `json:"site"`
+	// URL overrides the intake URL (tests, proxies).
+	URL string `json:"url,omitempty"`
+}
+
+// IntakeURL is where the logs go.
+func (c DatadogConfig) IntakeURL() string {
+	if c.URL != "" {
+		return c.URL
+	}
+	return "https://http-intake.logs." + c.Site + "/api/v2/logs"
+}
+
+// Timestamped is an event with its time, for formats that carry it apart.
+type Timestamped interface{ When() time.Time }
+
+func post(ctx context.Context, client *http.Client, target string, header http.Header, body []byte, what string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(body))
+	if err != nil {
+		return errors.New("siem: invalid URL")
+	}
+	req.Header = header
+	req.Header.Set("User-Agent", "Og-Auth-Audit-Stream/1")
+	res, err := client.Do(req)
+	if err != nil {
+		if errors.Is(err, webhook.ErrBlockedAddress) {
+			return webhook.ErrBlockedAddress
+		}
+		return errors.New("siem: could not reach " + what)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode < 200 || res.StatusCode > 299 {
+		return fmt.Errorf("siem: %s answered %d", what, res.StatusCode) // never the body: it may echo the token
+	}
+	return nil
+}
+
+// SendSplunk posts events to a Splunk HTTP Event Collector, one event
+// object each, with the event's own time.
+func SendSplunk(ctx context.Context, client *http.Client, cfg SplunkConfig, token string, events []any) error {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	for _, e := range events {
+		item := map[string]any{"event": e, "sourcetype": "og-auth:audit", "source": "og-auth"}
+		if ts, ok := e.(Timestamped); ok {
+			item["time"] = float64(ts.When().UnixMicro()) / 1e6
+		}
+		if cfg.Index != "" {
+			item["index"] = cfg.Index
+		}
+		if err := enc.Encode(item); err != nil {
+			return err
+		}
+	}
+	h := http.Header{}
+	h.Set("Authorization", "Splunk "+token)
+	h.Set("Content-Type", "application/json")
+	return post(ctx, client, strings.TrimRight(cfg.URL, "/")+"/services/collector/event", h, buf.Bytes(), "Splunk")
+}
+
+// SendDatadog posts events to Datadog Logs as one JSON array.
+func SendDatadog(ctx context.Context, client *http.Client, cfg DatadogConfig, apiKey string, events []any) error {
+	items := make([]map[string]any, len(events))
+	for i, e := range events {
+		msg, err := json.Marshal(e)
+		if err != nil {
+			return err
+		}
+		items[i] = map[string]any{"ddsource": "og-auth", "service": "og-auth", "ddtags": "source:og-auth,kind:audit", "message": string(msg)}
+	}
+	body, err := json.Marshal(items)
+	if err != nil {
+		return err
+	}
+	h := http.Header{}
+	h.Set("DD-API-KEY", apiKey)
+	h.Set("Content-Type", "application/json")
+	return post(ctx, client, cfg.IntakeURL(), h, body, "Datadog")
 }

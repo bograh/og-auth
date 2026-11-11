@@ -85,8 +85,14 @@ func TestAuditStreamHTTP(t *testing.T) {
 	_ = email
 
 	// The sink records progress and pauses on request.
-	sinks := admin.expect(200, "GET", "/v1/admin/audit-sinks", nil).json(t)["data"].([]any)
-	if s := sinks[0].(map[string]any); s["last_success_at"] == nil || s["cursor"] == nil || s["last_error"] != nil {
+	// Other tests' sinks may share the project: find this one.
+	var s map[string]any
+	for _, x := range admin.expect(200, "GET", "/v1/admin/audit-sinks", nil).json(t)["data"].([]any) {
+		if m := x.(map[string]any); m["id"] == sinkID {
+			s = m
+		}
+	}
+	if s == nil || s["last_success_at"] == nil || s["cursor"] == nil || s["last_error"] != nil {
 		t.Fatalf("sink state: %v", s)
 	}
 	admin.expect(200, "PATCH", "/v1/admin/audit-sinks/"+sinkID, map[string]any{"enabled": false})
