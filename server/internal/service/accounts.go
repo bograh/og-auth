@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -432,6 +433,9 @@ func (s *Service) appNameFor(ctx context.Context, q *dbgen.Queries, userID uuid.
 type SignInResult struct {
 	Tokens *Tokens
 	MFA    *MFAChallenge
+	// MFAEnrollment means a policy requires a second factor the user has
+	// not set up yet (AUTH-11).
+	MFAEnrollment *MFAEnrollmentChallenge
 }
 
 // SignInPassword authenticates with email and password (AUTH-1).
@@ -524,7 +528,9 @@ func (s *Service) SignInPassword(ctx context.Context, meta RequestMeta, appID uu
 }
 
 // completeFirstFactor either starts a session or, if the user has a second
-// factor, issues an MFA challenge.
+// factor, issues an MFA challenge. A user whom a policy requires to use
+// two-step verification, and who has no second factor, must enroll one
+// first (AUTH-11).
 func (s *Service) completeFirstFactor(ctx context.Context, meta RequestMeta, user dbgen.User, app dbgen.App, amr []string) (*SignInResult, error) {
 	counts, err := s.q.CountSecondFactors(ctx, user.ID)
 	if err != nil {
@@ -536,6 +542,21 @@ func (s *Service) completeFirstFactor(ctx context.Context, meta RequestMeta, use
 			return nil, err
 		}
 		return &SignInResult{MFA: challenge}, nil
+	}
+	if !slices.Contains(amr, amrMFA) {
+		required, err := s.mfaRequired(ctx, s.q, user, app)
+		if err != nil {
+			return nil, err
+		}
+		if required {
+			enrollment, err := s.newMFAEnrollment(ctx, user, app, amr)
+			if err != nil {
+				return nil, err
+			}
+			s.audit(ctx, meta, auditEntry{Actor: userActor(user.ID), Action: "signin.mfa_enrollment_required", TargetType: "user",
+				TargetID: user.ID.String(), Details: map[string]any{"app_id": app.ID}})
+			return &SignInResult{MFAEnrollment: enrollment}, nil
+		}
 	}
 	var tokens *Tokens
 	err = s.inTx(ctx, func(t *txScope) error {

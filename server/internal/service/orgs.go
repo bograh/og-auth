@@ -35,6 +35,8 @@ type OrgInput struct {
 	Name     *string
 	Slug     *string
 	Metadata json.RawMessage
+	// RequiresMFA makes members use two-step verification (AUTH-11).
+	RequiresMFA *bool
 }
 
 func validateOrg(in OrgInput) *Error {
@@ -62,7 +64,7 @@ func (s *Service) AdminCreateOrg(ctx context.Context, meta RequestMeta, actor Ac
 	var org dbgen.Organization
 	err := s.inTx(ctx, func(t *txScope) (err error) {
 		org, err = t.q.CreateOrganization(ctx, dbgen.CreateOrganizationParams{ProjectID: mustProject(ctx),
-			ID: newID(), Name: strings.TrimSpace(*in.Name), Slug: *in.Slug, Metadata: orEmptyObject(in.Metadata), Now: s.now(),
+			ID: newID(), Name: strings.TrimSpace(*in.Name), Slug: *in.Slug, Metadata: orEmptyObject(in.Metadata), RequiresMfa: in.RequiresMFA != nil && *in.RequiresMFA, Now: s.now(),
 		})
 		if err != nil {
 			return err
@@ -104,7 +106,7 @@ func (s *Service) AdminUpdateOrg(ctx context.Context, meta RequestMeta, actor Ac
 	if verr := validateOrg(in); verr != nil {
 		return dbgen.Organization{}, verr
 	}
-	p := dbgen.UpdateOrganizationParams{ProjectID: mustProject(ctx), ID: id, Slug: in.Slug, Metadata: in.Metadata, Now: s.now()}
+	p := dbgen.UpdateOrganizationParams{ProjectID: mustProject(ctx), ID: id, Slug: in.Slug, Metadata: in.Metadata, RequiresMfa: in.RequiresMFA, Now: s.now()}
 	if in.Name != nil {
 		name := strings.TrimSpace(*in.Name)
 		p.Name = &name
@@ -419,6 +421,8 @@ type RoleInput struct {
 	Name        *string
 	Description *string
 	Permissions []string
+	// RequiresMFA makes holders of the role use two-step verification.
+	RequiresMFA *bool
 	// SetPermissions distinguishes "no change" from "remove all".
 	SetPermissions bool
 }
@@ -467,7 +471,7 @@ func (s *Service) AdminCreateRole(ctx context.Context, meta RequestMeta, actor A
 		if in.Description != nil {
 			description = *in.Description
 		}
-		role, err := t.q.CreateRole(ctx, dbgen.CreateRoleParams{ProjectID: mustProject(ctx), ID: newID(), Key: *in.Key, Name: strings.TrimSpace(*in.Name), Description: description, Now: s.now()})
+		role, err := t.q.CreateRole(ctx, dbgen.CreateRoleParams{ProjectID: mustProject(ctx), ID: newID(), Key: *in.Key, Name: strings.TrimSpace(*in.Name), Description: description, RequiresMfa: in.RequiresMFA != nil && *in.RequiresMFA, Now: s.now()})
 		if err != nil {
 			return err
 		}
@@ -514,7 +518,7 @@ func (s *Service) AdminUpdateRole(ctx context.Context, meta RequestMeta, actor A
 		return verr
 	}
 	err := s.inTx(ctx, func(t *txScope) error {
-		if _, err := t.q.UpdateRole(ctx, dbgen.UpdateRoleParams{ProjectID: mustProject(ctx), ID: id, Name: in.Name, Description: in.Description, Now: s.now()}); notFound(err) {
+		if _, err := t.q.UpdateRole(ctx, dbgen.UpdateRoleParams{ProjectID: mustProject(ctx), ID: id, Name: in.Name, Description: in.Description, RequiresMfa: in.RequiresMFA, Now: s.now()}); notFound(err) {
 			return ErrNotFound
 		} else if err != nil {
 			return fmt.Errorf("service: update role: %w", err)

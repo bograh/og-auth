@@ -1,8 +1,9 @@
 -- name: CreateApp :one
 INSERT INTO apps (id, project_id, name, type, redirect_uris, allowed_origins, token_settings, app_url,
-                  max_sessions, session_limit_policy, created_at, updated_at)
+                  max_sessions, session_limit_policy, mfa_policy, created_at, updated_at)
 VALUES (@id, @project_id, @name, @type, @redirect_uris, @allowed_origins, @token_settings, @app_url,
-        sqlc.narg('max_sessions'), COALESCE(sqlc.narg('session_limit_policy'), 'evict_oldest'), @now, @now)
+        sqlc.narg('max_sessions'), COALESCE(sqlc.narg('session_limit_policy'), 'evict_oldest'),
+        COALESCE(sqlc.narg('mfa_policy'), 'optional'), @now, @now)
 RETURNING *;
 
 -- name: UpsertApp :one
@@ -34,6 +35,7 @@ UPDATE apps SET
     app_url         = CASE WHEN @set_app_url::bool THEN sqlc.narg('app_url') ELSE app_url END,
     max_sessions    = CASE WHEN @set_max_sessions::bool THEN sqlc.narg('max_sessions')::integer ELSE max_sessions END,
     session_limit_policy = COALESCE(sqlc.narg('session_limit_policy'), session_limit_policy),
+    mfa_policy      = COALESCE(sqlc.narg('mfa_policy'), mfa_policy),
     updated_at      = @now
 WHERE id = @id AND project_id = @project_id
 RETURNING *;

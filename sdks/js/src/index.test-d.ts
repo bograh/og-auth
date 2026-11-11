@@ -10,10 +10,10 @@ test("readiness response shape", () => {
   expectTypeOf<Ready["checks"]["postgres"]>().toEqualTypeOf<"ok" | "fail">();
 });
 
-test("sign-in returns tokens or an MFA challenge", () => {
+test("sign-in returns tokens, an MFA challenge, or an enrollment challenge", () => {
   type Result =
     paths["/v1/signin/password"]["post"]["responses"]["200"]["content"]["application/json"];
-  expectTypeOf<Result>().toEqualTypeOf<Schemas["AuthTokens"] | Schemas["MfaRequired"]>();
+  expectTypeOf<Result>().toEqualTypeOf<Schemas["AuthTokens"] | Schemas["MfaRequired"] | Schemas["MfaEnrollmentRequired"]>();
   expectTypeOf<Schemas["AuthTokens"]["access_token"]>().toBeString();
   // Browser apps get the refresh token as a cookie, so it is optional here.
   expectTypeOf<Schemas["AuthTokens"]["refresh_token"]>().toEqualTypeOf<string | undefined>();

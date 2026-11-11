@@ -18,7 +18,7 @@ var accepted = api.Accepted{Status: "accepted"}
 // only as an HttpOnly cookie (SES-5); other apps get it in the body (SES-6).
 func (s *Server) writeTokens(w http.ResponseWriter, t *service.Tokens) {
 	body := api.AuthTokens{
-		Status: api.Authenticated, AccessToken: t.AccessToken, TokenType: "Bearer",
+		Status: api.AuthTokensStatusAuthenticated, AccessToken: t.AccessToken, TokenType: "Bearer",
 		ExpiresIn: t.ExpiresIn, SessionId: t.SessionID,
 	}
 	if t.CookieMode {
@@ -65,15 +65,7 @@ func (s *Server) SignInWithPassword(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	if res.MFA != nil {
-		factors := make([]api.MfaFactorType, len(res.MFA.Factors))
-		for i, f := range res.MFA.Factors {
-			factors[i] = api.MfaFactorType(f)
-		}
-		writeJSON(w, http.StatusOK, api.MfaRequired{Status: api.MfaRequiredStatusMfaRequired, MfaToken: res.MFA.Token, Factors: factors})
-		return
-	}
-	s.writeTokens(w, res.Tokens)
+	s.writeSignIn(w, res)
 }
 
 // VerifyMfaChallenge handles POST /v1/mfa/challenge/verify.

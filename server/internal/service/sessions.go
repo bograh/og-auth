@@ -303,6 +303,21 @@ func (s *Service) refresh(ctx context.Context, meta RequestMeta, raw string) (*T
 		if err != nil {
 			return fmt.Errorf("service: load app: %w", err)
 		}
+		// AUTH-11: a policy that now applies (a new role, an organization
+		// joined, the app's setting) ends sessions that are not two-step
+		// verified. Support sessions are the operator's, not the user's.
+		if session.ImpersonatorID == nil && !slices.Contains(session.Amr, amrMFA) {
+			required, err := s.mfaRequired(ctx, t.q, user, app)
+			if err != nil {
+				return err
+			}
+			if required {
+				if err := s.revokeSessionTx(ctx, t, meta, session.ID, ReasonPolicy, systemActor); err != nil {
+					return err
+				}
+				return commitAnyway(ErrMFAPolicy)
+			}
+		}
 
 		if err := t.q.MarkRefreshTokenRotated(ctx, dbgen.MarkRefreshTokenRotatedParams{ID: rt.ID, Now: &now}); err != nil {
 			return fmt.Errorf("service: rotate refresh token: %w", err)

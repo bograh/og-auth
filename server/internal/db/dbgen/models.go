@@ -38,6 +38,7 @@ type App struct {
 	ProjectID          uuid.UUID
 	MaxSessions        *int32
 	SessionLimitPolicy string
+	MfaPolicy          string
 }
 
 type AuditEvent struct {
@@ -166,13 +167,14 @@ type OrgInvitation struct {
 }
 
 type Organization struct {
-	ID        uuid.UUID
-	Name      string
-	Slug      string
-	Metadata  []byte
-	CreatedAt time.Time
-	UpdatedAt time.Time
-	ProjectID uuid.UUID
+	ID          uuid.UUID
+	Name        string
+	Slug        string
+	Metadata    []byte
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	ProjectID   uuid.UUID
+	RequiresMfa bool
 }
 
 type OutboxEvent struct {
@@ -248,6 +250,7 @@ type Role struct {
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 	ProjectID   uuid.UUID
+	RequiresMfa bool
 }
 
 type RolePermission struct {

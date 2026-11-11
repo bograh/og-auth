@@ -201,7 +201,7 @@ func (s *Server) GetAuthorizationRequest(w http.ResponseWriter, r *http.Request,
 	}
 	writeJSON(w, http.StatusOK, api.AuthorizationRequest{
 		ClientId: req.ClientID, ClientName: req.ClientName, Scopes: req.Scopes, NewScopes: newScopes,
-		ConsentRequired: req.ConsentRequired, ReauthenticationRequired: req.ReauthRequired,
+		ConsentRequired: req.ConsentRequired, ReauthenticationRequired: req.ReauthRequired, MfaRequired: &req.MFARequired,
 	})
 }
 

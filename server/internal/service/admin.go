@@ -553,6 +553,8 @@ type AppInput struct {
 	// pointer removes the limit.
 	MaxSessions        **int32
 	SessionLimitPolicy *string
+	// MFAPolicy is optional or required (AUTH-11).
+	MFAPolicy *string
 }
 
 func localHost(h string) bool {
@@ -633,6 +635,9 @@ func (s *Service) validateApp(in AppInput, appType string) *Error {
 	if in.SessionLimitPolicy != nil && *in.SessionLimitPolicy != "evict_oldest" && *in.SessionLimitPolicy != "deny" {
 		return validationError(FieldError{Field: "session_limit_policy", Message: "Must be evict_oldest or deny."})
 	}
+	if in.MFAPolicy != nil && *in.MFAPolicy != MFAPolicyOptional && *in.MFAPolicy != MFAPolicyRequired {
+		return validationError(FieldError{Field: "mfa_policy", Message: "Must be optional or required."})
+	}
 	if in.TokenSettings != nil {
 		var ts map[string]int
 		if json.Unmarshal(in.TokenSettings, &ts) != nil {
@@ -664,7 +669,7 @@ func (s *Service) AdminCreateApp(ctx context.Context, meta RequestMeta, actor Ac
 		ID: newID(), Name: strings.TrimSpace(*in.Name), Type: *in.Type,
 		RedirectUris: emptyIfNil(in.RedirectURIs), AllowedOrigins: emptyIfNil(in.AllowedOrigins),
 		TokenSettings: orEmptyObject(in.TokenSettings), AppUrl: deref(in.AppURL), Now: s.now(),
-		MaxSessions: derefInt(in.MaxSessions), SessionLimitPolicy: in.SessionLimitPolicy,
+		MaxSessions: derefInt(in.MaxSessions), SessionLimitPolicy: in.SessionLimitPolicy, MfaPolicy: in.MFAPolicy,
 	})
 	if err != nil {
 		return dbgen.App{}, fmt.Errorf("service: create app: %w", err)
@@ -721,6 +726,7 @@ func (s *Service) AdminUpdateApp(ctx context.Context, meta RequestMeta, actor Ac
 		p.SetMaxSessions, p.MaxSessions = true, *in.MaxSessions
 	}
 	p.SessionLimitPolicy = in.SessionLimitPolicy
+	p.MfaPolicy = in.MFAPolicy
 	app, err := s.q.UpdateApp(ctx, p)
 	if err != nil {
 		return dbgen.App{}, fmt.Errorf("service: update app: %w", err)

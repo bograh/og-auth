@@ -224,6 +224,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/mfa/enrollment/totp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start required TOTP enrollment during sign-in
+         * @description When an MFA policy (AUTH-11) applies to a user with no second
+         *     factor, sign-in answers `mfa_enrollment_required` instead of
+         *     issuing tokens. Pass that `mfa_token` here to create an
+         *     authenticator-app factor, then confirm it to finish signing in.
+         */
+        post: operations["beginRequiredMfaEnrollment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/mfa/enrollment/totp/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm required TOTP enrollment and finish signing in
+         * @description Verifies a code from the new authenticator app, activates the
+         *     factor and starts a session that counts as two-step verified.
+         *     Returns recovery codes, shown once.
+         */
+        post: operations["confirmRequiredMfaEnrollment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/oauth/{provider}/authorize": {
         parameters: {
             query?: never;
@@ -2643,7 +2688,7 @@ export interface components {
             /** Format: password */
             password: string;
         };
-        AuthResult: components["schemas"]["AuthTokens"] | components["schemas"]["MfaRequired"];
+        AuthResult: components["schemas"]["AuthTokens"] | components["schemas"]["MfaRequired"] | components["schemas"]["MfaEnrollmentRequired"];
         AuthTokens: {
             /**
              * @description discriminator enum property added by openapi-typescript
@@ -2673,6 +2718,33 @@ export interface components {
             /** @description Short-lived, single-purpose token to pass to `/v1/mfa/challenge/verify`. */
             mfa_token: string;
             factors: components["schemas"]["MfaFactorType"][];
+        };
+        /**
+         * @description An MFA policy applies to this user, who has no second factor yet.
+         *     Enroll one with `/v1/mfa/enrollment/totp` to finish signing in.
+         */
+        MfaEnrollmentRequired: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            status: "mfa_enrollment_required";
+            /** @description Short-lived, single-purpose token for the enrollment endpoints. */
+            mfa_token: string;
+        };
+        RequiredMfaEnrollmentRequest: {
+            mfa_token: string;
+            name?: string;
+        };
+        ConfirmRequiredMfaEnrollmentRequest: {
+            mfa_token: string;
+            /** Format: uuid */
+            factor_id: string;
+            code: string;
+        };
+        MfaEnrollmentComplete: components["schemas"]["AuthTokens"] & {
+            /** @description Shown once. */
+            recovery_codes: string[];
         };
         MfaVerifyRequest: {
             mfa_token: string;
@@ -2953,6 +3025,8 @@ export interface components {
             max_sessions?: number | null;
             /** @enum {string} */
             session_limit_policy?: "evict_oldest" | "deny";
+            /** @enum {string} */
+            mfa_policy?: "optional" | "required";
             /** @description A relying party with a secret is confidential; without one it is public (PKCE only). */
             has_client_secret?: boolean;
             /** Format: date-time */
@@ -2978,6 +3052,11 @@ export interface components {
              * @enum {string}
              */
             session_limit_policy?: "evict_oldest" | "deny";
+            /**
+             * @description `required` makes every user of this app use two-step verification (AUTH-11).
+             * @enum {string}
+             */
+            mfa_policy?: "optional" | "required";
         };
         AppUpdate: {
             name?: string;
@@ -2993,6 +3072,11 @@ export interface components {
              * @enum {string}
              */
             session_limit_policy?: "evict_oldest" | "deny";
+            /**
+             * @description `required` makes every user of this app use two-step verification (AUTH-11).
+             * @enum {string}
+             */
+            mfa_policy?: "optional" | "required";
         };
         /** @enum {string} */
         ProviderType: "google" | "github";
@@ -3147,6 +3231,7 @@ export interface components {
             name: string;
             slug: string;
             metadata: components["schemas"]["Metadata"];
+            requires_mfa?: boolean;
             /** Format: date-time */
             created_at: string;
         };
@@ -3157,11 +3242,15 @@ export interface components {
             name: string;
             slug: string;
             metadata?: components["schemas"]["Metadata"];
+            /** @description Members must use two-step verification (AUTH-11). */
+            requires_mfa?: boolean;
         };
         OrganizationUpdate: {
             name?: string;
             slug?: string;
             metadata?: components["schemas"]["Metadata"];
+            /** @description Members must use two-step verification (AUTH-11). */
+            requires_mfa?: boolean;
         };
         MyOrganization: {
             organization: components["schemas"]["Organization"];
@@ -3220,6 +3309,7 @@ export interface components {
             key: string;
             name: string;
             description: string;
+            requires_mfa?: boolean;
             permissions: string[];
         };
         RoleList: {
@@ -3229,11 +3319,15 @@ export interface components {
             key: string;
             name: string;
             description?: string;
+            /** @description Users holding this role must use two-step verification (AUTH-11). */
+            requires_mfa?: boolean;
             permissions?: string[];
         };
         RoleUpdate: {
             name?: string;
             description?: string;
+            /** @description Users holding this role must use two-step verification (AUTH-11). */
+            requires_mfa?: boolean;
             permissions?: string[];
         };
         AppRef: {
@@ -3596,6 +3690,11 @@ export interface components {
             consent_required: boolean;
             /** @description The client asked for a fresh sign-in (prompt=login or max_age). */
             reauthentication_required: boolean;
+            /**
+             * @description The app requires two-step verification (AUTH-11) and this session
+             *     has not used it. Approving fails until the user turns it on.
+             */
+            mfa_required?: boolean;
         };
         ConnectedApp: {
             /** Format: uuid */
@@ -4195,6 +4294,62 @@ export interface operations {
         };
         responses: {
             200: components["responses"]["AuthTokens"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    beginRequiredMfaEnrollment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequiredMfaEnrollmentRequest"];
+            };
+        };
+        responses: {
+            /** @description Enrollment started. */
+            201: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TotpEnrollment"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
+    confirmRequiredMfaEnrollment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmRequiredMfaEnrollmentRequest"];
+            };
+        };
+        responses: {
+            /** @description Signed in. */
+            200: {
+                headers: {
+                    "Cache-Control": components["headers"]["NoStore"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MfaEnrollmentComplete"];
+                };
+            };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             429: components["responses"]["TooManyRequests"];

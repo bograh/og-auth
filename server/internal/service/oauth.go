@@ -310,6 +310,9 @@ func (s *Service) CompleteOAuth(ctx context.Context, meta RequestMeta, providerT
 	if err != nil {
 		return nil, err
 	}
+	if res.MFAEnrollment != nil {
+		return &OAuthResult{RedirectURL: redirectWith(st, map[string]string{"og_action": "mfa_enroll", "og_token": res.MFAEnrollment.Token})}, nil
+	}
 	if res.MFA != nil {
 		return &OAuthResult{RedirectURL: redirectWith(st, map[string]string{"og_action": "mfa", "og_token": res.MFA.Token})}, nil
 	}

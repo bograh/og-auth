@@ -389,7 +389,7 @@ func (s *Server) AdminSetOperatorRole(w http.ResponseWriter, r *http.Request, id
 
 func orgInput(body patch) (service.OrgInput, bool) {
 	var in service.OrgInput
-	ok := body.get("name", &in.Name) && body.get("slug", &in.Slug)
+	ok := body.get("name", &in.Name) && body.get("slug", &in.Slug) && body.get("requires_mfa", &in.RequiresMFA)
 	in.Metadata = body.raw("metadata")
 	return in, ok
 }
@@ -592,7 +592,7 @@ func (s *Server) AdminRevokeOrgInvitation(w http.ResponseWriter, r *http.Request
 // --- roles ----------------------------------------------------------------------
 
 func toRole(r service.RoleWithPermissions) api.Role {
-	return api.Role{Id: r.Role.ID, Key: r.Role.Key, Name: r.Role.Name, Description: r.Role.Description, Permissions: r.Permissions}
+	return api.Role{Id: r.Role.ID, Key: r.Role.Key, Name: r.Role.Name, Description: r.Role.Description, Permissions: r.Permissions, RequiresMfa: &r.Role.RequiresMfa}
 }
 
 // AdminListRoles handles GET /v1/admin/roles.
@@ -614,7 +614,8 @@ func (s *Server) AdminListRoles(w http.ResponseWriter, r *http.Request) {
 
 func roleInput(body patch) (service.RoleInput, bool) {
 	var in service.RoleInput
-	ok := body.get("key", &in.Key) && body.get("name", &in.Name) && body.get("description", &in.Description) && body.get("permissions", &in.Permissions)
+	ok := body.get("key", &in.Key) && body.get("name", &in.Name) && body.get("description", &in.Description) && body.get("permissions", &in.Permissions) &&
+		body.get("requires_mfa", &in.RequiresMFA)
 	_, in.SetPermissions = body["permissions"]
 	return in, ok
 }

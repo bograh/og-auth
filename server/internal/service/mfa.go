@@ -352,13 +352,17 @@ func (s *Service) EnrollTOTP(ctx context.Context, meta RequestMeta, p *Principal
 	if err := forbidImpersonation(p); err != nil {
 		return nil, err
 	}
-	if err := s.allow(ctx, "mfa:enroll", p.User.ID.String(), 10, 10*time.Minute); err != nil {
+	return s.enrollTOTP(ctx, meta, p.User, name)
+}
+
+func (s *Service) enrollTOTP(ctx context.Context, meta RequestMeta, user dbgen.User, name string) (*TOTPEnrollment, error) {
+	if err := s.allow(ctx, "mfa:enroll", user.ID.String(), 10, 10*time.Minute); err != nil {
 		return nil, err
 	}
 	if len(name) > 100 {
 		return nil, validationError(FieldError{Field: "name", Message: "That name is too long."})
 	}
-	n, err := s.q.CountVerifiedTotpFactors(ctx, p.User.ID)
+	n, err := s.q.CountVerifiedTotpFactors(ctx, user.ID)
 	if err != nil {
 		return nil, fmt.Errorf("service: count factors: %w", err)
 	}
@@ -379,11 +383,11 @@ func (s *Service) EnrollTOTP(ctx context.Context, meta RequestMeta, p *Principal
 	}
 	err = s.inTx(ctx, func(t *txScope) error {
 		// Abandoned enrollments are replaced rather than accumulated.
-		if err := t.q.DeleteUnverifiedTotpFactors(ctx, p.User.ID); err != nil {
+		if err := t.q.DeleteUnverifiedTotpFactors(ctx, user.ID); err != nil {
 			return fmt.Errorf("service: clear pending factors: %w", err)
 		}
 		_, err := t.q.CreateMfaFactor(ctx, dbgen.CreateMfaFactorParams{
-			ID: id, UserID: p.User.ID, Type: FactorTOTP, SecretEncrypted: sealed, Name: strPtr(name), Now: s.now(),
+			ID: id, UserID: user.ID, Type: FactorTOTP, SecretEncrypted: sealed, Name: strPtr(name), Now: s.now(),
 		})
 		if err != nil {
 			return fmt.Errorf("service: store factor: %w", err)
@@ -393,14 +397,14 @@ func (s *Service) EnrollTOTP(ctx context.Context, meta RequestMeta, p *Principal
 	if err != nil {
 		return nil, err
 	}
-	s.audit(ctx, meta, auditEntry{Actor: userActor(p.User.ID), Action: "mfa.enrollment_started", TargetType: "user", TargetID: p.User.ID.String()})
+	s.audit(ctx, meta, auditEntry{Actor: userActor(user.ID), Action: "mfa.enrollment_started", TargetType: "user", TargetID: user.ID.String()})
 
 	issuer := "Og-Auth"
 	if u, err := url.Parse(s.Config.Issuer()); err == nil && u.Hostname() != "" {
 		issuer = u.Hostname()
 	}
 	uri := url.URL{
-		Scheme: "otpauth", Host: "totp", Path: "/" + issuer + ":" + p.User.Email,
+		Scheme: "otpauth", Host: "totp", Path: "/" + issuer + ":" + user.Email,
 		RawQuery: url.Values{"secret": {encoded}, "issuer": {issuer}, "algorithm": {"SHA1"}, "digits": {"6"}, "period": {"30"}}.Encode(),
 	}
 	return &TOTPEnrollment{FactorID: id, Secret: encoded, OTPAuthURI: uri.String()}, nil
@@ -412,13 +416,38 @@ func (s *Service) ConfirmTOTP(ctx context.Context, meta RequestMeta, p *Principa
 	if err := forbidImpersonation(p); err != nil {
 		return dbgen.MfaFactor{}, nil, err
 	}
-	if err := s.allow(ctx, "mfa:user", p.User.ID.String(), 10, 5*time.Minute); err != nil {
+	var factor dbgen.MfaFactor
+	var recovery []string
+	err := s.inTx(ctx, func(t *txScope) (err error) {
+		factor, recovery, err = s.confirmTOTPTx(ctx, t, meta, p.User, factorID, code)
+		if err != nil {
+			return err
+		}
+		// The user just proved possession, so this session now counts as MFA.
+		amr := slices.Clone(p.Session.Amr)
+		for _, m := range []string{amrMFA, amrOTP} {
+			if !slices.Contains(amr, m) {
+				amr = append(amr, m)
+			}
+		}
+		if err := t.q.SetSessionAmr(ctx, dbgen.SetSessionAmrParams{ID: p.Session.ID, Amr: amr}); err != nil {
+			return fmt.Errorf("service: update session amr: %w", err)
+		}
+		return nil
+	})
+	return factor, recovery, err
+}
+
+// confirmTOTPTx activates a pending TOTP factor of user, returning
+// recovery codes when it is the user's first second factor.
+func (s *Service) confirmTOTPTx(ctx context.Context, t *txScope, meta RequestMeta, user dbgen.User, factorID uuid.UUID, code string) (dbgen.MfaFactor, []string, error) {
+	if err := s.allow(ctx, "mfa:user", user.ID.String(), 10, 5*time.Minute); err != nil {
 		return dbgen.MfaFactor{}, nil, err
 	}
 	var factor dbgen.MfaFactor
 	var recovery []string
-	err := s.inTx(ctx, func(t *txScope) error {
-		pending, err := t.q.GetMfaFactorForUpdate(ctx, dbgen.GetMfaFactorForUpdateParams{ID: factorID, UserID: p.User.ID})
+	err := func() error {
+		pending, err := t.q.GetMfaFactorForUpdate(ctx, dbgen.GetMfaFactorForUpdateParams{ID: factorID, UserID: user.ID})
 		if notFound(err) || (err == nil && (pending.Type != FactorTOTP || pending.VerifiedAt != nil)) {
 			return ErrNotFound
 		} else if err != nil {
@@ -431,7 +460,7 @@ func (s *Service) ConfirmTOTP(ctx context.Context, meta RequestMeta, p *Principa
 		if !ok {
 			return newError(http.StatusBadRequest, "invalid_mfa_code", "That code is incorrect. Check your authenticator app and try again.")
 		}
-		counts, err := t.q.CountSecondFactors(ctx, p.User.ID)
+		counts, err := t.q.CountSecondFactors(ctx, user.ID)
 		if err != nil {
 			return fmt.Errorf("service: count factors: %w", err)
 		}
@@ -442,28 +471,18 @@ func (s *Service) ConfirmTOTP(ctx context.Context, meta RequestMeta, p *Principa
 			return fmt.Errorf("service: verify factor: %w", err)
 		}
 		if before == 0 {
-			if recovery, err = s.replaceRecoveryCodes(ctx, t.q, p.User.ID); err != nil {
+			if recovery, err = s.replaceRecoveryCodes(ctx, t.q, user.ID); err != nil {
 				return err
 			}
 		}
-		// The user just proved possession, so this session now counts as MFA.
-		amr := slices.Clone(p.Session.Amr)
-		for _, m := range []string{amrMFA, amrOTP} {
-			if !slices.Contains(amr, m) {
-				amr = append(amr, m)
-			}
-		}
-		if err := t.q.SetSessionAmr(ctx, dbgen.SetSessionAmrParams{ID: p.Session.ID, Amr: amr}); err != nil {
-			return fmt.Errorf("service: update session amr: %w", err)
-		}
-		t.emit(ctx, EventMFAEnrolled, map[string]any{"user_id": p.User.ID, "factor_id": factorID, "type": FactorTOTP})
+		t.emit(ctx, EventMFAEnrolled, map[string]any{"user_id": user.ID, "factor_id": factorID, "type": FactorTOTP})
 		t.onCommit(func(ctx context.Context) {
-			s.audit(ctx, meta, auditEntry{Actor: userActor(p.User.ID), Action: "mfa.enrolled", TargetType: "user",
-				TargetID: p.User.ID.String(), Details: map[string]any{"type": FactorTOTP, "factor_id": factorID}})
+			s.audit(ctx, meta, auditEntry{Actor: userActor(user.ID), Action: "mfa.enrolled", TargetType: "user",
+				TargetID: user.ID.String(), Details: map[string]any{"type": FactorTOTP, "factor_id": factorID}})
 		})
-		return s.Email.EnqueueEmail(ctx, t.tx, p.User.Email, ogmail.KindMFAChanged,
-			ogmail.Data{AppName: s.appNameFor(ctx, t.q, p.User.ID), Detail: "An authenticator app was added to your account for two-step verification."})
-	})
+		return s.Email.EnqueueEmail(ctx, t.tx, user.Email, ogmail.KindMFAChanged,
+			ogmail.Data{AppName: s.appNameFor(ctx, t.q, user.ID), Detail: "An authenticator app was added to your account for two-step verification."})
+	}()
 	return factor, recovery, err
 }
 

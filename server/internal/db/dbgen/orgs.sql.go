@@ -73,18 +73,19 @@ func (q *Queries) CreateInvitation(ctx context.Context, arg CreateInvitationPara
 }
 
 const createOrganization = `-- name: CreateOrganization :one
-INSERT INTO organizations (id, project_id, name, slug, metadata, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $6)
-RETURNING id, name, slug, metadata, created_at, updated_at, project_id
+INSERT INTO organizations (id, project_id, name, slug, metadata, requires_mfa, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
+RETURNING id, name, slug, metadata, created_at, updated_at, project_id, requires_mfa
 `
 
 type CreateOrganizationParams struct {
-	ID        uuid.UUID
-	ProjectID uuid.UUID
-	Name      string
-	Slug      string
-	Metadata  []byte
-	Now       time.Time
+	ID          uuid.UUID
+	ProjectID   uuid.UUID
+	Name        string
+	Slug        string
+	Metadata    []byte
+	RequiresMfa bool
+	Now         time.Time
 }
 
 func (q *Queries) CreateOrganization(ctx context.Context, arg CreateOrganizationParams) (Organization, error) {
@@ -94,6 +95,7 @@ func (q *Queries) CreateOrganization(ctx context.Context, arg CreateOrganization
 		arg.Name,
 		arg.Slug,
 		arg.Metadata,
+		arg.RequiresMfa,
 		arg.Now,
 	)
 	var i Organization
@@ -105,6 +107,7 @@ func (q *Queries) CreateOrganization(ctx context.Context, arg CreateOrganization
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ProjectID,
+		&i.RequiresMfa,
 	)
 	return i, err
 }
@@ -126,9 +129,9 @@ func (q *Queries) CreatePermission(ctx context.Context, arg CreatePermissionPara
 }
 
 const createRole = `-- name: CreateRole :one
-INSERT INTO roles (id, project_id, key, name, description, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $6)
-RETURNING id, key, name, description, created_at, updated_at, project_id
+INSERT INTO roles (id, project_id, key, name, description, requires_mfa, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
+RETURNING id, key, name, description, created_at, updated_at, project_id, requires_mfa
 `
 
 type CreateRoleParams struct {
@@ -137,6 +140,7 @@ type CreateRoleParams struct {
 	Key         string
 	Name        string
 	Description string
+	RequiresMfa bool
 	Now         time.Time
 }
 
@@ -147,6 +151,7 @@ func (q *Queries) CreateRole(ctx context.Context, arg CreateRoleParams) (Role, e
 		arg.Key,
 		arg.Name,
 		arg.Description,
+		arg.RequiresMfa,
 		arg.Now,
 	)
 	var i Role
@@ -158,6 +163,7 @@ func (q *Queries) CreateRole(ctx context.Context, arg CreateRoleParams) (Role, e
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ProjectID,
+		&i.RequiresMfa,
 	)
 	return i, err
 }
@@ -295,7 +301,7 @@ func (q *Queries) GetMembership(ctx context.Context, arg GetMembershipParams) (M
 }
 
 const getOrganization = `-- name: GetOrganization :one
-SELECT id, name, slug, metadata, created_at, updated_at, project_id FROM organizations WHERE id = $1 AND project_id = $2
+SELECT id, name, slug, metadata, created_at, updated_at, project_id, requires_mfa FROM organizations WHERE id = $1 AND project_id = $2
 `
 
 type GetOrganizationParams struct {
@@ -314,12 +320,13 @@ func (q *Queries) GetOrganization(ctx context.Context, arg GetOrganizationParams
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ProjectID,
+		&i.RequiresMfa,
 	)
 	return i, err
 }
 
 const getRole = `-- name: GetRole :one
-SELECT id, key, name, description, created_at, updated_at, project_id FROM roles WHERE id = $1 AND project_id = $2
+SELECT id, key, name, description, created_at, updated_at, project_id, requires_mfa FROM roles WHERE id = $1 AND project_id = $2
 `
 
 type GetRoleParams struct {
@@ -338,12 +345,13 @@ func (q *Queries) GetRole(ctx context.Context, arg GetRoleParams) (Role, error) 
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ProjectID,
+		&i.RequiresMfa,
 	)
 	return i, err
 }
 
 const getRoleByKey = `-- name: GetRoleByKey :one
-SELECT id, key, name, description, created_at, updated_at, project_id FROM roles WHERE project_id = $1 AND key = $2
+SELECT id, key, name, description, created_at, updated_at, project_id, requires_mfa FROM roles WHERE project_id = $1 AND key = $2
 `
 
 type GetRoleByKeyParams struct {
@@ -362,6 +370,7 @@ func (q *Queries) GetRoleByKey(ctx context.Context, arg GetRoleByKeyParams) (Rol
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ProjectID,
+		&i.RequiresMfa,
 	)
 	return i, err
 }
@@ -499,7 +508,7 @@ func (q *Queries) ListOrgMembers(ctx context.Context, arg ListOrgMembersParams) 
 }
 
 const listOrganizations = `-- name: ListOrganizations :many
-SELECT id, name, slug, metadata, created_at, updated_at, project_id FROM organizations
+SELECT id, name, slug, metadata, created_at, updated_at, project_id, requires_mfa FROM organizations
 WHERE project_id = $1
   AND ($2::text IS NULL OR slug LIKE $2 || '%' OR lower(name) LIKE '%' || lower($2) || '%')
 ORDER BY created_at DESC
@@ -529,6 +538,7 @@ func (q *Queries) ListOrganizations(ctx context.Context, arg ListOrganizationsPa
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.ProjectID,
+			&i.RequiresMfa,
 		); err != nil {
 			return nil, err
 		}
@@ -599,7 +609,7 @@ func (q *Queries) ListRolePermissions(ctx context.Context, projectID uuid.UUID) 
 }
 
 const listRoles = `-- name: ListRoles :many
-SELECT id, key, name, description, created_at, updated_at, project_id FROM roles WHERE project_id = $1 ORDER BY key
+SELECT id, key, name, description, created_at, updated_at, project_id, requires_mfa FROM roles WHERE project_id = $1 ORDER BY key
 `
 
 func (q *Queries) ListRoles(ctx context.Context, projectID uuid.UUID) ([]Role, error) {
@@ -619,6 +629,7 @@ func (q *Queries) ListRoles(ctx context.Context, projectID uuid.UUID) ([]Role, e
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.ProjectID,
+			&i.RequiresMfa,
 		); err != nil {
 			return nil, err
 		}
@@ -631,7 +642,7 @@ func (q *Queries) ListRoles(ctx context.Context, projectID uuid.UUID) ([]Role, e
 }
 
 const listUserGlobalRoles = `-- name: ListUserGlobalRoles :many
-SELECT r.id, r.key, r.name, r.description, r.created_at, r.updated_at, r.project_id FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = $1 ORDER BY r.key
+SELECT r.id, r.key, r.name, r.description, r.created_at, r.updated_at, r.project_id, r.requires_mfa FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = $1 ORDER BY r.key
 `
 
 func (q *Queries) ListUserGlobalRoles(ctx context.Context, userID uuid.UUID) ([]Role, error) {
@@ -651,6 +662,7 @@ func (q *Queries) ListUserGlobalRoles(ctx context.Context, userID uuid.UUID) ([]
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.ProjectID,
+			&i.RequiresMfa,
 		); err != nil {
 			return nil, err
 		}
@@ -663,7 +675,7 @@ func (q *Queries) ListUserGlobalRoles(ctx context.Context, userID uuid.UUID) ([]
 }
 
 const listUserOrganizations = `-- name: ListUserOrganizations :many
-SELECT o.id, o.name, o.slug, o.metadata, o.created_at, o.updated_at, o.project_id, r.key AS role_key
+SELECT o.id, o.name, o.slug, o.metadata, o.created_at, o.updated_at, o.project_id, o.requires_mfa, r.key AS role_key
 FROM memberships m
 JOIN organizations o ON o.id = m.org_id
 JOIN roles r ON r.id = m.role_id
@@ -672,14 +684,15 @@ ORDER BY o.name
 `
 
 type ListUserOrganizationsRow struct {
-	ID        uuid.UUID
-	Name      string
-	Slug      string
-	Metadata  []byte
-	CreatedAt time.Time
-	UpdatedAt time.Time
-	ProjectID uuid.UUID
-	RoleKey   string
+	ID          uuid.UUID
+	Name        string
+	Slug        string
+	Metadata    []byte
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+	ProjectID   uuid.UUID
+	RequiresMfa bool
+	RoleKey     string
 }
 
 func (q *Queries) ListUserOrganizations(ctx context.Context, userID uuid.UUID) ([]ListUserOrganizationsRow, error) {
@@ -699,6 +712,7 @@ func (q *Queries) ListUserOrganizations(ctx context.Context, userID uuid.UUID) (
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.ProjectID,
+			&i.RequiresMfa,
 			&i.RoleKey,
 		); err != nil {
 			return nil, err
@@ -795,18 +809,20 @@ UPDATE organizations SET
     name = COALESCE($1, name),
     slug = COALESCE($2, slug),
     metadata = COALESCE($3::jsonb, metadata),
-    updated_at = $4
-WHERE id = $5 AND project_id = $6
-RETURNING id, name, slug, metadata, created_at, updated_at, project_id
+    requires_mfa = COALESCE($4, requires_mfa),
+    updated_at = $5
+WHERE id = $6 AND project_id = $7
+RETURNING id, name, slug, metadata, created_at, updated_at, project_id, requires_mfa
 `
 
 type UpdateOrganizationParams struct {
-	Name      *string
-	Slug      *string
-	Metadata  []byte
-	Now       time.Time
-	ID        uuid.UUID
-	ProjectID uuid.UUID
+	Name        *string
+	Slug        *string
+	Metadata    []byte
+	RequiresMfa *bool
+	Now         time.Time
+	ID          uuid.UUID
+	ProjectID   uuid.UUID
 }
 
 func (q *Queries) UpdateOrganization(ctx context.Context, arg UpdateOrganizationParams) (Organization, error) {
@@ -814,6 +830,7 @@ func (q *Queries) UpdateOrganization(ctx context.Context, arg UpdateOrganization
 		arg.Name,
 		arg.Slug,
 		arg.Metadata,
+		arg.RequiresMfa,
 		arg.Now,
 		arg.ID,
 		arg.ProjectID,
@@ -827,6 +844,7 @@ func (q *Queries) UpdateOrganization(ctx context.Context, arg UpdateOrganization
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ProjectID,
+		&i.RequiresMfa,
 	)
 	return i, err
 }
@@ -835,14 +853,16 @@ const updateRole = `-- name: UpdateRole :one
 UPDATE roles SET
     name = COALESCE($1, name),
     description = COALESCE($2, description),
-    updated_at = $3
-WHERE id = $4 AND project_id = $5
-RETURNING id, key, name, description, created_at, updated_at, project_id
+    requires_mfa = COALESCE($3, requires_mfa),
+    updated_at = $4
+WHERE id = $5 AND project_id = $6
+RETURNING id, key, name, description, created_at, updated_at, project_id, requires_mfa
 `
 
 type UpdateRoleParams struct {
 	Name        *string
 	Description *string
+	RequiresMfa *bool
 	Now         time.Time
 	ID          uuid.UUID
 	ProjectID   uuid.UUID
@@ -852,6 +872,7 @@ func (q *Queries) UpdateRole(ctx context.Context, arg UpdateRoleParams) (Role, e
 	row := q.db.QueryRow(ctx, updateRole,
 		arg.Name,
 		arg.Description,
+		arg.RequiresMfa,
 		arg.Now,
 		arg.ID,
 		arg.ProjectID,
@@ -865,6 +886,7 @@ func (q *Queries) UpdateRole(ctx context.Context, arg UpdateRoleParams) (Role, e
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ProjectID,
+		&i.RequiresMfa,
 	)
 	return i, err
 }
@@ -901,4 +923,30 @@ func (q *Queries) UpsertMembership(ctx context.Context, arg UpsertMembershipPara
 		&i.ProjectID,
 	)
 	return i, err
+}
+
+const userRequiresMFA = `-- name: UserRequiresMFA :one
+SELECT EXISTS (
+    SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+    WHERE ur.project_id = $1 AND ur.user_id = $2 AND r.requires_mfa
+) OR EXISTS (
+    SELECT 1 FROM memberships m
+    JOIN organizations o ON o.id = m.org_id
+    JOIN roles r ON r.id = m.role_id
+    WHERE m.project_id = $1 AND m.user_id = $2 AND (o.requires_mfa OR r.requires_mfa)
+) AS required
+`
+
+type UserRequiresMFAParams struct {
+	ProjectID uuid.UUID
+	UserID    uuid.UUID
+}
+
+// AUTH-11: a global role, an organization, or a role held in an
+// organization requires two-step verification for this user.
+func (q *Queries) UserRequiresMFA(ctx context.Context, arg UserRequiresMFAParams) (*bool, error) {
+	row := q.db.QueryRow(ctx, userRequiresMFA, arg.ProjectID, arg.UserID)
+	var required *bool
+	err := row.Scan(&required)
+	return required, err
 }

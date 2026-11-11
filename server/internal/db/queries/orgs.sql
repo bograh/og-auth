@@ -1,6 +1,6 @@
 -- name: CreateOrganization :one
-INSERT INTO organizations (id, project_id, name, slug, metadata, created_at, updated_at)
-VALUES (@id, @project_id, @name, @slug, @metadata, @now, @now)
+INSERT INTO organizations (id, project_id, name, slug, metadata, requires_mfa, created_at, updated_at)
+VALUES (@id, @project_id, @name, @slug, @metadata, @requires_mfa, @now, @now)
 RETURNING *;
 
 -- name: GetOrganization :one
@@ -18,6 +18,7 @@ UPDATE organizations SET
     name = COALESCE(sqlc.narg('name'), name),
     slug = COALESCE(sqlc.narg('slug'), slug),
     metadata = COALESCE(sqlc.narg('metadata')::jsonb, metadata),
+    requires_mfa = COALESCE(sqlc.narg('requires_mfa'), requires_mfa),
     updated_at = @now
 WHERE id = @id AND project_id = @project_id
 RETURNING *;
@@ -64,8 +65,8 @@ SELECT * FROM permissions WHERE project_id = @project_id ORDER BY key;
 DELETE FROM permissions WHERE project_id = @project_id AND key = @key;
 
 -- name: CreateRole :one
-INSERT INTO roles (id, project_id, key, name, description, created_at, updated_at)
-VALUES (@id, @project_id, @key, @name, @description, @now, @now)
+INSERT INTO roles (id, project_id, key, name, description, requires_mfa, created_at, updated_at)
+VALUES (@id, @project_id, @key, @name, @description, @requires_mfa, @now, @now)
 RETURNING *;
 
 -- name: GetRole :one
@@ -81,6 +82,7 @@ SELECT * FROM roles WHERE project_id = @project_id ORDER BY key;
 UPDATE roles SET
     name = COALESCE(sqlc.narg('name'), name),
     description = COALESCE(sqlc.narg('description'), description),
+    requires_mfa = COALESCE(sqlc.narg('requires_mfa'), requires_mfa),
     updated_at = @now
 WHERE id = @id AND project_id = @project_id
 RETURNING *;
@@ -137,3 +139,16 @@ UPDATE org_invitations SET accepted_at = @now WHERE id = @id;
 
 -- name: DeleteInvitation :execrows
 DELETE FROM org_invitations WHERE id = @id AND org_id = @org_id AND project_id = @project_id;
+
+-- name: UserRequiresMFA :one
+-- AUTH-11: a global role, an organization, or a role held in an
+-- organization requires two-step verification for this user.
+SELECT EXISTS (
+    SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+    WHERE ur.project_id = @project_id AND ur.user_id = @user_id AND r.requires_mfa
+) OR EXISTS (
+    SELECT 1 FROM memberships m
+    JOIN organizations o ON o.id = m.org_id
+    JOIN roles r ON r.id = m.role_id
+    WHERE m.project_id = @project_id AND m.user_id = @user_id AND (o.requires_mfa OR r.requires_mfa)
+) AS required;

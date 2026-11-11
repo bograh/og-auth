@@ -463,11 +463,13 @@ func (a *AdminClient) Introspect(ctx context.Context, token string) (*Introspect
 
 // Organization is a tenant (USR-10).
 type Organization struct {
-	ID        string         `json:"id"`
-	Name      string         `json:"name"`
-	Slug      string         `json:"slug"`
-	Metadata  map[string]any `json:"metadata"`
-	CreatedAt time.Time      `json:"created_at"`
+	ID       string         `json:"id"`
+	Name     string         `json:"name"`
+	Slug     string         `json:"slug"`
+	Metadata map[string]any `json:"metadata"`
+	// RequiresMFA means members must use two-step verification (AUTH-11).
+	RequiresMFA bool      `json:"requires_mfa"`
+	CreatedAt   time.Time `json:"created_at"`
 }
 
 // Member is a user's membership of an organization.

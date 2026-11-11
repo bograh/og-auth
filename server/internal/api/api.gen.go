@@ -69,6 +69,24 @@ func (e AdminUpdateUserRequestStatus) Valid() bool {
 	}
 }
 
+// Defines values for AppMfaPolicy.
+const (
+	AppMfaPolicyOptional AppMfaPolicy = "optional"
+	AppMfaPolicyRequired AppMfaPolicy = "required"
+)
+
+// Valid indicates whether the value is a known member of the AppMfaPolicy enum.
+func (e AppMfaPolicy) Valid() bool {
+	switch e {
+	case AppMfaPolicyOptional:
+		return true
+	case AppMfaPolicyRequired:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AppSessionLimitPolicy.
 const (
 	AppSessionLimitPolicyDeny        AppSessionLimitPolicy = "deny"
@@ -81,6 +99,24 @@ func (e AppSessionLimitPolicy) Valid() bool {
 	case AppSessionLimitPolicyDeny:
 		return true
 	case AppSessionLimitPolicyEvictOldest:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AppInputMfaPolicy.
+const (
+	AppInputMfaPolicyOptional AppInputMfaPolicy = "optional"
+	AppInputMfaPolicyRequired AppInputMfaPolicy = "required"
+)
+
+// Valid indicates whether the value is a known member of the AppInputMfaPolicy enum.
+func (e AppInputMfaPolicy) Valid() bool {
+	switch e {
+	case AppInputMfaPolicyOptional:
+		return true
+	case AppInputMfaPolicyRequired:
 		return true
 	default:
 		return false
@@ -126,6 +162,24 @@ func (e AppType) Valid() bool {
 	case Spa:
 		return true
 	case Web:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AppUpdateMfaPolicy.
+const (
+	AppUpdateMfaPolicyOptional AppUpdateMfaPolicy = "optional"
+	AppUpdateMfaPolicyRequired AppUpdateMfaPolicy = "required"
+)
+
+// Valid indicates whether the value is a known member of the AppUpdateMfaPolicy enum.
+func (e AppUpdateMfaPolicy) Valid() bool {
+	switch e {
+	case AppUpdateMfaPolicyOptional:
+		return true
+	case AppUpdateMfaPolicyRequired:
 		return true
 	default:
 		return false
@@ -236,13 +290,13 @@ func (e AuditSinkInputKind) Valid() bool {
 
 // Defines values for AuthTokensStatus.
 const (
-	Authenticated AuthTokensStatus = "authenticated"
+	AuthTokensStatusAuthenticated AuthTokensStatus = "authenticated"
 )
 
 // Valid indicates whether the value is a known member of the AuthTokensStatus enum.
 func (e AuthTokensStatus) Valid() bool {
 	switch e {
-	case Authenticated:
+	case AuthTokensStatusAuthenticated:
 		return true
 	default:
 		return false
@@ -423,6 +477,51 @@ const (
 func (e JwkUse) Valid() bool {
 	switch e {
 	case Sig:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MfaEnrollmentCompleteStatus.
+const (
+	MfaEnrollmentCompleteStatusAuthenticated MfaEnrollmentCompleteStatus = "authenticated"
+)
+
+// Valid indicates whether the value is a known member of the MfaEnrollmentCompleteStatus enum.
+func (e MfaEnrollmentCompleteStatus) Valid() bool {
+	switch e {
+	case MfaEnrollmentCompleteStatusAuthenticated:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MfaEnrollmentCompleteTokenType.
+const (
+	MfaEnrollmentCompleteTokenTypeBearer MfaEnrollmentCompleteTokenType = "Bearer"
+)
+
+// Valid indicates whether the value is a known member of the MfaEnrollmentCompleteTokenType enum.
+func (e MfaEnrollmentCompleteTokenType) Valid() bool {
+	switch e {
+	case MfaEnrollmentCompleteTokenTypeBearer:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MfaEnrollmentRequiredStatus.
+const (
+	MfaEnrollmentRequiredStatusMfaEnrollmentRequired MfaEnrollmentRequiredStatus = "mfa_enrollment_required"
+)
+
+// Valid indicates whether the value is a known member of the MfaEnrollmentRequiredStatus enum.
+func (e MfaEnrollmentRequiredStatus) Valid() bool {
+	switch e {
+	case MfaEnrollmentRequiredStatusMfaEnrollmentRequired:
 		return true
 	default:
 		return false
@@ -887,6 +986,7 @@ type App struct {
 	HasClientSecret *bool              `json:"has_client_secret,omitempty"`
 	Id              openapi_types.UUID `json:"id"`
 	MaxSessions     *int               `json:"max_sessions,omitempty"`
+	MfaPolicy       *AppMfaPolicy      `json:"mfa_policy,omitempty"`
 	Name            string             `json:"name"`
 
 	// RedirectUris Matched exactly; wildcards are not allowed.
@@ -901,6 +1001,9 @@ type App struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+// AppMfaPolicy defines model for App.MfaPolicy.
+type AppMfaPolicy string
+
 // AppSessionLimitPolicy defines model for App.SessionLimitPolicy.
 type AppSessionLimitPolicy string
 
@@ -910,9 +1013,12 @@ type AppInput struct {
 	AppUrl         *string   `json:"app_url,omitempty"`
 
 	// MaxSessions Live sessions allowed per user in this app (SES-10). Null means no limit.
-	MaxSessions  *int      `json:"max_sessions,omitempty"`
-	Name         string    `json:"name"`
-	RedirectUris *[]string `json:"redirect_uris,omitempty"`
+	MaxSessions *int `json:"max_sessions,omitempty"`
+
+	// MfaPolicy `required` makes every user of this app use two-step verification (AUTH-11).
+	MfaPolicy    *AppInputMfaPolicy `json:"mfa_policy,omitempty"`
+	Name         string             `json:"name"`
+	RedirectUris *[]string          `json:"redirect_uris,omitempty"`
 
 	// SessionLimitPolicy At the limit, sign the oldest session out, or refuse the new sign-in.
 	SessionLimitPolicy *AppInputSessionLimitPolicy `json:"session_limit_policy,omitempty"`
@@ -923,6 +1029,9 @@ type AppInput struct {
 	// Type `oidc` is a third-party relying party of the OpenID Connect provider.
 	Type AppType `json:"type"`
 }
+
+// AppInputMfaPolicy `required` makes every user of this app use two-step verification (AUTH-11).
+type AppInputMfaPolicy string
 
 // AppInputSessionLimitPolicy At the limit, sign the oldest session out, or refuse the new sign-in.
 type AppInputSessionLimitPolicy string
@@ -946,9 +1055,12 @@ type AppUpdate struct {
 	AppUrl         *string   `json:"app_url,omitempty"`
 
 	// MaxSessions Live sessions allowed per user in this app (SES-10). Null means no limit.
-	MaxSessions  *int      `json:"max_sessions,omitempty"`
-	Name         *string   `json:"name,omitempty"`
-	RedirectUris *[]string `json:"redirect_uris,omitempty"`
+	MaxSessions *int `json:"max_sessions,omitempty"`
+
+	// MfaPolicy `required` makes every user of this app use two-step verification (AUTH-11).
+	MfaPolicy    *AppUpdateMfaPolicy `json:"mfa_policy,omitempty"`
+	Name         *string             `json:"name,omitempty"`
+	RedirectUris *[]string           `json:"redirect_uris,omitempty"`
 
 	// SessionLimitPolicy At the limit, sign the oldest session out, or refuse the new sign-in.
 	SessionLimitPolicy *AppUpdateSessionLimitPolicy `json:"session_limit_policy,omitempty"`
@@ -956,6 +1068,9 @@ type AppUpdate struct {
 	// TokenSettings Per-app overrides, in seconds. Omitted values use the server defaults.
 	TokenSettings *TokenSettings `json:"token_settings,omitempty"`
 }
+
+// AppUpdateMfaPolicy `required` makes every user of this app use two-step verification (AUTH-11).
+type AppUpdateMfaPolicy string
 
 // AppUpdateSessionLimitPolicy At the limit, sign the oldest session out, or refuse the new sign-in.
 type AppUpdateSessionLimitPolicy string
@@ -1069,6 +1184,10 @@ type AuthorizationRequest struct {
 	// ConsentRequired False when every scope was granted before; the portal may approve without asking.
 	ConsentRequired bool `json:"consent_required"`
 
+	// MfaRequired The app requires two-step verification (AUTH-11) and this session
+	// has not used it. Approving fails until the user turns it on.
+	MfaRequired *bool `json:"mfa_required,omitempty"`
+
 	// NewScopes Requested scopes the user has not granted before.
 	NewScopes []string `json:"new_scopes"`
 
@@ -1114,6 +1233,13 @@ type ChangePasswordRequest struct {
 
 // CheckStatus defines model for CheckStatus.
 type CheckStatus string
+
+// ConfirmRequiredMfaEnrollmentRequest defines model for ConfirmRequiredMfaEnrollmentRequest.
+type ConfirmRequiredMfaEnrollmentRequest struct {
+	Code     string             `json:"code"`
+	FactorId openapi_types.UUID `json:"factor_id"`
+	MfaToken string             `json:"mfa_token"`
+}
 
 // ConfirmTotpRequest defines model for ConfirmTotpRequest.
 type ConfirmTotpRequest struct {
@@ -1433,6 +1559,42 @@ type MemberList struct {
 // Metadata defines model for Metadata.
 type Metadata map[string]interface{}
 
+// MfaEnrollmentComplete defines model for MfaEnrollmentComplete.
+type MfaEnrollmentComplete struct {
+	// AccessToken JWT access token. Keep it in memory only.
+	AccessToken string `json:"access_token"`
+
+	// ExpiresIn Access token lifetime in seconds.
+	ExpiresIn int `json:"expires_in"`
+
+	// RecoveryCodes Shown once.
+	RecoveryCodes []string `json:"recovery_codes"`
+
+	// RefreshToken Opaque refresh token (`rt_<id>.<secret>`). Present only for apps
+	// that receive tokens in the body; browser apps get a cookie instead.
+	RefreshToken *string                        `json:"refresh_token,omitempty"`
+	SessionId    openapi_types.UUID             `json:"session_id"`
+	Status       MfaEnrollmentCompleteStatus    `json:"status"`
+	TokenType    MfaEnrollmentCompleteTokenType `json:"token_type"`
+}
+
+// MfaEnrollmentCompleteStatus defines model for MfaEnrollmentComplete.Status.
+type MfaEnrollmentCompleteStatus string
+
+// MfaEnrollmentCompleteTokenType defines model for MfaEnrollmentComplete.TokenType.
+type MfaEnrollmentCompleteTokenType string
+
+// MfaEnrollmentRequired An MFA policy applies to this user, who has no second factor yet.
+// Enroll one with `/v1/mfa/enrollment/totp` to finish signing in.
+type MfaEnrollmentRequired struct {
+	// MfaToken Short-lived, single-purpose token for the enrollment endpoints.
+	MfaToken string                      `json:"mfa_token"`
+	Status   MfaEnrollmentRequiredStatus `json:"status"`
+}
+
+// MfaEnrollmentRequiredStatus defines model for MfaEnrollmentRequired.Status.
+type MfaEnrollmentRequiredStatus string
+
 // MfaFactor defines model for MfaFactor.
 type MfaFactor struct {
 	CreatedAt  time.Time          `json:"created_at"`
@@ -1607,18 +1769,22 @@ type OperatorRoleRequest struct {
 
 // Organization defines model for Organization.
 type Organization struct {
-	CreatedAt time.Time          `json:"created_at"`
-	Id        openapi_types.UUID `json:"id"`
-	Metadata  Metadata           `json:"metadata"`
-	Name      string             `json:"name"`
-	Slug      string             `json:"slug"`
+	CreatedAt   time.Time          `json:"created_at"`
+	Id          openapi_types.UUID `json:"id"`
+	Metadata    Metadata           `json:"metadata"`
+	Name        string             `json:"name"`
+	RequiresMfa *bool              `json:"requires_mfa,omitempty"`
+	Slug        string             `json:"slug"`
 }
 
 // OrganizationInput defines model for OrganizationInput.
 type OrganizationInput struct {
 	Metadata *Metadata `json:"metadata,omitempty"`
 	Name     string    `json:"name"`
-	Slug     string    `json:"slug"`
+
+	// RequiresMfa Members must use two-step verification (AUTH-11).
+	RequiresMfa *bool  `json:"requires_mfa,omitempty"`
+	Slug        string `json:"slug"`
 }
 
 // OrganizationList defines model for OrganizationList.
@@ -1630,7 +1796,10 @@ type OrganizationList struct {
 type OrganizationUpdate struct {
 	Metadata *Metadata `json:"metadata,omitempty"`
 	Name     *string   `json:"name,omitempty"`
-	Slug     *string   `json:"slug,omitempty"`
+
+	// RequiresMfa Members must use two-step verification (AUTH-11).
+	RequiresMfa *bool   `json:"requires_mfa,omitempty"`
+	Slug        *string `json:"slug,omitempty"`
 }
 
 // PasskeyChallenge defines model for PasskeyChallenge.
@@ -1789,6 +1958,12 @@ type RefreshRequest struct {
 	RefreshToken *string `json:"refresh_token,omitempty"`
 }
 
+// RequiredMfaEnrollmentRequest defines model for RequiredMfaEnrollmentRequest.
+type RequiredMfaEnrollmentRequest struct {
+	MfaToken string  `json:"mfa_token"`
+	Name     *string `json:"name,omitempty"`
+}
+
 // ResendVerificationRequest defines model for ResendVerificationRequest.
 type ResendVerificationRequest struct {
 	AppId openapi_types.UUID `json:"app_id"`
@@ -1831,6 +2006,7 @@ type Role struct {
 	Key         string   `json:"key"`
 	Name        string   `json:"name"`
 	Permissions []string `json:"permissions"`
+	RequiresMfa *bool    `json:"requires_mfa,omitempty"`
 }
 
 // RoleInput defines model for RoleInput.
@@ -1839,6 +2015,9 @@ type RoleInput struct {
 	Key         string    `json:"key"`
 	Name        string    `json:"name"`
 	Permissions *[]string `json:"permissions,omitempty"`
+
+	// RequiresMfa Users holding this role must use two-step verification (AUTH-11).
+	RequiresMfa *bool `json:"requires_mfa,omitempty"`
 }
 
 // RoleList defines model for RoleList.
@@ -1857,6 +2036,9 @@ type RoleUpdate struct {
 	Description *string   `json:"description,omitempty"`
 	Name        *string   `json:"name,omitempty"`
 	Permissions *[]string `json:"permissions,omitempty"`
+
+	// RequiresMfa Users holding this role must use two-step verification (AUTH-11).
+	RequiresMfa *bool `json:"requires_mfa,omitempty"`
 }
 
 // SAMLConnection defines model for SAMLConnection.
@@ -2618,6 +2800,12 @@ type VerifyMfaChallengeJSONRequestBody = MfaVerifyRequest
 // BeginPasskeyMfaJSONRequestBody defines body for BeginPasskeyMfa for application/json ContentType.
 type BeginPasskeyMfaJSONRequestBody = MfaTokenRequest
 
+// BeginRequiredMfaEnrollmentJSONRequestBody defines body for BeginRequiredMfaEnrollment for application/json ContentType.
+type BeginRequiredMfaEnrollmentJSONRequestBody = RequiredMfaEnrollmentRequest
+
+// ConfirmRequiredMfaEnrollmentJSONRequestBody defines body for ConfirmRequiredMfaEnrollment for application/json ContentType.
+type ConfirmRequiredMfaEnrollmentJSONRequestBody = ConfirmRequiredMfaEnrollmentRequest
+
 // DecideAuthorizationRequestJSONRequestBody defines body for DecideAuthorizationRequest for application/json ContentType.
 type DecideAuthorizationRequestJSONRequestBody DecideAuthorizationRequestJSONBody
 
@@ -3263,6 +3451,40 @@ func (t *AuthResult) MergeMfaRequired(v MfaRequired) error {
 	return err
 }
 
+// AsMfaEnrollmentRequired returns the union data inside the AuthResult as a MfaEnrollmentRequired
+func (t AuthResult) AsMfaEnrollmentRequired() (MfaEnrollmentRequired, error) {
+	var body MfaEnrollmentRequired
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromMfaEnrollmentRequired overwrites any union data inside the AuthResult as the provided MfaEnrollmentRequired
+func (t *AuthResult) FromMfaEnrollmentRequired(v MfaEnrollmentRequired) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"status":"mfa_enrollment_required"}`))
+	t.union = b
+	return err
+}
+
+// MergeMfaEnrollmentRequired performs a merge with any union data inside the AuthResult, using the provided MfaEnrollmentRequired
+func (t *AuthResult) MergeMfaEnrollmentRequired(v MfaEnrollmentRequired) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	b, err = runtime.JSONMerge(b, []byte(`{"status":"mfa_enrollment_required"}`))
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 func (t AuthResult) Discriminator() (string, error) {
 	var discriminator struct {
 		Discriminator string `json:"status"`
@@ -3279,6 +3501,8 @@ func (t AuthResult) ValueByDiscriminator() (interface{}, error) {
 	switch discriminator {
 	case "authenticated":
 		return t.AsAuthTokens()
+	case "mfa_enrollment_required":
+		return t.AsMfaEnrollmentRequired()
 	case "mfa_required":
 		return t.AsMfaRequired()
 	default:
@@ -3730,6 +3954,12 @@ type ServerInterface interface {
 	// BeginPasskeyMfa Use a passkey as the second step
 	// (POST /v1/mfa/challenge/webauthn)
 	BeginPasskeyMfa(w http.ResponseWriter, r *http.Request)
+	// BeginRequiredMfaEnrollment Start required TOTP enrollment during sign-in
+	// (POST /v1/mfa/enrollment/totp)
+	BeginRequiredMfaEnrollment(w http.ResponseWriter, r *http.Request)
+	// ConfirmRequiredMfaEnrollment Confirm required TOTP enrollment and finish signing in
+	// (POST /v1/mfa/enrollment/totp/confirm)
+	ConfirmRequiredMfaEnrollment(w http.ResponseWriter, r *http.Request)
 	// BeginOAuth Begin social login
 	// (GET /v1/oauth/{provider}/authorize)
 	BeginOAuth(w http.ResponseWriter, r *http.Request, provider Provider, params BeginOAuthParams)
@@ -4660,6 +4890,18 @@ func (_ Unimplemented) VerifyMfaChallenge(w http.ResponseWriter, r *http.Request
 // BeginPasskeyMfa Use a passkey as the second step
 // (POST /v1/mfa/challenge/webauthn)
 func (_ Unimplemented) BeginPasskeyMfa(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// BeginRequiredMfaEnrollment Start required TOTP enrollment during sign-in
+// (POST /v1/mfa/enrollment/totp)
+func (_ Unimplemented) BeginRequiredMfaEnrollment(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ConfirmRequiredMfaEnrollment Confirm required TOTP enrollment and finish signing in
+// (POST /v1/mfa/enrollment/totp/confirm)
+func (_ Unimplemented) ConfirmRequiredMfaEnrollment(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -8336,6 +8578,34 @@ func (siw *ServerInterfaceWrapper) BeginPasskeyMfa(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// BeginRequiredMfaEnrollment operation middleware
+func (siw *ServerInterfaceWrapper) BeginRequiredMfaEnrollment(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.BeginRequiredMfaEnrollment(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ConfirmRequiredMfaEnrollment operation middleware
+func (siw *ServerInterfaceWrapper) ConfirmRequiredMfaEnrollment(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ConfirmRequiredMfaEnrollment(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // BeginOAuth operation middleware
 func (siw *ServerInterfaceWrapper) BeginOAuth(w http.ResponseWriter, r *http.Request) {
 
@@ -9007,6 +9277,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/v1/mfa/challenge/verify", wrapper.VerifyMfaChallenge)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/mfa/enrollment/totp", wrapper.BeginRequiredMfaEnrollment)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/mfa/enrollment/totp/confirm", wrapper.ConfirmRequiredMfaEnrollment)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/oauth/{provider}/authorize", wrapper.BeginOAuth)

@@ -10,7 +10,8 @@ import (
 	"github.com/og-auth/og-auth/server/internal/service"
 )
 
-// writeSignIn answers with tokens or an MFA challenge.
+// writeSignIn answers with tokens, an MFA challenge, or an enrollment
+// challenge when a policy requires a second factor the user lacks.
 func (s *Server) writeSignIn(w http.ResponseWriter, res *service.SignInResult) {
 	if res.MFA != nil {
 		factors := make([]api.MfaFactorType, len(res.MFA.Factors))
@@ -18,6 +19,10 @@ func (s *Server) writeSignIn(w http.ResponseWriter, res *service.SignInResult) {
 			factors[i] = api.MfaFactorType(f)
 		}
 		writeJSON(w, http.StatusOK, api.MfaRequired{Status: api.MfaRequiredStatusMfaRequired, MfaToken: res.MFA.Token, Factors: factors})
+		return
+	}
+	if res.MFAEnrollment != nil {
+		writeJSON(w, http.StatusOK, api.MfaEnrollmentRequired{Status: api.MfaEnrollmentRequiredStatusMfaEnrollmentRequired, MfaToken: res.MFAEnrollment.Token})
 		return
 	}
 	s.writeTokens(w, res.Tokens)
@@ -262,7 +267,7 @@ func (s *Server) SwitchMyOrganization(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Access token only: the session's refresh token is unchanged.
-	writeJSON(w, http.StatusOK, api.AuthTokens{Status: api.Authenticated, AccessToken: tokens.AccessToken, TokenType: "Bearer",
+	writeJSON(w, http.StatusOK, api.AuthTokens{Status: api.AuthTokensStatusAuthenticated, AccessToken: tokens.AccessToken, TokenType: "Bearer",
 		ExpiresIn: tokens.ExpiresIn, SessionId: tokens.SessionID})
 }
 

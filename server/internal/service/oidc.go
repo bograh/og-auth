@@ -267,6 +267,9 @@ type AuthorizationRequest struct {
 	// and the client did not ask to prompt again: the portal may approve
 	// straight away.
 	ConsentRequired bool
+	// MFARequired means the client's MFA policy (AUTH-11) applies and this
+	// session is not two-step verified: the user must turn it on first.
+	MFARequired bool
 	// ReauthRequired means the user must sign in again first (prompt=login
 	// or max_age).
 	ReauthRequired bool
@@ -299,6 +302,19 @@ func (s *Service) loadAuthRequest(ctx context.Context, p *Principal, id string) 
 	return req, client, nil
 }
 
+var errClientNeedsMFA = newError(http.StatusForbidden, "mfa_required",
+	"This app requires two-step verification. Turn it on in your account, then try again.")
+
+// clientNeedsMFA reports whether the relying party's MFA policy applies to
+// the user and the portal session is not two-step verified. The code would
+// copy the session's amr, so the relying party's session would not be either.
+func (s *Service) clientNeedsMFA(ctx context.Context, p *Principal, client dbgen.App) (bool, error) {
+	if p.HasMFA() {
+		return false, nil
+	}
+	return s.mfaRequired(ctx, s.q, p.User, client)
+}
+
 func (s *Service) reauthNeeded(req authRequest, p *Principal) bool {
 	if slices.Contains(req.Prompt, "login") && p.Session.AuthTime.Before(req.CreatedAt) {
 		return true
@@ -313,6 +329,9 @@ func (s *Service) GetAuthorizationRequest(ctx context.Context, p *Principal, id 
 		return nil, err
 	}
 	out := &AuthorizationRequest{ClientID: client.ID, ClientName: client.Name, Scopes: req.Scopes, ReauthRequired: s.reauthNeeded(req, p)}
+	if out.MFARequired, err = s.clientNeedsMFA(ctx, p, client); err != nil {
+		return nil, err
+	}
 	granted := []string{}
 	if c, err := s.q.GetOAuthConsent(ctx, dbgen.GetOAuthConsentParams{UserID: p.User.ID, AppID: client.ID}); err == nil {
 		granted = c.Scopes
@@ -335,6 +354,13 @@ func (s *Service) DecideAuthorization(ctx context.Context, meta RequestMeta, p *
 	}
 	if approve && s.reauthNeeded(req, p) {
 		return "", ErrReauthRequired
+	}
+	if approve {
+		if need, err := s.clientNeedsMFA(ctx, p, client); err != nil {
+			return "", err
+		} else if need {
+			return "", errClientNeedsMFA
+		}
 	}
 	// Single use from here on.
 	if n, err := s.Redis.Del(ctx, authRequestKey(id)).Result(); err != nil || n == 0 {

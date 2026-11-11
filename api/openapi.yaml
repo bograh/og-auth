@@ -310,6 +310,59 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
 
+  /v1/mfa/enrollment/totp:
+    post:
+      tags: [auth]
+      operationId: beginRequiredMfaEnrollment
+      summary: Start required TOTP enrollment during sign-in
+      description: |
+        When an MFA policy (AUTH-11) applies to a user with no second
+        factor, sign-in answers `mfa_enrollment_required` instead of
+        issuing tokens. Pass that `mfa_token` here to create an
+        authenticator-app factor, then confirm it to finish signing in.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RequiredMfaEnrollmentRequest" }
+      responses:
+        "201":
+          description: Enrollment started.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TotpEnrollment" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
+  /v1/mfa/enrollment/totp/confirm:
+    post:
+      tags: [auth]
+      operationId: confirmRequiredMfaEnrollment
+      summary: Confirm required TOTP enrollment and finish signing in
+      description: |
+        Verifies a code from the new authenticator app, activates the
+        factor and starts a session that counts as two-step verified.
+        Returns recovery codes, shown once.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ConfirmRequiredMfaEnrollmentRequest" }
+      responses:
+        "200":
+          description: Signed in.
+          headers:
+            Cache-Control: { $ref: "#/components/headers/NoStore" }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MfaEnrollmentComplete" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
+
   /v1/oauth/{provider}/authorize:
     get:
       tags: [auth]
@@ -3583,11 +3636,13 @@ components:
       oneOf:
         - $ref: "#/components/schemas/AuthTokens"
         - $ref: "#/components/schemas/MfaRequired"
+        - $ref: "#/components/schemas/MfaEnrollmentRequired"
       discriminator:
         propertyName: status
         mapping:
           authenticated: "#/components/schemas/AuthTokens"
           mfa_required: "#/components/schemas/MfaRequired"
+          mfa_enrollment_required: "#/components/schemas/MfaEnrollmentRequired"
     AuthTokens:
       type: object
       required: [status, access_token, token_type, expires_in, session_id]
@@ -3617,6 +3672,40 @@ components:
         factors:
           type: array
           items: { $ref: "#/components/schemas/MfaFactorType" }
+    MfaEnrollmentRequired:
+      type: object
+      required: [status, mfa_token]
+      description: |
+        An MFA policy applies to this user, who has no second factor yet.
+        Enroll one with `/v1/mfa/enrollment/totp` to finish signing in.
+      properties:
+        status: { type: string, enum: [mfa_enrollment_required] }
+        mfa_token:
+          type: string
+          description: Short-lived, single-purpose token for the enrollment endpoints.
+    RequiredMfaEnrollmentRequest:
+      type: object
+      required: [mfa_token]
+      properties:
+        mfa_token: { type: string, maxLength: 512 }
+        name: { type: string, maxLength: 100 }
+    ConfirmRequiredMfaEnrollmentRequest:
+      type: object
+      required: [mfa_token, factor_id, code]
+      properties:
+        mfa_token: { type: string, maxLength: 512 }
+        factor_id: { type: string, format: uuid }
+        code: { type: string, maxLength: 16 }
+    MfaEnrollmentComplete:
+      allOf:
+        - $ref: "#/components/schemas/AuthTokens"
+        - type: object
+          required: [recovery_codes]
+          properties:
+            recovery_codes:
+              type: array
+              description: Shown once.
+              items: { type: string }
     MfaVerifyRequest:
       type: object
       required: [mfa_token, method]
@@ -3967,6 +4056,7 @@ components:
             SDK reads `og_action` and `og_token` from its query string.
         max_sessions: { type: [integer, "null"] }
         session_limit_policy: { type: string, enum: [evict_oldest, deny] }
+        mfa_policy: { type: string, enum: [optional, required] }
         has_client_secret:
           type: boolean
           description: A relying party with a secret is confidential; without one it is public (PKCE only).
@@ -4004,6 +4094,10 @@ components:
           type: string
           enum: [evict_oldest, deny]
           description: At the limit, sign the oldest session out, or refuse the new sign-in.
+        mfa_policy:
+          type: string
+          enum: [optional, required]
+          description: "`required` makes every user of this app use two-step verification (AUTH-11)."
     AppUpdate:
       type: object
       minProperties: 1
@@ -4028,6 +4122,10 @@ components:
           type: string
           enum: [evict_oldest, deny]
           description: At the limit, sign the oldest session out, or refuse the new sign-in.
+        mfa_policy:
+          type: string
+          enum: [optional, required]
+          description: "`required` makes every user of this app use two-step verification (AUTH-11)."
     ProviderType:
       type: string
       enum: [google, github]
@@ -4244,6 +4342,7 @@ components:
         name: { type: string }
         slug: { type: string }
         metadata: { $ref: "#/components/schemas/Metadata" }
+        requires_mfa: { type: boolean }
         created_at: { type: string, format: date-time }
     OrganizationList:
       type: object
@@ -4259,6 +4358,9 @@ components:
         name: { type: string, minLength: 1, maxLength: 200 }
         slug: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,62}$" }
         metadata: { $ref: "#/components/schemas/Metadata" }
+        requires_mfa:
+          type: boolean
+          description: Members must use two-step verification (AUTH-11).
     OrganizationUpdate:
       type: object
       minProperties: 1
@@ -4266,6 +4368,9 @@ components:
         name: { type: string, minLength: 1, maxLength: 200 }
         slug: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,62}$" }
         metadata: { $ref: "#/components/schemas/Metadata" }
+        requires_mfa:
+          type: boolean
+          description: Members must use two-step verification (AUTH-11).
     MyOrganization:
       type: object
       required: [organization, role]
@@ -4337,6 +4442,7 @@ components:
         key: { type: string, description: "What apps check for, e.g. `billing:admin`. Immutable." }
         name: { type: string }
         description: { type: string }
+        requires_mfa: { type: boolean }
         permissions:
           type: array
           items: { type: string }
@@ -4354,6 +4460,9 @@ components:
         key: { type: string, pattern: "^[a-z0-9_.:-]{1,64}$" }
         name: { type: string, minLength: 1, maxLength: 100 }
         description: { type: string, maxLength: 500 }
+        requires_mfa:
+          type: boolean
+          description: Users holding this role must use two-step verification (AUTH-11).
         permissions:
           type: array
           maxItems: 200
@@ -4364,6 +4473,9 @@ components:
       properties:
         name: { type: string, minLength: 1, maxLength: 100 }
         description: { type: string, maxLength: 500 }
+        requires_mfa:
+          type: boolean
+          description: Users holding this role must use two-step verification (AUTH-11).
         permissions:
           type: array
           maxItems: 200
@@ -4773,6 +4885,11 @@ components:
         reauthentication_required:
           type: boolean
           description: The client asked for a fresh sign-in (prompt=login or max_age).
+        mfa_required:
+          type: boolean
+          description: |
+            The app requires two-step verification (AUTH-11) and this session
+            has not used it. Approving fails until the user turns it on.
     ConnectedApp:
       type: object
       required: [app_id, name, scopes, granted_at]
