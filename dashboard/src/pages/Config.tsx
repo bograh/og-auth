@@ -284,28 +284,59 @@ export function AppsPage() {
   );
 }
 
-const providerNames: Record<string, string> = { google: "Google", github: "GitHub" };
+const providerNames: Record<string, string> = { google: "Google", github: "GitHub", microsoft: "Microsoft", apple: "Apple" };
 
-function ProviderCard({ type, provider }: { type: string; provider: OAuthProvider | undefined }) {
+function ProviderCard({ type, provider, onCreated }: { type: string; provider: OAuthProvider | undefined; onCreated?: () => void }) {
   const client = useOgAuth();
   const api = adminApi(client);
   const queryClient = useQueryClient();
   const [clientId, setClientId] = useState(provider?.client_id ?? "");
   const [secret, setSecret] = useState("");
+  const [tenant, setTenant] = useState(provider?.tenant ?? "common");
+  const [teamId, setTeamId] = useState(provider?.team_id ?? "");
+  const [keyId, setKeyId] = useState(provider?.key_id ?? "");
+  const [slug, setSlug] = useState(provider?.slug ?? "");
+  const [label, setLabel] = useState(provider?.name ?? "");
+  const [issuer, setIssuer] = useState(provider?.issuer ?? "");
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ["providers"] });
+  const extra = () => {
+    switch (type) {
+      case "microsoft":
+        return { tenant };
+      case "apple":
+        return { team_id: teamId, key_id: keyId };
+      case "oidc":
+        return provider ? { name: label, issuer } : { slug, name: label, issuer };
+      default:
+        return {};
+    }
+  };
   const save = useMutation({
     mutationFn: (enabled: boolean) =>
       provider
-        ? api(`/providers/${provider.id}`, { method: "PATCH", body: { client_id: clientId, enabled, ...(secret ? { client_secret: secret } : {}) } })
-        : api("/providers", { body: { type, client_id: clientId, client_secret: secret, enabled } }),
+        ? api(`/providers/${provider.id}`, { method: "PATCH", body: { client_id: clientId, enabled, ...extra(), ...(secret ? { client_secret: secret } : {}) } })
+        : api("/providers", { body: { type, client_id: clientId, client_secret: secret, enabled, ...extra() } }),
     onSuccess: () => {
       setSecret("");
       void invalidate();
+      if (!provider) onCreated?.();
     },
   });
-  const name = providerNames[type] ?? type;
+  const name = type === "oidc" ? provider?.name ?? "OpenID Connect provider" : (providerNames[type] ?? type);
+  const key = type === "oidc" ? (provider?.slug ?? slug) : type;
   return (
-    <Card title={name} actions={provider?.enabled ? <Badge tone="green">Enabled</Badge> : <Badge>Off</Badge>}>
+    <Card
+      title={name}
+      actions={
+        <div className="flex items-center gap-2">
+          {provider?.enabled ? <Badge tone="green">Enabled</Badge> : <Badge>Off</Badge>}
+          {provider && type === "oidc" && (
+            <ConfirmButton label="Delete" title={`Delete ${name}?`} body="People can no longer sign in with it. Their accounts stay." confirmLabel="Delete"
+              onConfirm={() => api(`/providers/${provider.id}`, { method: "DELETE" }).then(invalidate)} />
+          )}
+        </div>
+      }
+    >
       <form
         className="flex flex-col gap-4"
         onSubmit={(e) => {
@@ -313,20 +344,48 @@ function ProviderCard({ type, provider }: { type: string; provider: OAuthProvide
           save.mutate(true);
         }}
       >
-        <div className="text-sm">
-          <p className="mb-1 text-slate-500">Callback URL to register with {name}</p>
-          <Copyable value={`${client.issuer}/v1/oauth/${type}/callback`} label={`${name} callback URL`} />
-        </div>
-        <TextField label="Client ID" required value={clientId} onChange={(e) => setClientId(e.target.value)} />
-        <TextField
-          label="Client secret"
-          type="password"
-          autoComplete="off"
-          required={!provider}
-          value={secret}
-          onChange={(e) => setSecret(e.target.value)}
-          hint={provider ? "Stored encrypted and never shown. Leave empty to keep the current secret." : "Stored encrypted and never shown again."}
-        />
+        {type === "oidc" && (
+          <>
+            {!provider && (
+              <TextField label="Slug" required pattern="[a-z0-9][a-z0-9\-]{1,39}" value={slug} onChange={(e) => setSlug(e.target.value)}
+                hint="Used in URLs, e.g. acme-keycloak. Can’t be changed later." />
+            )}
+            <TextField label="Button label" required value={label} onChange={(e) => setLabel(e.target.value)} hint="Shown as “Continue with …”." />
+            <TextField label="Issuer" type="url" required value={issuer} onChange={(e) => setIssuer(e.target.value)}
+              hint="Endpoints and keys come from its /.well-known/openid-configuration." />
+          </>
+        )}
+        {key && (
+          <div className="text-sm">
+            <p className="mb-1 text-slate-500">Callback URL to register with {name}</p>
+            <Copyable value={`${client.issuer}/v1/oauth/${key}/callback`} label={`${name} callback URL`} />
+          </div>
+        )}
+        {type === "microsoft" && (
+          <TextField label="Tenant" value={tenant} onChange={(e) => setTenant(e.target.value)}
+            hint="common for any account, organizations for work accounts, or your tenant ID. Add the xms_edov optional claim so addresses can be trusted." />
+        )}
+        {type === "apple" && (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <TextField label="Team ID" required value={teamId} onChange={(e) => setTeamId(e.target.value)} />
+            <TextField label="Key ID" required value={keyId} onChange={(e) => setKeyId(e.target.value)} />
+          </div>
+        )}
+        <TextField label={type === "apple" ? "Services ID" : "Client ID"} required value={clientId} onChange={(e) => setClientId(e.target.value)} />
+        {type === "apple" ? (
+          <TextArea label="Private key (.p8)" value={secret} onChange={setSecret} rows={4}
+            hint={provider ? "Stored encrypted and never shown. Leave empty to keep the current key." : "Stored encrypted and never shown again."} />
+        ) : (
+          <TextField
+            label="Client secret"
+            type="password"
+            autoComplete="off"
+            required={!provider}
+            value={secret}
+            onChange={(e) => setSecret(e.target.value)}
+            hint={provider ? "Stored encrypted and never shown. Leave empty to keep the current secret." : "Stored encrypted and never shown again."}
+          />
+        )}
         <ErrorNote>{save.isError && errorMessage(save.error)}</ErrorNote>
         <div className="flex gap-2">
           <Button type="submit" variant="primary" disabled={save.isPending}>
@@ -346,18 +405,28 @@ function ProviderCard({ type, provider }: { type: string; provider: OAuthProvide
 export function ProvidersPage() {
   const api = adminApi(useOgAuth());
   const providers = useQuery({ queryKey: ["providers"], queryFn: () => api<{ data: OAuthProvider[] }>("/providers") });
+  const [adding, setAdding] = useState(false);
+  const generic = providers.data?.data.filter((x) => x.type === "oidc") ?? [];
   return (
     <>
-      <PageHeader title="Social sign-in" description="Let people sign in with an account they already have. Applies to every browser app." />
+      <PageHeader
+        title="Social sign-in"
+        description="Let people sign in with an account they already have. Applies to every browser app."
+        actions={<Button onClick={() => setAdding(true)}>Add OpenID Connect provider</Button>}
+      />
       <ErrorNote>{providers.isError && errorMessage(providers.error)}</ErrorNote>
       {providers.isPending ? (
         <Empty>Loading providers…</Empty>
       ) : (
         <div className="grid gap-5 lg:grid-cols-2">
-          {["google", "github"].map((type) => {
+          {["google", "github", "microsoft", "apple"].map((type) => {
             const p = providers.data?.data.find((x) => x.type === type);
             return <ProviderCard key={`${type}-${p?.updated_at ?? "new"}`} type={type} provider={p} />;
           })}
+          {generic.map((p) => (
+            <ProviderCard key={`${p.id}-${p.updated_at}`} type="oidc" provider={p} />
+          ))}
+          {adding && <ProviderCard key="new-oidc" type="oidc" provider={undefined} onCreated={() => setAdding(false)} />}
         </div>
       )}
     </>
