@@ -24,19 +24,6 @@ Severity:
   `encoding/json`, and fewer allocations. Add a CI benchmark guard once
   the numbers are stable.
 
-### GAP-002: No approximate location on sessions
-
-- **Severity:** Medium
-- **PRD:** SES-1 ("approximate geo"), §9.5.2 (local MaxMind GeoLite2
-  database, no third-party calls).
-- **Status:** The `sessions.geo` column exists but is never filled. The
-  session list shows the device and IP address only.
-- **Next steps:** Add `geo.database_path` config pointing at a GeoLite2-City
-  `.mmdb` file, look the IP up at session creation, and store
-  `{city, country}`. Retention of IP and location must be configurable
-  (§9.5.2). The licence forbids bundling the database, so operators
-  download it themselves.
-
 ### GAP-004: External penetration test not done
 
 - **Severity:** High (a release requirement, not a code gap)
@@ -349,6 +336,14 @@ Severity:
   session-bound enrollment endpoint).
 
 ## Closed
+
+### GAP-002: No approximate location on sessions
+
+Closed in the Medium-gaps work, milestone 3. `geo.database_path` points at a
+local MaxMind City database. Sessions store `{city, country}`, shown as
+`location`, and `geo.ip_retention` clears IPs and locations from sessions
+unused for that long. The database is read once at startup; updating it
+needs a restart.
 
 ### GAP-015: No OpenTelemetry traces
 

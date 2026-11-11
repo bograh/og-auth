@@ -140,3 +140,23 @@ What spans carry is kept narrow on purpose:
 
 Client IP addresses do reach your tracing backend, so give traces the
 same retention you use for logs.
+
+## Session locations
+
+Sessions can show an approximate location ("Accra, GH") next to the device
+in `<UserProfile>`, `<SessionList>` and the dashboard. Locations come from
+a local MaxMind database, so no address is ever sent to a third party.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `geo.database_path` | empty | A GeoLite2-City or GeoIP2-City `.mmdb` file. Empty records no locations. |
+| `geo.ip_retention` | `0` | Clear a session's IP address and location once it has been unused this long, e.g. `720h`. `0` keeps them for the session's lifetime. |
+
+MaxMind's licence doesn't allow us to ship the database. Create a free
+account, download GeoLite2-City (or use `geoipupdate`), and mount the file
+into the container. Restart Og-Auth after updating it. The location is
+looked up at sign-in and again when a session's address changes.
+Private and loopback addresses have no location.
+
+Audit events keep their IP addresses for `audit.retention`. That is
+separate from `geo.ip_retention`.
