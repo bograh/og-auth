@@ -14,7 +14,11 @@ interface Connection {
   idp_sso_url: string;
   email_attribute?: string | null;
   org_id?: string | null;
+  default_role?: string | null;
   enabled: boolean;
+  enforce?: boolean;
+  groups_attribute?: string | null;
+  group_roles?: { group: string; role: string }[];
   scim_enabled?: boolean;
   scim_base_url?: string;
   sp_entity_id: string;
@@ -23,6 +27,13 @@ interface Connection {
 }
 
 const lines = (s: string) => s.split(/[\n,]/).map((l) => l.trim()).filter(Boolean);
+
+// "Group name = role-key", one per line, in priority order.
+const parseMappings = (s: string) =>
+  s.split("\n").flatMap((line) => {
+    const [group = "", role = "", ...rest] = line.split("=").map((p) => p.trim());
+    return group && role && rest.length === 0 ? [{ group, role }] : [];
+  });
 
 function ConnectionDialog({ conn, onClose }: { conn: Connection | null; onClose: () => void }) {
   const api = adminApi(useOgAuth());
@@ -34,10 +45,19 @@ function ConnectionDialog({ conn, onClose }: { conn: Connection | null; onClose:
   const [ssoUrl, setSsoUrl] = useState(conn?.idp_sso_url ?? "");
   const [cert, setCert] = useState("");
   const [emailAttr, setEmailAttr] = useState(conn?.email_attribute ?? "");
+  const [enforce, setEnforce] = useState(conn?.enforce ?? false);
+  const [orgId, setOrgId] = useState(conn?.org_id ?? "");
+  const [defaultRole, setDefaultRole] = useState(conn?.default_role ?? "");
+  const [groupsAttr, setGroupsAttr] = useState(conn?.groups_attribute ?? "");
+  const [mappings, setMappings] = useState((conn?.group_roles ?? []).map((m) => `${m.group} = ${m.role}`).join("\n"));
+  const orgs = useQuery({ queryKey: ["orgs", ""], queryFn: () => api<{ data: { id: string; name: string }[] }>("/orgs?limit=100") });
+  const roles = useQuery({ queryKey: ["roles"], queryFn: () => api<{ data: { key: string; name: string }[] }>("/roles") });
   const save = useMutation({
     mutationFn: () => {
       const body: Record<string, unknown> = {
-        name, domains: lines(domains), email_attribute: emailAttr.trim() || null, enabled: conn?.enabled ?? true,
+        name, domains: lines(domains), email_attribute: emailAttr.trim() || null, enabled: conn?.enabled ?? true, enforce,
+        org_id: orgId || null, default_role: orgId && defaultRole ? defaultRole : null,
+        groups_attribute: groupsAttr.trim() || null, group_roles: orgId ? parseMappings(mappings) : [],
       };
       if (metadata.trim()) body["idp_metadata_xml"] = metadata;
       else Object.assign(body, { idp_entity_id: entityId, idp_sso_url: ssoUrl, idp_certificate: cert.trim() ? [cert.trim()] : [] });
@@ -62,6 +82,40 @@ function ConnectionDialog({ conn, onClose }: { conn: Connection | null; onClose:
           </>
         )}
         <TextField label="Email attribute" value={emailAttr} onChange={(e) => setEmailAttr(e.target.value)} hint="Leave empty if the NameID is the email address." />
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-1" checked={enforce} onChange={(e) => setEnforce(e.target.checked)} />
+          <span>
+            <span className="font-medium text-slate-800">Require single sign-on for these domains</span>
+            <span className="block text-slate-500">Passwords, email links and codes, social sign-in and passkeys stop working for them. Existing sessions continue.</span>
+          </span>
+        </label>
+        <div className="flex flex-col gap-1 text-sm">
+          <label htmlFor="sso-org" className="font-medium text-slate-800">Organization</label>
+          <select id="sso-org" value={orgId} onChange={(e) => setOrgId(e.target.value)} className="rounded-md border border-slate-300 bg-white px-3 py-2">
+            <option value="">None</option>
+            {orgs.data?.data.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+          </select>
+          <span className="text-slate-500">People signing in through this connection join it.</span>
+        </div>
+        {orgId && (
+          <>
+            <div className="flex flex-col gap-1 text-sm">
+              <label htmlFor="sso-role" className="font-medium text-slate-800">Default role</label>
+              <select id="sso-role" value={defaultRole} onChange={(e) => setDefaultRole(e.target.value)} className="rounded-md border border-slate-300 bg-white px-3 py-2">
+                <option value="">None (only mapped groups join)</option>
+                {roles.data?.data.map((r) => <option key={r.key} value={r.key}>{r.name} ({r.key})</option>)}
+              </select>
+            </div>
+            <TextField label="Groups attribute" value={groupsAttr} onChange={(e) => setGroupsAttr(e.target.value)} hint="The SAML attribute listing the user’s groups, e.g. groups." />
+            <TextArea
+              label="Group to role mappings"
+              value={mappings}
+              onChange={setMappings}
+              rows={3}
+              hint="One per line, as Group name = role-key. The first group the user is in wins; roles follow groups at every sign-in and through SCIM."
+            />
+          </>
+        )}
         <ErrorNote>{save.isError && errorMessage(save.error)}</ErrorNote>
         <div className="flex justify-end gap-2">
           <Button onClick={onClose}>Cancel</Button>
@@ -155,6 +209,10 @@ export function SsoPage() {
           >
             <div className="flex flex-col gap-3 text-sm">
               <p><span className="text-slate-500">Domains:</span> {c.domains.join(", ")}</p>
+              {c.enforce && <p><Badge tone="amber">Single sign-on required</Badge></p>}
+              {c.group_roles && c.group_roles.length > 0 && (
+                <p><span className="text-slate-500">Group mappings:</span> {c.group_roles.map((m) => `${m.group} → ${m.role}`).join(", ")}</p>
+              )}
               <p className="text-slate-600">Give these to the company’s IT team:</p>
               <div><p className="mb-1 text-slate-500">Entity ID (audience)</p><Copyable value={c.sp_entity_id} label={`entity ID for ${c.name}`} /></div>
               <div><p className="mb-1 text-slate-500">ACS URL</p><Copyable value={c.acs_url} label={`ACS URL for ${c.name}`} /></div>
