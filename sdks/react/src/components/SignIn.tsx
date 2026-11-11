@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from "react";
 
 import { useOgAuthContext, useSignIn, useStrings } from "../context";
 import { rootProps, type Appearance } from "../styles";
+import { MfaEnrollment } from "./MfaSetup";
 import { ErrorAlert, Field, Notice, providerLabels, SubmitButton } from "./parts";
 
 export interface SignInProps {
@@ -146,6 +147,29 @@ export function SignIn({ onSignedIn, signUpUrl, redirectUri, magicLink = true, p
               </button>
             </p>
           )}
+        </div>
+      </div>
+    );
+  }
+
+  // --- required two-step verification set-up (MFA policy) ---
+  if (signIn.enrollmentToken) {
+    return (
+      <div {...root}>
+        <div className="ogauth-card">
+          <h2 className="ogauth-title">{t.mfaEnrollTitle}</h2>
+          <MfaEnrollment
+            mfaToken={signIn.enrollmentToken}
+            onDone={() => {
+              signIn.reset();
+              onSignedIn?.();
+            }}
+          />
+          <p className="ogauth-footer">
+            <button type="button" className="ogauth-link" onClick={() => signIn.reset()}>
+              {t.backToSignIn}
+            </button>
+          </p>
         </div>
       </div>
     );
@@ -361,6 +385,7 @@ export function SignIn({ onSignedIn, signUpUrl, redirectUri, magicLink = true, p
                     void run(() => client.signInWithPasskey()).then((res) => {
                       if (res?.status === "signedIn") onSignedIn?.();
                       else if (res?.status === "mfaRequired") signIn.continueWithMfa(res.mfaToken);
+                      else if (res?.status === "mfaEnrollmentRequired") signIn.continueWithEnrollment(res.mfaToken);
                     })
                   }
                 >

@@ -199,6 +199,7 @@ export class OgAuthClient {
     }
     if (action === "reset_password" && token) return { type: "reset_password", token };
     if (action === "mfa" && token) return { type: "mfa", mfaToken: token };
+    if (action === "mfa_enroll" && token) return { type: "mfa_enroll", mfaToken: token };
     if (action === "accept_invitation" && token) return { type: "accept_invitation", token };
     if (action === "authorize" && token) return { type: "authorize", requestId: token };
     if (action === "identity_linked") return { type: "identity_linked" };
@@ -206,6 +207,7 @@ export class OgAuthClient {
       try {
         const res = await this.request<Schemas["AuthResult"]>("/v1/signin/magic-link/verify", { body: { app_id: this.appId, token } });
         if (res.status === "mfa_required") return { type: "mfa", mfaToken: res.mfa_token };
+        if (res.status === "mfa_enrollment_required") return { type: "mfa_enroll", mfaToken: res.mfa_token };
         await this.finishSignIn(res);
         return { type: "signed_in" };
       } catch (err) {
@@ -375,8 +377,7 @@ export class OgAuthClient {
     const res = await this.request<Schemas["AuthResult"]>("/v1/signin/password", {
       body: { app_id: this.appId, email: input.email, password: input.password },
     });
-    if (res.status === "mfa_required") return { status: "mfaRequired", mfaToken: res.mfa_token, factors: res.factors };
-    return { status: "signedIn", user: await this.finishSignIn(res) };
+    return this.signInResult(res);
   }
 
   /**
@@ -394,8 +395,7 @@ export class OgAuthClient {
     const res = await this.request<Schemas["AuthResult"]>("/v1/signin/code/verify", {
       body: { app_id: this.appId, code_token: codeToken, code },
     });
-    if (res.status === "mfa_required") return { status: "mfaRequired", mfaToken: res.mfa_token, factors: res.factors };
-    return { status: "signedIn", user: await this.finishSignIn(res) };
+    return this.signInResult(res);
   }
 
   /** Texts a code to add a phone number for SMS sign-in (needs a recent sign-in). */
@@ -406,6 +406,34 @@ export class OgAuthClient {
   /** Confirms the phone number with the texted code. */
   verifyPhone(codeToken: string, code: string): Promise<User> {
     return this.request("/v1/me/phone/verify", { body: { code_token: codeToken, code }, auth: true });
+  }
+
+  private async signInResult(res: Schemas["AuthResult"]): Promise<SignInResult> {
+    if (res.status === "mfa_required") return { status: "mfaRequired", mfaToken: res.mfa_token, factors: res.factors };
+    if (res.status === "mfa_enrollment_required") return { status: "mfaEnrollmentRequired", mfaToken: res.mfa_token };
+    return { status: "signedIn", user: await this.finishSignIn(res) };
+  }
+
+  /**
+   * Starts setting up an authenticator app when sign-in answered
+   * `mfaEnrollmentRequired` (an MFA policy applies). Show the secret, or
+   * `otpauth_uri` as a QR code, then call completeMfaEnrollment.
+   */
+  beginMfaEnrollment(mfaToken: string, name?: string): Promise<TotpEnrollment> {
+    return this.request("/v1/mfa/enrollment/totp", { body: { mfa_token: mfaToken, ...(name ? { name } : {}) } });
+  }
+
+  /**
+   * Confirms the authenticator. The session now exists; show the recovery
+   * codes, then call `finish()` to enter the signed-in state. (Doing it in
+   * that order keeps the codes on screen in apps that hide the sign-in form
+   * as soon as someone is signed in.)
+   */
+  async completeMfaEnrollment(mfaToken: string, factorId: string, code: string): Promise<{ recoveryCodes: string[]; finish: () => Promise<User> }> {
+    const res = await this.request<Schemas["MfaEnrollmentComplete"]>("/v1/mfa/enrollment/totp/confirm", {
+      body: { mfa_token: mfaToken, factor_id: factorId, code },
+    });
+    return { recoveryCodes: res.recovery_codes, finish: () => this.finishSignIn(res) };
   }
 
   /** Completes sign-in with an authenticator or recovery code. */
@@ -427,8 +455,7 @@ export class OgAuthClient {
     const cred = (await navigator.credentials.get({ publicKey: requestOptions(begin.options) })) as PublicKeyCredential | null;
     if (!cred) throw new OgAuthError(0, "passkey_cancelled", "No passkey was chosen.");
     const res = await this.request<Schemas["AuthResult"]>("/v1/webauthn/login/finish", { body: { challenge_id: begin.challenge_id, credential: credentialJSON(cred) } });
-    if (res.status === "mfa_required") return { status: "mfaRequired", mfaToken: res.mfa_token, factors: res.factors };
-    return { status: "signedIn", user: await this.finishSignIn(res) };
+    return this.signInResult(res);
   }
 
   /** Completes a pending MFA step with a passkey. */

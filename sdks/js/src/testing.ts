@@ -33,6 +33,8 @@ export class FakeOgAuth {
   };
   password = "correct-horse-battery-staple";
   mfaCode: string | null = null;
+  /** An MFA policy applies and the user has no factor: sign-in asks to enroll (code 135790). */
+  mfaPolicy = false;
   roles: string[] = [];
   orgId: string | undefined;
   factors: Record<string, unknown>[] = [];
@@ -41,7 +43,7 @@ export class FakeOgAuth {
   /** The pending third-party sign-in request "req-1" (OIDC portal). */
   authorization = {
     client_id: "rp-1", client_name: "Acme Forum", scopes: ["openid", "email"], new_scopes: ["openid", "email"],
-    consent_required: true, reauthentication_required: false,
+    consent_required: true, reauthentication_required: false, mfa_required: false,
   };
   /** Where the last sign-in code was sent; the code is always 246810. */
   codeSentTo = "";
@@ -124,7 +126,21 @@ export class FakeOgAuth {
           return problem(401, "invalid_credentials", "Email or password is incorrect.");
         }
         if (this.mfaCode) return json(200, { status: "mfa_required", mfa_token: "mfa-token-1", factors: ["totp", "recovery_codes"] });
+        if (this.mfaPolicy) return json(200, { status: "mfa_enrollment_required", mfa_token: "enroll-token-1" });
         return this.tokens();
+      case "POST /v1/mfa/enrollment/totp":
+        if (body?.["mfa_token"] !== "enroll-token-1") return problem(401, "invalid_mfa_token", "This sign-in has expired. Start again.");
+        return json(201, { factor_id: "factor-1", secret: "JBSWY3DPEHPK3PXP", otpauth_uri: "otpauth://totp/auth.test:dana@example.com?secret=JBSWY3DPEHPK3PXP" });
+      case "POST /v1/mfa/enrollment/totp/confirm": {
+        if (body?.["mfa_token"] !== "enroll-token-1" || body["factor_id"] !== "factor-1") return problem(401, "invalid_mfa_token", "This sign-in has expired. Start again.");
+        if (body["code"] !== "135790") return problem(400, "invalid_mfa_code", "That code is incorrect. Check your authenticator app and try again.");
+        this.mfaPolicy = false;
+        this.mfaCode = "135790";
+        this.user.mfa_enabled = true;
+        const res = this.tokens();
+        const tokens = (await res.json()) as Record<string, unknown>;
+        return json(200, { ...tokens, recovery_codes: ["AAAA-BBBB-CCCC-DDDD", "EEEE-FFFF-GGGG-HHHH"] });
+      }
       case "POST /v1/mfa/challenge/verify":
         if (body?.["mfa_token"] !== "mfa-token-1" || body["code"] !== this.mfaCode) {
           return problem(401, "invalid_mfa_code", "That code is incorrect or has expired.");

@@ -41,6 +41,8 @@ export interface AuthState {
 export type PendingAction =
   | { type: "reset_password"; token: string }
   | { type: "mfa"; mfaToken: string }
+  /** A policy requires two-step verification and the user has no second factor yet. */
+  | { type: "mfa_enroll"; mfaToken: string }
   | { type: "email_verified" }
   | { type: "signed_in" }
   | { type: "identity_linked" }
@@ -49,7 +51,11 @@ export type PendingAction =
   | { type: "authorize"; requestId: string }
   | { type: "error"; code: string; message: string };
 
-export type SignInResult = { status: "signedIn"; user: User } | { status: "mfaRequired"; mfaToken: string; factors: string[] };
+export type SignInResult =
+  | { status: "signedIn"; user: User }
+  | { status: "mfaRequired"; mfaToken: string; factors: string[] }
+  /** A policy requires two-step verification: enroll with beginMfaEnrollment. */
+  | { status: "mfaEnrollmentRequired"; mfaToken: string };
 
 export interface OgAuthOptions {
   /** Your Og-Auth server, e.g. `https://auth.example.com`. */

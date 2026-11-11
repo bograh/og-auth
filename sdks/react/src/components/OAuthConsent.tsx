@@ -58,7 +58,7 @@ export function OAuthConsent({ appearance, navigate, children }: OAuthConsentPro
       .getAuthorizationRequest(requestId)
       .then((req) => {
         if (cancelled) return;
-        if (!req.consent_required && !req.reauthentication_required) {
+        if (!req.consent_required && !req.reauthentication_required && !req.mfa_required) {
           // Already granted: straight back to the app.
           void client.decideAuthorization(requestId, true).then(go, (err: unknown) => setError(err as OgAuthError));
           return;
@@ -89,6 +89,14 @@ export function OAuthConsent({ appearance, navigate, children }: OAuthConsentPro
           <ErrorAlert error={error} />
         ) : !request ? (
           <p className="ogauth-hint">{t.consentLoading}</p>
+        ) : request.mfa_required ? (
+          <div className="ogauth-stack">
+            <h2 className="ogauth-title">{t.mfaTitle}</h2>
+            <p className="ogauth-hint">{t.consentMfaRequired(request.client_name)}</p>
+            <button type="button" className="ogauth-button ogauth-button-secondary" disabled={busy} onClick={() => void decide(false)}>
+              {t.deny}
+            </button>
+          </div>
         ) : request.reauthentication_required ? (
           <div className="ogauth-stack">
             <h2 className="ogauth-title">{t.confirmItsYou}</h2>

@@ -128,6 +128,20 @@ test("OAuthConsent asks once, then sends the browser back to the app", async () 
   expect(server.decisions).toEqual([true]);
 });
 
+test("OAuthConsent explains when the app requires two-step verification", async () => {
+  server.authorization = { ...server.authorization, consent_required: false, new_scopes: [], mfa_required: true };
+  window.history.replaceState(null, "", "/?og_action=authorize&og_token=req-1");
+  const navigate = vi.fn<(url: string) => void>();
+  const { container } = render(app(<OAuthConsent navigate={navigate}><p>Portal home</p></OAuthConsent>));
+  expect(await screen.findByText(/Acme Forum requires two-step verification/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
+  // Not approved behind the user's back.
+  expect(server.decisions).toEqual([]);
+  await expectAccessible(container);
+  await userEvent.setup().click(screen.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(navigate).toHaveBeenCalledWith("https://rp.example.com/cb?error=access_denied"));
+});
+
 test("OAuthConsent skips the question when consent was already given", async () => {
   server.authorization = { ...server.authorization, consent_required: false, new_scopes: [] };
   window.history.replaceState(null, "", "/?og_action=authorize&og_token=req-1");

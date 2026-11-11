@@ -188,6 +188,14 @@ export interface UseSignInResult {
   verifyWithPasskey: (mfaToken?: string) => Promise<boolean>;
   /** Enters the MFA step for a challenge obtained elsewhere (e.g. a passkey without user verification). */
   continueWithMfa: (mfaToken: string) => void;
+  /**
+   * Set when an MFA policy requires the user to set up two-step
+   * verification before signing in: pass it to `<MfaEnrollment>` or to
+   * `client.beginMfaEnrollment`.
+   */
+  enrollmentToken: string | null;
+  /** Enters the enrollment step for a token obtained elsewhere. */
+  continueWithEnrollment: (mfaToken: string) => void;
 }
 
 /** Headless sign-in, for building your own form. */
@@ -195,13 +203,16 @@ export function useSignIn(): UseSignInResult {
   const { client, pendingAction, clearPendingAction } = useOgAuthContext();
   const { isLoading, error, run, clearError } = useAction();
   const [challenge, setChallenge] = useState<string | null>(null);
-  // A social sign-in can come back needing a second factor.
+  const [enrollment, setEnrollment] = useState<string | null>(null);
+  // A social sign-in can come back needing a second factor, or enrollment.
   const mfaToken = challenge ?? (pendingAction?.type === "mfa" ? pendingAction.mfaToken : null);
+  const enrollmentToken = enrollment ?? (pendingAction?.type === "mfa_enroll" ? pendingAction.mfaToken : null);
 
   const signIn = useCallback(
     async (email: string, password: string) => {
       const res = await run(() => client.signIn({ email, password }));
       if (res?.status === "mfaRequired") setChallenge(res.mfaToken);
+      if (res?.status === "mfaEnrollmentRequired") setEnrollment(res.mfaToken);
       return res?.status === "signedIn";
     },
     [client, run],
@@ -220,8 +231,9 @@ export function useSignIn(): UseSignInResult {
   );
   const reset = useCallback(() => {
     setChallenge(null);
+    setEnrollment(null);
     clearError();
-    if (pendingAction?.type === "mfa") clearPendingAction();
+    if (pendingAction?.type === "mfa" || pendingAction?.type === "mfa_enroll") clearPendingAction();
   }, [clearError, pendingAction, clearPendingAction]);
   const signInWith = useCallback((provider: Provider, redirectUri?: string) => client.signInWith(provider, redirectUri), [client]);
   const verifyWithPasskey = useCallback(
@@ -238,8 +250,21 @@ export function useSignIn(): UseSignInResult {
     [client, run, mfaToken, clearPendingAction],
   );
   const continueWithMfa = useCallback((token: string) => setChallenge(token), []);
+  const continueWithEnrollment = useCallback((token: string) => setEnrollment(token), []);
 
-  return { signIn, mfaRequired: mfaToken !== null, verifyMfa, signInWith, isLoading, error, reset, verifyWithPasskey, continueWithMfa };
+  return {
+    signIn,
+    mfaRequired: mfaToken !== null,
+    verifyMfa,
+    signInWith,
+    isLoading,
+    error,
+    reset,
+    verifyWithPasskey,
+    continueWithMfa,
+    enrollmentToken,
+    continueWithEnrollment,
+  };
 }
 
 export interface UseSignUpResult {

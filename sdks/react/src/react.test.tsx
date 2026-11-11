@@ -130,6 +130,40 @@ test("two-step verification, including a recovery code", async () => {
   expect(server.last("/v1/mfa/challenge/verify").body).toMatchObject({ method: "recovery_code" });
 });
 
+test("an MFA policy: set up an authenticator, see the recovery codes, then sign in", async () => {
+  server.mfaPolicy = true;
+  render(
+    app(
+      <>
+        <SignedIn>
+          <Greeting />
+        </SignedIn>
+        <SignedOut>
+          <SignIn />
+        </SignedOut>
+      </>,
+    ),
+  );
+  await screen.findByRole("heading", { name: "Sign in" });
+  const user = await fillAndSubmit({ Email: server.user.email, Password: server.password }, "Sign in");
+
+  await screen.findByRole("heading", { name: "Set up two-step verification" });
+  await user.click(screen.getByRole("button", { name: "Add authenticator app" }));
+  expect(await screen.findByLabelText("Setup key")).toHaveValue("JBSWY3DPEHPK3PXP");
+  await user.type(screen.getByLabelText("Code"), "000000");
+  await user.click(screen.getByRole("button", { name: "Turn on" }));
+  expect(await screen.findByText(/That code is incorrect/)).toBeInTheDocument();
+  await user.clear(screen.getByLabelText("Code"));
+  await user.type(screen.getByLabelText("Code"), "135790");
+  await user.click(screen.getByRole("button", { name: "Turn on" }));
+
+  // The codes stay on screen: the sign-in form is still mounted.
+  expect(await screen.findByText("AAAA-BBBB-CCCC-DDDD")).toBeInTheDocument();
+  expect(screen.queryByText("Hello Dana")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Done" }));
+  expect(await screen.findByText("Hello Dana")).toBeInTheDocument();
+});
+
 test("forgot password, then the reset form opened from the emailed link", async () => {
   const { unmount } = render(app(<SignIn />));
   const user = userEvent.setup();

@@ -116,3 +116,27 @@ test("sign-in codes: request, then verify", async () => {
   expect(res.status).toBe("signedIn");
   expect(c.getState().status).toBe("signedIn");
 });
+
+test("an MFA policy makes the user enroll before signing in", async () => {
+  server.mfaPolicy = true;
+  const c = make();
+  await c.start();
+  const res = await c.signIn({ email: server.user.email, password: server.password });
+  expect(res).toEqual({ status: "mfaEnrollmentRequired", mfaToken: "enroll-token-1" });
+  expect(c.getState().status).toBe("signedOut");
+
+  const enrollment = await c.beginMfaEnrollment("enroll-token-1", "Phone");
+  expect(server.last("/v1/mfa/enrollment/totp").body).toEqual({ mfa_token: "enroll-token-1", name: "Phone" });
+  await expect(c.completeMfaEnrollment("enroll-token-1", enrollment.factor_id, "000000")).rejects.toMatchObject({ code: "invalid_mfa_code" });
+  const done = await c.completeMfaEnrollment("enroll-token-1", enrollment.factor_id, "135790");
+  expect(done.recoveryCodes).toHaveLength(2);
+  // Not signed in until the codes have been shown.
+  expect(c.getState().status).toBe("signedOut");
+  expect((await done.finish()).mfa_enabled).toBe(true);
+  expect(c.getState().status).toBe("signedIn");
+});
+
+test("a social sign-in that needs enrollment hands over the token", async () => {
+  window.history.replaceState(null, "", "/?og_action=mfa_enroll&og_token=enroll-token-1");
+  expect(await make().start()).toEqual({ type: "mfa_enroll", mfaToken: "enroll-token-1" });
+});
