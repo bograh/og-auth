@@ -108,17 +108,6 @@ Severity:
 - **Next steps:** Accept CSV, and run large imports as a River job with a
   status endpoint and a per-row error report.
 
-### GAP-015: No OpenTelemetry traces
-
-- **Severity:** Medium
-- **PRD:** §5 (observability), §9.4.2.
-- **Status:** Structured logs and Prometheus metrics exist, but there are
-  no traces.
-- **Next steps:** Use otelhttp in the router, the pgx tracer and the
-  go-redis OTel hook, with spans around River jobs. Export over OTLP when
-  `otel.endpoint` is set. Spans must never carry tokens, cookies or
-  request bodies.
-
 ### GAP-016: No documentation site
 
 - **Severity:** Low
@@ -360,6 +349,15 @@ Severity:
   session-bound enrollment endpoint).
 
 ## Closed
+
+### GAP-015: No OpenTelemetry traces
+
+Closed in the Medium-gaps work, milestone 3. OTLP/HTTP export when
+`otel.endpoint` is set, with spans for HTTP routes, SQL (`otelpgx`), Redis
+(`redisotel`) and River jobs (`otelriver`). A test with a fake collector
+checks that passwords, tokens and Authorization headers never appear in
+what is exported. See [configuration.md](configuration.md#tracing-opentelemetry).
+Logs are not yet correlated with trace IDs.
 
 ### GAP-008: No generic OIDC, Microsoft or Apple sign-in
 

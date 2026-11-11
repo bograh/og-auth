@@ -31,6 +31,7 @@ import (
 	"github.com/og-auth/og-auth/server/internal/revocation"
 	"github.com/og-auth/og-auth/server/internal/service"
 	"github.com/og-auth/og-auth/server/internal/sms"
+	"github.com/og-auth/og-auth/server/internal/telemetry"
 )
 
 // startupTimeout bounds connecting to dependencies and running migrations.
@@ -49,6 +50,9 @@ type App struct {
 	hub     *revocation.Hub
 	jobs    *jobs.Runner
 	service *service.Service
+	tracing *telemetry.Tracing
+	// baseCtx carries New's values without its deadline, for shutdown work.
+	baseCtx context.Context //nolint:containedctx // used only to flush traces on Close
 
 	shutdown     chan struct{}
 	shutdownOnce sync.Once
@@ -71,6 +75,8 @@ type Options struct {
 	OAuth map[string]service.OAuthEndpoints
 	// Work forces the job worker on or off; nil follows worker.enabled.
 	Work *bool
+	// Version is the build version, reported with traces.
+	Version string
 }
 
 // New connects to PostgreSQL and Redis and, unless skipped, applies pending
@@ -91,11 +97,19 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger, opts Opti
 	}
 	sealer := envelope.New(kp)
 
-	pool, err := db.Open(ctx, cfg.Database.URL.Reveal(), cfg.Database.MaxConns)
+	tracing, err := telemetry.Setup(ctx, cfg.OTel, opts.Version)
 	if err != nil {
 		return nil, err
 	}
-	a := &App{cfg: cfg, logger: logger, pool: pool, shutdown: make(chan struct{})}
+	pool, err := db.Open(ctx, cfg.Database.URL.Reveal(), cfg.Database.MaxConns, tracing.Pool)
+	if err != nil {
+		_ = tracing.Shutdown(ctx)
+		return nil, err
+	}
+	a := &App{cfg: cfg, logger: logger, pool: pool, tracing: tracing, shutdown: make(chan struct{}), baseCtx: context.WithoutCancel(ctx)}
+	if tracing.Enabled() {
+		logger.Info("tracing enabled", slog.String("endpoint", cfg.OTel.Endpoint), slog.Int("sample_percent", cfg.OTel.SamplePercent))
+	}
 	fail := func(err error) (*App, error) {
 		a.Close()
 		return nil, err
@@ -107,6 +121,9 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger, opts Opti
 		return fail(errors.New("app: invalid redis URL"))
 	}
 	a.redis = redis.NewClient(redisOpts)
+	if err := tracing.Redis(a.redis); err != nil {
+		return fail(fmt.Errorf("app: trace redis: %w", err))
+	}
 
 	a.keys, err = keys.NewManager(pool, sealer, keys.Options{
 		Alg: cfg.Tokens.SigningAlg, AccessTokenTTL: time.Hour, // the longest access-token lifetime an app may configure
@@ -162,7 +179,7 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger, opts Opti
 	templates := mail.NewTemplates(cfg.Email.TemplatesDir).WithStore(service.NewTemplateStore(dbgen.New(pool)))
 	a.jobs, err = jobs.New(jobs.Deps{
 		Pool: pool, Logger: logger, Sealer: sealer, Sender: sender, Templates: templates,
-		Keys: a.keys, KeyInterval: cfg.Tokens.KeyRotationInterval, Retention: dataRetention,
+		Keys: a.keys, KeyInterval: cfg.Tokens.KeyRotationInterval, Retention: dataRetention, JobMiddleware: tracing.JobMiddleware(),
 		AuditRetention: cfg.Audit.Retention, AllowPrivateWebhooks: cfg.Security.WebhookAllowPrivate,
 		StreamInterval: cfg.Audit.StreamInterval, StreamLag: cfg.Audit.StreamLag,
 	}, work)
@@ -226,14 +243,14 @@ func (a *App) Service() *service.Service { return a.service }
 // Handler returns the HTTP handler.
 func (a *App) Handler() http.Handler {
 	proxies, _ := a.cfg.TrustedProxyPrefixes() // validated at startup
-	return httpapi.NewHandler(httpapi.Deps{
+	return a.tracing.Handler(httpapi.NewHandler(httpapi.Deps{
 		Logger:   a.logger,
 		Postgres: httpapi.PingerFunc(a.pool.Ping),
 		Redis:    httpapi.PingerFunc(func(ctx context.Context) error { return a.redis.Ping(ctx).Err() }),
 		Keys:     a.keys, Service: a.service, Hub: a.hub,
 		HSTS: a.cfg.IsProduction(), PublicURL: a.cfg.Issuer(), CookieSameSite: a.cfg.Security.CookieSameSite,
 		TrustedProxies: proxies, Shutdown: a.shutdown, Dashboard: dashboardui.Handler("/dashboard"),
-	})
+	}))
 }
 
 // StartBackground starts the revocation bridge and the job worker. They
@@ -330,6 +347,9 @@ func (a *App) RunWorker(ctx context.Context) error {
 
 // Close releases database and Redis connections.
 func (a *App) Close() {
+	if err := a.tracing.Shutdown(a.baseCtx); err != nil {
+		a.logger.Warn("trace export did not flush", slog.Any("err", err))
+	}
 	if a.redis != nil {
 		_ = a.redis.Close()
 	}

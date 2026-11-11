@@ -167,7 +167,7 @@ func serve(ctx context.Context, configPath string, stderr io.Writer) error {
 		return err
 	}
 	logger.Info("starting og-auth", slog.String("version", version))
-	a, err := app.New(ctx, cfg, logger, app.Options{})
+	a, err := app.New(ctx, cfg, logger, app.Options{Version: version})
 	if err != nil {
 		return err
 	}
@@ -181,7 +181,7 @@ func worker(ctx context.Context, configPath string, stderr io.Writer) error {
 		return err
 	}
 	work := true
-	a, err := app.New(ctx, cfg, logger, app.Options{Work: &work})
+	a, err := app.New(ctx, cfg, logger, app.Options{Work: &work, Version: version})
 	if err != nil {
 		return err
 	}

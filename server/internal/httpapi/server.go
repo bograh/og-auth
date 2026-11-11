@@ -17,6 +17,7 @@ import (
 	"github.com/og-auth/og-auth/server/internal/metrics"
 	"github.com/og-auth/og-auth/server/internal/revocation"
 	"github.com/og-auth/og-auth/server/internal/service"
+	"github.com/og-auth/og-auth/server/internal/telemetry"
 )
 
 // readinessTimeout bounds each dependency check behind /readyz.
@@ -91,6 +92,7 @@ func NewHandler(deps Deps) http.Handler {
 		s.secureCookies = u.Scheme == "https"
 	}
 	r := chi.NewRouter()
+	r.Use(telemetry.RouteName)
 	r.Use(requestID, accessLog(deps.Logger), recoverer(deps.Logger), securityHeaders(deps.HSTS), s.cors, limitBody, s.authContext)
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, r, http.StatusNotFound, "not_found", "")

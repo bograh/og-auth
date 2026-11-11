@@ -112,3 +112,31 @@ proxy, so all users share one rate-limit bucket.
 | `sms.from` | | The sending number, in E.164 form |
 | `sms.twilio.account_sid` | | Twilio account SID |
 | `sms.twilio.auth_token` | | Twilio auth token. Set it with `OGAUTH_SMS_TWILIO_AUTH_TOKEN`. |
+
+## Tracing (OpenTelemetry)
+
+Traces are off until `otel.endpoint` is set. They are exported over
+OTLP/HTTP to a collector, or to any vendor that accepts OTLP.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `otel.endpoint` | empty | OTLP/HTTP traces URL, e.g. `http://otel-collector:4318/v1/traces` |
+| `otel.headers` | empty | `key=value,key2=value2` sent with every export, e.g. a vendor API key. Secret: set it with `OGAUTH_OTEL_HEADERS`. |
+| `otel.sample_percent` | `100` | Share of new traces recorded. A request that arrives with a sampled W3C `traceparent` is always recorded. |
+| `otel.service_name` | `og-auth` | The `service.name` resource attribute |
+
+Spans cover each HTTP request (named by route, e.g. `POST
+/v1/signin/password`), each SQL statement, each Redis command, and each
+background job.
+
+What spans carry is kept narrow on purpose:
+
+- **HTTP spans:** method, route, path, status and client address. Never
+  query strings, headers, cookies or bodies.
+- **SQL spans:** the statement text. Never its parameters.
+- **Redis spans:** the command name. Never its arguments.
+- **Not instrumented:** calls out to identity providers and webhook
+  endpoints, whose URLs can carry codes.
+
+Client IP addresses do reach your tracing backend, so give traces the
+same retention you use for logs.

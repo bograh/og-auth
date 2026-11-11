@@ -19,6 +19,7 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 	"github.com/riverqueue/river/rivermigrate"
+	"github.com/riverqueue/river/rivertype"
 
 	"github.com/og-auth/og-auth/server/internal/db/dbgen"
 	"github.com/og-auth/og-auth/server/internal/envelope"
@@ -57,13 +58,15 @@ type KeyRotator interface {
 
 // Deps are the collaborators jobs need.
 type Deps struct {
-	Pool        *pgxpool.Pool
-	Logger      *slog.Logger
-	Sealer      *envelope.Sealer
-	Sender      mail.Sender
-	Templates   *mail.Templates
-	Keys        KeyRotator
-	KeyInterval time.Duration
+	// JobMiddleware, if set, wraps every job (tracing).
+	JobMiddleware rivertype.Middleware
+	Pool          *pgxpool.Pool
+	Logger        *slog.Logger
+	Sealer        *envelope.Sealer
+	Sender        mail.Sender
+	Templates     *mail.Templates
+	Keys          KeyRotator
+	KeyInterval   time.Duration
 	// Retention is how long expired sessions and tokens are kept before
 	// being deleted.
 	Retention time.Duration
@@ -107,6 +110,9 @@ func New(deps Deps, work bool) (*Runner, error) {
 	river.AddWorker(workers, &streamWorker{deps: deps, client: webhook.NewClient(deps.AllowPrivateWebhooks, deliveryTimeout)})
 
 	cfg := &river.Config{Workers: workers, Logger: deps.Logger, JobTimeout: time.Minute}
+	if deps.JobMiddleware != nil {
+		cfg.Middleware = []rivertype.Middleware{deps.JobMiddleware}
+	}
 	if work {
 		cfg.Queues = map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: 20}}
 		cfg.PeriodicJobs = []*river.PeriodicJob{

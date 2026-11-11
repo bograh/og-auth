@@ -17,7 +17,9 @@ import (
 
 // Open creates a connection pool and verifies connectivity. The URL is a
 // secret: errors from this function never include it.
-func Open(ctx context.Context, url string, maxConns int) (*pgxpool.Pool, error) {
+//
+// configure, if not nil, adjusts the pool config (e.g. adds a tracer).
+func Open(ctx context.Context, url string, maxConns int, configure ...func(*pgxpool.Config)) (*pgxpool.Pool, error) {
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
 		// pgx parse errors can echo the connection string; do not wrap them.
@@ -27,6 +29,9 @@ func Open(ctx context.Context, url string, maxConns int) (*pgxpool.Pool, error) 
 		cfg.MaxConns = int32(min(maxConns, 1<<20))
 	}
 	cfg.MaxConnIdleTime = 5 * time.Minute
+	for _, c := range configure {
+		c(cfg)
+	}
 
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {

@@ -49,6 +49,24 @@ type Config struct {
 	Email     Email    `yaml:"email"`
 	SMS       SMS      `yaml:"sms"`
 	Log       Log      `yaml:"log"`
+	OTel      OTel     `yaml:"otel"`
+}
+
+// OTel configures OpenTelemetry tracing (§9.4.2). Tracing is off unless
+// Endpoint is set. Spans never carry tokens, cookies, request bodies,
+// query strings or SQL parameters.
+type OTel struct {
+	// Endpoint is the OTLP/HTTP traces URL, e.g.
+	// https://otel-collector:4318/v1/traces.
+	Endpoint string `yaml:"endpoint"`
+	// Headers are sent with every export, as "key=value,key2=value2"
+	// (e.g. a vendor API key). Secret.
+	Headers Secret `yaml:"headers"`
+	// SamplePercent is the share of new traces recorded, 0–100. Requests
+	// that arrive with a sampled trace context are always recorded.
+	SamplePercent int `yaml:"sample_percent"`
+	// ServiceName defaults to og-auth.
+	ServiceName string `yaml:"service_name"`
 }
 
 var e164 = regexp.MustCompile(`^\+[1-9][0-9]{6,14}$`)
@@ -224,6 +242,7 @@ func Default() Config {
 			NewDeviceAlerts:       true,
 		},
 		Audit:    Audit{Retention: 365 * 24 * time.Hour, StreamInterval: 30 * time.Second, StreamLag: 30 * time.Second},
+		OTel:     OTel{SamplePercent: 100, ServiceName: "og-auth"},
 		WebAuthn: WebAuthn{RPName: "Og-Auth"},
 		Worker:   Worker{Enabled: true},
 		Email:    Email{SMTP: SMTP{Port: 587, TLS: "starttls"}},
@@ -284,6 +303,14 @@ func (c *Config) Validate() error {
 
 	if c.Server.Addr == "" {
 		fail("server.addr", "is required")
+	}
+	if c.OTel.Endpoint != "" {
+		if u, err := url.Parse(c.OTel.Endpoint); err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil {
+			fail("otel.endpoint", "must be an http(s) URL without credentials (put them in otel.headers)")
+		}
+	}
+	if c.OTel.SamplePercent < 0 || c.OTel.SamplePercent > 100 {
+		fail("otel.sample_percent", "must be between 0 and 100")
 	}
 	switch u, err := url.Parse(c.Server.PublicURL); {
 	case c.Server.PublicURL == "":
