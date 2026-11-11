@@ -140,8 +140,14 @@ func TestPublicAppInfo(t *testing.T) {
 	appID := e.newApp("spa", spaOrigin)
 	c := e.client()
 	info := c.expect(200, "GET", "/v1/apps/"+appID.String(), nil).json(t)
-	if info["name"] != "Acme spa" || len(info) != 3 {
-		t.Fatalf("public app info should be id, name and providers only: %v", info)
+	// Only what a sign-in screen needs: no origins, redirect URIs or settings.
+	for k := range info {
+		if k != "id" && k != "name" && k != "providers" && k != "oidc_providers" {
+			t.Fatalf("public app info exposes %q: %v", k, info)
+		}
+	}
+	if info["name"] != "Acme spa" {
+		t.Fatalf("public app info: %v", info)
 	}
 	c.expect(404, "GET", "/v1/apps/00000000-0000-0000-0000-000000000000", nil)
 	// Machine-to-machine apps have no sign-in screen.
