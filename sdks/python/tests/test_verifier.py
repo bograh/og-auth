@@ -1,10 +1,11 @@
 import time
+from typing import Any
 
 import httpx
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
 
-from ogauth import OgAuthError, require_permission, require_recent_auth, require_role
+from ogauth import OgAuthError, require_permission, require_recent_auth, require_role, require_scope
 from ogauth.testing import FakeIssuer
 
 
@@ -151,3 +152,31 @@ def test_strict_mode_fails_closed_when_stale() -> None:
         assert exc.value.status == 503 and exc.value.code == "revocation_unavailable"
     finally:
         v.close()
+
+
+def test_machine_tokens_only_when_asked_for() -> None:
+    iss = FakeIssuer()
+
+    def machine(**over: Any) -> str:
+        claims: dict[str, Any] = {
+            "sid": "",
+            "client_id": "client-1",
+            "scope": "invoices:read invoices:write",
+            **over,
+        }
+        sub = str(claims.pop("sub", "client-1"))
+        return iss.token(sub=sub, aud="https://api.example.com", **claims)
+
+    with pytest.raises(OgAuthError):
+        iss.verifier("https://api.example.com").verify(machine())
+
+    v = iss.verifier("https://api.example.com", accept_machine_tokens=True)
+    c = v.verify(machine())
+    assert c.is_machine and c.client_id == "client-1" and c.scopes == ("invoices:read", "invoices:write")
+    assert require_scope("invoices:write")(c) is None
+    denied = require_scope("users:delete")(c)
+    assert denied is not None and denied.code == "insufficient_scope"
+    for bad in (machine(sub="client-2"), machine(sid="sess-1"), iss.token(aud="https://api.example.com", sid="")):
+        with pytest.raises(OgAuthError):
+            v.verify(bad)
+    assert not v.verify(iss.token(aud="https://api.example.com")).is_machine

@@ -15,6 +15,7 @@ from .verifier import (
     require_permission,
     require_recent_auth,
     require_role,
+    require_scope,
 )
 from .webhook import WebhookError, verify_webhook
 
@@ -30,5 +31,6 @@ __all__ = [
     "require_permission",
     "require_recent_auth",
     "require_role",
+    "require_scope",
     "verify_webhook",
 ]

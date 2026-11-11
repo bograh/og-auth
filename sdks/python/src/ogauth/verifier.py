@@ -46,6 +46,7 @@ _STANDARD = frozenset(
         "act",
         "pid",
         "scope",
+        "client_id",
     }
 )
 
@@ -95,6 +96,8 @@ class Claims:
     actor_id: str = ""
     project_id: str = ""
     scope: str = ""
+    #: Set on machine tokens (client credentials): the machine app's ID.
+    client_id: str = ""
     #: Claims added by the project's pre_token hook.
     custom: Mapping[str, Any] = field(default_factory=dict)
     key_id: str = ""
@@ -107,6 +110,18 @@ class Claims:
 
     def has_mfa(self) -> bool:
         return "mfa" in self.amr
+
+    @property
+    def scopes(self) -> tuple[str, ...]:
+        return tuple(self.scope.split())
+
+    def has_scope(self, scope: str) -> bool:
+        return scope in self.scopes
+
+    @property
+    def is_machine(self) -> bool:
+        """A machine client's token (client credentials), not a user's."""
+        return bool(self.client_id) and not self.session_id
 
     @property
     def impersonated(self) -> bool:
@@ -149,6 +164,10 @@ class Verifier:
     background thread polls the revocation snapshot every ``poll_interval``
     seconds. If it cannot refresh for ``max_staleness`` seconds, tokens are
     refused with ``revocation_unavailable`` (503) unless ``fail_open``.
+
+    Machine tokens (client credentials) are refused unless
+    ``accept_machine_tokens``, so an API for users never mistakes a service
+    for a user.
     """
 
     def __init__(
@@ -162,6 +181,7 @@ class Verifier:
         poll_interval: float = 2.0,
         max_staleness: float = 30.0,
         fail_open: bool = False,
+        accept_machine_tokens: bool = False,
         http: httpx.Client | None = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
@@ -178,6 +198,7 @@ class Verifier:
         self.poll_interval = poll_interval
         self.max_staleness = max_staleness
         self.fail_open = fail_open
+        self.accept_machine_tokens = accept_machine_tokens
         self._api_key = api_key
         self._http = http or httpx.Client(timeout=10.0)
         self._clock = clock
@@ -311,18 +332,27 @@ class Verifier:
             payload.get("iss") != self.issuer
             or aud != self.audience
             or not payload.get("sub")
-            or not payload.get("sid")
             or not isinstance(exp, int | float)
             or not isinstance(iat, int | float)
         ):
             raise invalid_token()
         if now >= exp + self.leeway or iat > now + self.leeway + 2:
             raise invalid_token()
+        # A user's token has a session; a machine token has a client and no
+        # session. Anything else, or a machine token not asked for, is refused.
+        sid, client_id = payload.get("sid") or "", payload.get("client_id") or ""
+        if not isinstance(sid, str) or not isinstance(client_id, str):
+            raise invalid_token()
+        user_token = bool(sid) and not client_id
+        machine_token = not sid and bool(client_id) and client_id == payload["sub"] and self.accept_machine_tokens
+        if not user_token and not machine_token:
+            raise invalid_token()
         act = payload.get("act") if isinstance(payload.get("act"), dict) else {}
         claims = Claims(
             subject=payload["sub"],
             audience=aud,
-            session_id=payload["sid"],
+            session_id=sid,
+            client_id=client_id,
             token_id=payload.get("jti", ""),
             issued_at=int(iat),
             expires_at=int(exp),
@@ -368,6 +398,15 @@ def require_permission(permission: str) -> Check:
         None
         if c.has_permission(permission)
         else OgAuthError(403, "insufficient_permission", "You don't have permission to do this.")
+    )
+
+
+def require_scope(scope: str) -> Check:
+    """The token was granted scope, typically a machine token."""
+    return lambda c: (
+        None
+        if c.has_scope(scope)
+        else OgAuthError(403, "insufficient_scope", "The token was not granted the scope this action needs.")
     )
 
 
