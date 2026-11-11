@@ -121,19 +121,6 @@ Severity:
   and runs Playwright through sign-in, a protected server component, the
   middleware redirect, and a cross-origin POST refused by `withAuth`.
 
-### GAP-020: Operators cannot be limited to one project
-
-- **Severity:** Medium
-- **PRD:** §11 Phase 3 (multi-project tenancy), DASH-11.
-- **Status:** Operators belong to the deployment and can work in every
-  project. Only API keys can be confined to one project, so an agency
-  cannot give a customer dashboard access to just that customer's
-  project.
-- **Next steps:** Add `project_operators (project_id, user_id, role)`.
-  `AuthenticateAdmin` would then return the projects an operator may
-  enter, and `ScopeAdmin` would refuse the others. In the dashboard, the
-  switcher would list only those projects.
-
 ### GAP-021: Settings are per deployment, not per project
 
 - **Severity:** Low
@@ -323,6 +310,14 @@ Severity:
   session-bound enrollment endpoint).
 
 ## Closed
+
+### GAP-020: Operators cannot be limited to one project
+
+Closed in the Medium-gaps work, milestone 3. Operators can be limited to a
+list of projects; inside them their role applies, and they lose
+deployment-level powers. The limit is a flag, so deleting their projects
+never widens their access. Roles are still deployment-wide: an operator
+can't be an admin in one project and a viewer in another.
 
 ### GAP-005: Passkeys not tested in a real browser
 

@@ -106,3 +106,27 @@ shared.
 Each project's actions are in its own audit log. Deployment-level events
 are listed with `GET /v1/admin/audit-events?instance=true`, for owners and
 admins: projects created and deleted, signing keys, operator roles.
+
+## Limiting operators to some projects
+
+By default an operator can work in every project. To give an agency's
+customer, or a team, access to only their own projects, open
+**Operators**, choose **Change** next to the operator, and pick the
+projects. Or use the API:
+
+```sh
+curl -X PUT "$OG/v1/admin/operators/$USER_ID/projects" -H "Authorization: Bearer $OWNER_KEY" \
+  -d '{"projects": ["acme", "acme-staging"]}'   # null lifts the limit
+```
+
+A limited operator:
+
+- keeps their role (admin, support or viewer) inside those projects, and
+  starts in the first of them;
+- can't enter any other project, even by naming it in `Og-Auth-Project`;
+- can't create, rename or delete projects, manage operators, rotate signing
+  keys, list operators, or read deployment-wide audit events.
+
+Owners can't be limited, so someone can always manage the deployment. If
+a limited operator's last project is deleted, they have no access at all
+until an owner assigns another.
