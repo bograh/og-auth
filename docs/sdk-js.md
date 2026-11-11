@@ -17,6 +17,7 @@
 | `<UserProfile>` | The account page: profile, email, password, two-step (authenticator apps, passkeys, recovery codes), linked accounts, devices, data download, account deletion. Asks for the password again when the server wants fresh authentication |
 | `<SessionList>` | Signed-in devices, each with sign-out |
 | `<MfaSetup>` | Authenticator-app setup on its own |
+| `<MfaEnrollment>` | The set-up step `<SignIn>` shows when a policy requires two-step verification (see [MFA policies](mfa-policies.md)) |
 | `<OrganizationSwitcher>` | Choose the active organization |
 | `<SignedIn>`, `<SignedOut>` | Render by auth state. Neither renders while the session is being restored, so the wrong UI never flashes |
 | `<RequireRole role="…">` | Hides UI from users without the role. This is not access control: your API must check the role too |

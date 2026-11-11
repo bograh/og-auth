@@ -72,17 +72,6 @@ Severity:
   authenticator (CDP `WebAuthn.addVirtualAuthenticator`) against the
   example app: register, sign out, sign in with the passkey.
 
-### GAP-006: No MFA enforcement policies
-
-- **Severity:** Medium
-- **PRD:** AUTH-11 (optional, required for all, required per role or org).
-- **Status:** Two-step verification is optional for end users. Only
-  dashboard operators must have it.
-- **Next steps:** Add `mfa.policy` (`optional` / `required`) at app level,
-  plus `requires_mfa` on roles and organizations. Users caught by a policy
-  without a second factor get a restricted session that can only enrol one.
-  Enforce it at sign-in and at refresh after a role change.
-
 ### GAP-007: No hosted sign-in pages
 
 - **Severity:** Medium
@@ -392,7 +381,35 @@ Severity:
   3. Set up a release workflow that publishes to PyPI with trusted
      publishing.
 
+### GAP-030: MFA policy follow-ups
+
+- **Severity:** Low
+- **PRD:** AUTH-11.
+- **Status:** Policies per app, role and organization work (see
+  [mfa-policies.md](mfa-policies.md)). The following are missing:
+  - **Enrollment uses an authenticator app only.** Users who must enroll
+    during sign-in can't choose a passkey at that step. They can add one
+    afterwards.
+  - **No inline enrollment for relying parties.** When a relying party's
+    policy applies and the portal session isn't two-step verified, the
+    consent screen asks the user to turn it on in their account settings,
+    then try again.
+  - **Changes apply at the next refresh, not at once.** Access tokens that
+    were already issued stay valid for their lifetime.
+- **Next steps:** Offer passkey registration with the enrollment token,
+  and embed `<MfaEnrollment>` in `<OAuthConsent>` (that needs a
+  session-bound enrollment endpoint).
+
 ## Closed
+
+### GAP-006: No MFA enforcement policies
+
+Closed in the Medium-gaps work, milestone 1. `mfa_policy` on apps and
+`requires_mfa` on roles and organizations. A user caught by a policy with no
+second factor gets an enrollment challenge instead of tokens. Sessions that
+are not two-step verified end at their next refresh. The policy of a relying
+party is checked at consent. See [mfa-policies.md](mfa-policies.md);
+leftovers are in GAP-030.
 
 ### GAP-010: No custom claims hook
 
