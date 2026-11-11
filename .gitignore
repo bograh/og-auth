@@ -44,3 +44,6 @@ __pycache__/
 *.tfstate
 *.tfstate.*
 *.tfvars
+
+# Load test output
+/load/results/
