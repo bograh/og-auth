@@ -3,10 +3,11 @@
 #   docker build -f server/Dockerfile -t og-auth .
 
 # --- admin dashboard --------------------------------------------------------
-FROM node:22-alpine AS dashboard
+FROM node:26-alpine AS dashboard
 WORKDIR /src
-RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
+# Node 25+ no longer bundles corepack; install the pnpm that package.json pins.
+RUN npm install -g --no-fund --no-audit "$(node -p 'require("./package.json").packageManager')"
 COPY sdks/js/package.json sdks/js/
 COPY sdks/react/package.json sdks/react/
 COPY dashboard/package.json dashboard/
