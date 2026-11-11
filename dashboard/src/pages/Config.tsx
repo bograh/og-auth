@@ -85,9 +85,11 @@ function ClientSecretButton({ app }: { app: App }) {
         label={app.has_client_secret ? "New client secret" : "Add client secret"}
         title={app.has_client_secret ? `Replace ${app.name}’s client secret?` : `Make ${app.name} a confidential client?`}
         body={
-          app.has_client_secret
-            ? "The current secret stops working immediately. Update the app before its next sign-in."
-            : "Server-side apps should authenticate with a secret. Once set, the app must send it on every token request."
+          app.type === "m2m"
+            ? "A machine app authenticates with its secret. Any current secret stops working immediately."
+            : app.has_client_secret
+              ? "The current secret stops working immediately. Update the app before its next sign-in."
+              : "Server-side apps should authenticate with a secret. Once set, the app must send it on every token request."
         }
         confirmLabel="Create secret"
         onConfirm={() => rotate.mutateAsync()}
@@ -112,15 +114,20 @@ function AppDialog({ app, open, onClose }: { app: App | null; open: boolean; onC
   const [origins, setOrigins] = useState(app?.allowed_origins.join("\n") ?? "");
   const [appUrl, setAppUrl] = useState(app?.app_url ?? "");
   const [requireMfa, setRequireMfa] = useState(app?.mfa_policy === "required");
+  const [audience, setAudience] = useState(app?.audience ?? "");
+  const [scopes, setScopes] = useState((app?.allowed_scopes ?? []).join("\n"));
   const save = useMutation({
     mutationFn: () => {
-      const body = {
-        name,
-        redirect_uris: lines(redirects),
-        allowed_origins: lines(origins),
-        app_url: appUrl.trim() || null,
-        mfa_policy: requireMfa ? "required" : "optional",
-      };
+      const body =
+        type === "m2m"
+          ? { name, audience: audience.trim() || null, allowed_scopes: lines(scopes) }
+          : {
+              name,
+              redirect_uris: lines(redirects),
+              allowed_origins: lines(origins),
+              app_url: appUrl.trim() || null,
+              mfa_policy: requireMfa ? "required" : "optional",
+            };
       return app ? api<App>(`/apps/${app.id}`, { method: "PATCH", body }) : api<App>("/apps", { body: { ...body, type } });
     },
     onSuccess: () => {
@@ -151,16 +158,31 @@ function AppDialog({ app, open, onClose }: { app: App | null; open: boolean; onC
             <span className="text-slate-500">Browser apps keep the refresh token in a secure cookie. This can’t be changed later.</span>
           </div>
         )}
-        <TextField
-          label="App URL"
-          type="url"
-          placeholder="https://app.example.com/"
-          value={appUrl}
-          onChange={(e) => setAppUrl(e.target.value)}
-          hint="Where links in emails (confirm email, reset password) send the user."
-        />
-        <TextArea label="Allowed origins" value={origins} onChange={setOrigins} hint="One per line, e.g. https://app.example.com. Needed for browser apps." />
-        <TextArea label="Redirect URIs" value={redirects} onChange={setRedirects} hint="One per line, matched exactly. Needed for social sign-in." />
+        {type === "m2m" ? (
+          <>
+            <TextField
+              label="Audience"
+              value={audience}
+              placeholder="https://api.example.com"
+              onChange={(e) => setAudience(e.target.value)}
+              hint="The API this service calls. Its tokens carry it as aud; set your API’s verifier to the same value."
+            />
+            <TextArea label="Allowed scopes" value={scopes} onChange={setScopes} hint="One per line, e.g. invoices:read. Tokens carry these, or the subset asked for." />
+          </>
+        ) : (
+          <>
+            <TextField
+              label="App URL"
+              type="url"
+              placeholder="https://app.example.com/"
+              value={appUrl}
+              onChange={(e) => setAppUrl(e.target.value)}
+              hint="Where links in emails (confirm email, reset password) send the user."
+            />
+            <TextArea label="Allowed origins" value={origins} onChange={setOrigins} hint="One per line, e.g. https://app.example.com. Needed for browser apps." />
+            <TextArea label="Redirect URIs" value={redirects} onChange={setRedirects} hint="One per line, matched exactly. Needed for social sign-in." />
+          </>
+        )}
         {type !== "m2m" && (
           <label className="flex items-start gap-2 text-sm">
             <input type="checkbox" className="mt-1" checked={requireMfa} onChange={(e) => setRequireMfa(e.target.checked)} />
@@ -209,7 +231,7 @@ export function AppsPage() {
             actions={
               <div className="flex items-center gap-2">
                 <Badge>{appTypes[a.type] ?? a.type}</Badge>
-                {a.type === "oidc" && <ClientSecretButton app={a} />}
+                {(a.type === "oidc" || a.type === "m2m") && <ClientSecretButton app={a} />}
                 <Button onClick={() => setEditing(a)}>Edit</Button>
                 {a.id !== DASHBOARD_APP_ID && (
                   <ConfirmButton
@@ -231,6 +253,17 @@ export function AppsPage() {
               {a.type === "oidc" && (
                 <p className="text-slate-600">{a.has_client_secret ? "Confidential client: authenticates with its secret." : "Public client: no secret, PKCE only."}</p>
               )}
+              {a.type === "m2m" && (
+                <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-[9rem_1fr]">
+                  <dt className="text-slate-500">Client secret</dt>
+                  <dd>{a.has_client_secret ? "Set" : "Not set: create one to get tokens."}</dd>
+                  <dt className="text-slate-500">Audience</dt>
+                  <dd className="break-all">{a.audience ?? "Not set: tokens can’t be issued yet."}</dd>
+                  <dt className="text-slate-500">Allowed scopes</dt>
+                  <dd className="break-all">{a.allowed_scopes?.join(", ") || "None"}</dd>
+                </dl>
+              )}
+              {a.type !== "m2m" && (
               <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-[9rem_1fr]">
                 <dt className="text-slate-500">App URL</dt>
                 <dd className="break-all">{a.app_url ?? "Not set: emails will show a code instead of a link."}</dd>
@@ -238,13 +271,10 @@ export function AppsPage() {
                 <dd className="break-all">{a.allowed_origins.join(", ") || "None"}</dd>
                 <dt className="text-slate-500">Redirect URIs</dt>
                 <dd className="break-all">{a.redirect_uris.join(", ") || "None"}</dd>
-                {a.type !== "m2m" && (
-                  <>
-                    <dt className="text-slate-500">Two-step verification</dt>
-                    <dd>{a.mfa_policy === "required" ? "Required for everyone" : "Optional"}</dd>
-                  </>
-                )}
+                <dt className="text-slate-500">Two-step verification</dt>
+                <dd>{a.mfa_policy === "required" ? "Required for everyone" : "Optional"}</dd>
               </dl>
+              )}
             </div>
           </Card>
         ))}
