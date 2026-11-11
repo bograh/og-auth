@@ -90,7 +90,9 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
       return (all.match(/database system is ready to accept connections/g) ?? []).length >= 2;
     });
     const port = await freePort();
-    const base = `http://127.0.0.1:${port}`;
+    // "localhost", not 127.0.0.1: WebAuthn refuses IP addresses as relying
+    // party IDs, and passkeys are tested here (servers still bind 127.0.0.1).
+    const base = `http://localhost:${port}`;
     const env = {
       ...process.env,
       OGAUTH_ENV: "development",
@@ -126,7 +128,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
       return (await res.json()) as Record<string, unknown>;
     };
     const [apiPort, webPort] = [await freePort(), await freePort()];
-    const web = `http://127.0.0.1:${webPort}`;
+    const web = `http://localhost:${webPort}`;
     const app = await adminPost("/apps", { name: "Acme Shop", type: "spa", allowed_origins: [web], app_url: `${web}/` });
     const key = await adminPost("/api-keys", { name: "example-api", scopes: ["revocations:read", "users:write", "sessions:write"] });
 
@@ -138,7 +140,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     });
     const exampleWeb = spawn("pnpm", ["exec", "vite", "--host", "127.0.0.1", "--port", String(webPort), "--strictPort"], {
       cwd: resolve(exampleRoot, "web"),
-      env: { ...process.env, VITE_OGAUTH_ISSUER: base, VITE_OGAUTH_APP_ID: String(app["id"]), VITE_API_URL: `http://127.0.0.1:${apiPort}` },
+      env: { ...process.env, VITE_OGAUTH_ISSUER: base, VITE_OGAUTH_APP_ID: String(app["id"]), VITE_API_URL: `http://localhost:${apiPort}` },
       stdio: "ignore",
       detached: true,
     });
@@ -146,7 +148,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     await waitFor("example web app", async () => (await fetch(web)).ok, 60);
 
     mkdirSync(here, { recursive: true });
-    writeFileSync(stateFile, JSON.stringify({ base, web, exampleApi: `http://127.0.0.1:${apiPort}`, appId: app["id"], apiKey: key["key"] }));
+    writeFileSync(stateFile, JSON.stringify({ base, web, exampleApi: `http://localhost:${apiPort}`, appId: app["id"], apiKey: key["key"] }));
     const killGroup = (p: ChildProcess) => {
       try {
         if (p.pid) process.kill(-p.pid, "SIGTERM"); // the whole group: go run's child, vite's workers

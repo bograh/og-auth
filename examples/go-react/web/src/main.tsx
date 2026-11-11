@@ -1,4 +1,4 @@
-import { OgAuthProvider, SignedIn, SignedOut, SignIn, SignUp, UserButton, useSession } from "@og-auth/react";
+import { OgAuthProvider, SignedIn, SignedOut, SignIn, SignUp, UserButton, UserProfile, useSession } from "@og-auth/react";
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -49,14 +49,26 @@ function Orders() {
 
 function App() {
   const [mode, setMode] = useState<"signin" | "signup">("signin");
+  const [account, setAccount] = useState(false);
   return (
     <div style={{ maxWidth: 720, margin: "0 auto", padding: "24px 16px" }}>
       <header style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 24 }}>
         <h1 style={{ fontSize: 20, margin: 0 }}>Acme Shop</h1>
-        <UserButton />
+        <UserButton onManageAccount={() => setAccount(true)} onSignedOut={() => setAccount(false)} />
       </header>
       <SignedIn>
-        <Orders />
+        {account ? (
+          <>
+            <p>
+              <button type="button" onClick={() => setAccount(false)}>
+                Back to your orders
+              </button>
+            </p>
+            <UserProfile />
+          </>
+        ) : (
+          <Orders />
+        )}
       </SignedIn>
       <SignedOut>
         {mode === "signin" ? <SignIn /> : <SignUp />}
