@@ -67,35 +67,29 @@ Severity:
   2. Swift (ASWebAuthenticationSession, Keychain) needs macOS runners,
      which cost 10x the Linux rate on private repositories.
 
+## Closed
+
 ### GAP-028: Milestone 3 follow-ups (hooks, limits, codes, analytics, streaming)
 
-- **Severity:** Low
-- **PRD:** EVT-5, SES-10, AUTH-5, DASH-10, AUD-4.
-- **Status:**
-  - **Hooks** are per project, not per app. Calls are not retried within
-    their timeout. `pre_token` runs on every refresh, adding its latency
-    there.
-  - **Session limits** are per app only, with no per-project (all apps)
-    limit.
-  - **Sign-in codes** have no `<SignIn>` UI yet, only client methods.
-    Twilio is the only SMS provider, and there's no per-country
-    allowlist for SMS.
-  - **Analytics** use UTC days only and come from the audit log, so they
-    follow its retention. There are no cohort or retention charts, and no
-    breakdown by app.
-  - **Audit streaming** supports HTTP and S3 only. There are no built-in
-    Splunk HEC or Datadog formats and no IAM-role (keyless) S3
-    authentication. The S3 test uses S3Mock, which doesn't check request
-    signatures (MinIO images are no longer public).
-- **Next steps:**
-  1. Add a `codes` option to `<SignIn>`.
-  2. Add an SMS country allowlist and Vonage and MessageBird senders.
-  3. Add Splunk HEC and Datadog formats for streaming.
-  4. Add per-app hook overrides.
-  5. Add an S3 signature test against a server that checks SigV4
-     (SeaweedFS with identities).
+Closed in the Low-gaps work. Hooks can be set per app (`?app_id=` on the
+hooks API), and that app then uses its own hook instead of the project's. A
+connection error or 5xx is retried once within the timeout, and `pre_token`
+answers can be cached per session for `cache_seconds` while the request is
+unchanged, so refreshes needn't wait on the hook. Projects can limit
+sessions across all their apps (`max_sessions` and `session_limit_policy`
+in project settings), on top of any app's limit. `<SignIn codes="email" |
+"phone" | "both">` offers one-time codes. SMS can go through Twilio, Vonage
+or MessageBird, with an allowlist of calling codes
+(`sms.allowed_prefixes`).
 
-## Closed
+Analytics are counted into their own tables as events happen (kept 400
+days, apart from the audit log), shown per day in any time zone, for the
+project or one app, with weekly retention cohorts. Audit streaming adds
+Splunk HEC and Datadog sinks and keyless S3 credentials
+(`audit.s3_instance_credentials`: environment, pod, task or instance
+roles), and the S3 test now checks SigV4 signatures against SeaweedFS. See
+[hooks.md](hooks.md), [operations.md](operations.md#analytics) and
+[audit-streaming.md](audit-streaming.md).
 
 ### GAP-030: MFA policy follow-ups
 
@@ -116,8 +110,7 @@ parameterized SQL for users and evaluated in memory for groups. Lists sort
 (`sortBy`, `sortOrder`). Resources carry `meta.version` and ETags, with
 `If-Match` (412 on a stale change) and `If-None-Match` (304).
 `/scim/v2/Bulk` runs up to 100 operations through the same handlers, with
-`bulkId` references and `failOnErrors`. See [sso.md](sso.md#provisioning-
-scim-20).
+`bulkId` references and `failOnErrors`. See [sso.md](sso.md#provisioning-scim-20).
 
 ### GAP-026: SAML service provider gaps
 
@@ -179,8 +172,7 @@ and the passkey relying-party ID. They are edited in the dashboard's
 Settings page or through `/v1/admin/project-settings`, which refuses
 unknown keys. Rate limits, Argon2 cost, the breach check and trusted
 proxies stay deployment-wide on purpose; MFA is per app, role and
-organization through MFA policies. See [projects.md](projects.md#project-
-settings).
+organization through MFA policies. See [projects.md](projects.md#project-settings).
 
 ### GAP-029: Python SDK gaps
 
