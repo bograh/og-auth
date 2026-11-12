@@ -43,11 +43,10 @@ What the profiles showed:
   2.2 of its 4 CPUs. Requests queued for database connections, while the
   40 PostgreSQL backends together used about 3.6 cores on the 4 threads
   they shared with k6 and Redis.
-- **Each refresh makes about ten database round trips.** Simple
-  primary-key statements took 0.3–2 ms here because of CPU contention.
-  Caching the app, the hook configuration and the revocation epoch, and
-  folding the MFA-policy check into another query, would remove about four
-  of them (GAP-018).
+- **Each refresh made twelve database round trips** in these runs
+  (counting BEGIN and COMMIT). Simple primary-key statements took 0.3–2 ms
+  here because of CPU contention. It's now five; see below. These numbers
+  are from before that change.
 - **Production argon2 (64 MiB, 3 passes, 2 lanes)** allows about 8
   sign-ins a second on 4 laptop CPUs. That is the cost of resisting
   offline cracking. Size API nodes for your sign-in peak, or lower the cost
@@ -56,6 +55,53 @@ What the profiles showed:
   CPU than Og-Auth itself, so the runner uses host networking. A Docker
   volume on WSL2 took hundreds of milliseconds per commit, so PostgreSQL
   keeps its data on tmpfs by default (`PG_TMPFS=0` to compare).
+
+## Database round trips per refresh
+
+Refresh is the hottest endpoint, and each round trip costs a connection's
+time. A refresh now makes five: BEGIN, one locked read of the refresh
+token with its session, user and the MFA-policy check, the role lookup,
+one statement that marks the old token rotated and stores the new one, and
+COMMIT. It made twelve before.
+
+The app, the revocation epoch and the hook configuration come from caches
+that hold an entry for five seconds. The node that changes one forgets it
+at once, and other nodes see the change within five seconds. A node that
+hasn't seen a new kill-switch epoch yet mints tokens that SDKs reject,
+which fails closed, and the kill switch revokes every session anyway.
+`TestRefreshRoundTrips` counts the calls in a trace and fails if a change
+adds one.
+
+## Admin user search with a million users
+
+`TestUserSearchAtScale` seeds a project with users in SQL and times
+`GET /v1/admin/users` through the API, 20 times per search, past the point
+where PostgreSQL may switch a prepared statement to a generic plan:
+
+```sh
+cd server
+OGAUTH_SCALE_USERS=1000000 go test ./internal/e2e -run TestUserSearchAtScale -v -timeout 30m
+```
+
+On the laptop above, with one million users in the project (seeded in
+about a minute), one in ten of them with a Google identity and about 400
+with a GitHub one:
+
+| Search | p50 | p95 |
+|---|---|---|
+| Newest 50 | 2.7 ms | 3.9 ms |
+| Second page (cursor) | 3.7 ms | 4.6 ms |
+| Email prefix, many matches | 4.0 ms | 4.6 ms |
+| Email prefix, one match | 3.2 ms | 3.7 ms |
+| No match | 3.2 ms | 5.3 ms |
+| Exact ID | 2.8 ms | 3.2 ms |
+| Created on one day | 2.9 ms | 3.9 ms |
+| Provider, 10% of users | 53 ms | 78 ms |
+| Provider, 0.04% of users | 83 ms | 131 ms |
+
+All are within the PRD's 300 ms p95 for admin user search. Filtering by a
+rare provider is the slowest case, because the newest users are checked
+one by one until 50 match.
 
 ## Found by load testing
 

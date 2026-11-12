@@ -39,17 +39,17 @@ Severity:
   laptop results are in [performance.md](performance.md); they found and
   fixed a pool deadlock. Refresh reached 260–430/s with p99 above 1 s, on
   a machine where the server shared CPU with PostgreSQL, Redis and k6. That
-  says little about the 2,000/s, 30 ms target either way.
+  says little about the 2,000/s, 30 ms target either way. Since then a
+  refresh makes five database round trips instead of twelve
+  (`TestRefreshRoundTrips` holds it there), and admin user search with a
+  million users stays under 140 ms p95 on the same laptop, within the
+  300 ms target.
 - **Next steps:**
-  1. Run the suite against a reference deployment (4 vCPU API node, managed
-     PostgreSQL and Redis, k6 on separate machines), and record the
-     results.
-  2. Cut database round trips per refresh, which are about ten today.
-     Cache the app, the hook configuration and the revocation epoch for a
-     few seconds, and fold the MFA-policy check into another query.
-  3. Measure admin user search with 1M users (needs a bulk seed like the
-     runner's).
-  4. Run the Go SDK's `BenchmarkVerifyUncached` and
+  1. Run the load suite against a reference deployment (4 vCPU API node,
+     managed PostgreSQL and Redis, k6 on separate machines), and record
+     the results, including refresh after the round-trip cut.
+  2. Repeat `TestUserSearchAtScale` there.
+  3. Run the Go SDK's `BenchmarkVerifyUncached` and
      `BenchmarkSignatureOnly` there, to check the < 50 µs cold-verify
      target (GAP-001 showed it is the CPU's Ed25519 speed).
 
