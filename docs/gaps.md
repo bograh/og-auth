@@ -58,21 +58,22 @@ Severity:
   2. Swift (ASWebAuthenticationSession, Keychain) needs macOS runners,
      which cost 10x the Linux rate on private repositories.
 
-### GAP-032: Hosted mode has no billing
+### GAP-032: Hosted mode bills only a flat Pro subscription
 
-- **Severity:** Medium
+- **Severity:** Low
 - **PRD:** not in the PRD; asked for on 2026-11-12 (Clerk/WorkOS-style
   hosting).
 - **Status:** Hosted mode ([saas.md](saas.md)) has self-serve sign-up,
   workspaces with members and invitations, production and development
-  environments, and plans whose limits are enforced (projects, seats,
-  monthly active users, development users). Plans are set by the
-  deployment's operators; nobody pays.
+  environments, and plans whose limits are enforced. Workspace owners buy
+  Pro through Stripe Checkout and manage it in Stripe's customer portal;
+  webhooks move the workspace's plan ([billing.md](billing.md)).
+  Enterprise is set by the deployment's operators.
 - **Next steps:**
-  1. Stripe Checkout and the customer portal for upgrades, with webhooks
-     moving `workspaces.plan`; metered billing for monthly active users
-     above the plan.
-  2. Plans defined in configuration rather than in code.
+  1. Metered billing for monthly active users above the plan, instead of
+     refusing new users at the limit.
+  2. Plans (limits and their Stripe prices) defined in configuration
+     rather than in code.
   3. Deleting a workspace (today an operator deletes its projects).
 
 ### GAP-033: No admin portal for customers' IT admins

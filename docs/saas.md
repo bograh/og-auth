@@ -96,8 +96,11 @@ as `workspace`, and `can_manage_projects: false`.
 - **Users per development environment** caps each development
   environment's user count the same way.
 
-There is no billing yet (GAP-032). The deployment's operators move a
-workspace to another plan from the dashboard's **Workspaces** page, or:
+With Stripe configured, workspace owners upgrade to Pro and manage their
+subscription from **Members & plan**, and the plan follows the
+subscription; see [billing.md](billing.md). Enterprise, and any plan on a
+deployment without billing, is set by the deployment's operators from the
+dashboard's **Workspaces** page, or:
 
 ```sh
 curl -X PATCH "$OG/v1/admin/workspaces/$WORKSPACE_ID" \
@@ -119,6 +122,8 @@ curl -X PATCH "$OG/v1/admin/workspaces/$WORKSPACE_ID" \
 | `DELETE /v1/admin/workspace/invites/{id}` | owners, admins | Withdraws one |
 | `PATCH /v1/admin/workspace/members/{user_id}` `{role}` | owners, admins | Changes a role |
 | `DELETE /v1/admin/workspace/members/{user_id}` | owners, admins, or the member | Removes a member |
+| `POST /v1/admin/workspace/billing/checkout` | owners | Starts upgrading to Pro ([billing.md](billing.md)) |
+| `POST /v1/admin/workspace/billing/portal` | owners | Opens Stripe's billing portal |
 | `GET /v1/admin/workspaces` | the deployment's owners and admins | Every workspace |
 | `PATCH /v1/admin/workspaces/{id}` `{plan}` | the deployment's owners and admins | Sets a plan |
 

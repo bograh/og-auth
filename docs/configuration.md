@@ -78,6 +78,16 @@ the dashboard and create a workspace, and turns the landing page on.
 `saas.max_workspaces_per_user` (default 3) caps how many workspaces one
 account can create. See [saas.md](saas.md).
 
+Billing (selling the Pro plan through Stripe, [billing.md](billing.md)) is
+on when `saas.stripe.secret_key` is set:
+
+| Setting | Meaning |
+|---|---|
+| `saas.stripe.secret_key` | A Stripe secret or restricted key. Set it with `OGAUTH_SAAS_STRIPE_SECRET_KEY`. Needs `saas.enabled`. |
+| `saas.stripe.webhook_secret` | The webhook endpoint's signing secret (`whsec_...`). Required with billing. Set it with `OGAUTH_SAAS_STRIPE_WEBHOOK_SECRET`. |
+| `saas.stripe.pro_price_id` | The recurring price Checkout sells for Pro (`price_...`). Required with billing. |
+| `saas.stripe.api_base` | Stripe's API, `https://api.stripe.com` by default. Must use https in production; tests point it at a fake. |
+
 ## Background jobs
 
 Email delivery, cleanup of expired sessions and tokens, audit-log
