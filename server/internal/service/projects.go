@@ -181,7 +181,8 @@ func (s *Service) AdminListProjects(ctx context.Context, p *AdminPrincipal) ([]d
 	return slices.DeleteFunc(out, func(proj dbgen.Project) bool { return !p.mayEnter(proj.ID) }), nil
 }
 
-// AdminCreateProject creates an empty project.
+// AdminCreateProject creates an empty project. Without a slug, a unique
+// one is made from the name.
 func (s *Service) AdminCreateProject(ctx context.Context, meta RequestMeta, p *AdminPrincipal, in ProjectInput) (dbgen.Project, error) {
 	if !p.canManageProjects() {
 		return dbgen.Project{}, ErrForbidden
@@ -192,7 +193,7 @@ func (s *Service) AdminCreateProject(ctx context.Context, meta RequestMeta, p *A
 		name = strings.TrimSpace(*in.Name)
 	}
 	var fields []FieldError
-	if !projectSlugRE.MatchString(slug) {
+	if slug != "" && !projectSlugRE.MatchString(slug) {
 		fields = append(fields, FieldError{Field: "slug", Message: "Use 1–63 lowercase letters, digits and hyphens, starting with a letter or digit."})
 	}
 	if name == "" || len(name) > 200 {
@@ -205,12 +206,35 @@ func (s *Service) AdminCreateProject(ctx context.Context, meta RequestMeta, p *A
 	if err != nil {
 		return dbgen.Project{}, fmt.Errorf("service: project id: %w", err)
 	}
-	proj, err := s.q.CreateProject(ctx, dbgen.CreateProjectParams{ID: id, Slug: slug, Name: name, Now: s.now()})
+	generated := slug == ""
+	var proj dbgen.Project
+	for range slugAttempts {
+		err = s.inTx(ctx, func(t *txScope) error {
+			if generated {
+				base := slugify(name, "project")
+				if err := t.q.LockSlug(ctx, dbgen.LockSlugParams{Scope: "project", Base: base}); err != nil {
+					return err
+				}
+				taken, err := t.q.ProjectSlugsLike(ctx, base)
+				if err != nil {
+					return err
+				}
+				slug = freeSlug(base, taken)
+			}
+			var err error
+			proj, err = t.q.CreateProject(ctx, dbgen.CreateProjectParams{ID: id, Slug: slug, Name: name, Now: s.now()})
+			return err
+		})
+		if !generated || !isUniqueViolation(err) {
+			break
+		}
+	}
 	if isUniqueViolation(err) {
 		return proj, validationError(FieldError{Field: "slug", Message: "Another project uses this slug."})
 	} else if err != nil {
 		return proj, fmt.Errorf("service: create project: %w", err)
 	}
+	slug = proj.Slug
 	s.audit(instanceScope(ctx), meta, auditEntry{Actor: p.Actor, Action: "project.created", TargetType: "project", TargetID: id.String(),
 		Details: map[string]any{"slug": slug}})
 	return proj, nil

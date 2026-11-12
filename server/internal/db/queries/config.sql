@@ -135,6 +135,9 @@ SELECT audit_events_ensure_partition(@month::date);
 INSERT INTO projects (id, slug, name, created_at, updated_at) VALUES (@id, @slug, @name, @now, @now)
 RETURNING *;
 
+-- name: ProjectSlugsLike :many
+SELECT slug FROM projects WHERE slug = @base::text OR slug LIKE @base::text || '-%';
+
 -- name: GetProject :one
 SELECT * FROM projects WHERE id = @id;
 

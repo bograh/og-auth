@@ -1522,6 +1522,30 @@ func (q *Queries) LockDueAuditSinks(ctx context.Context) ([]AuditSink, error) {
 	return items, nil
 }
 
+const projectSlugsLike = `-- name: ProjectSlugsLike :many
+SELECT slug FROM projects WHERE slug = $1::text OR slug LIKE $1::text || '-%'
+`
+
+func (q *Queries) ProjectSlugsLike(ctx context.Context, base string) ([]string, error) {
+	rows, err := q.db.Query(ctx, projectSlugsLike, base)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var slug string
+		if err := rows.Scan(&slug); err != nil {
+			return nil, err
+		}
+		items = append(items, slug)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const revokeApiKey = `-- name: RevokeApiKey :execrows
 UPDATE api_keys SET revoked_at = $1 WHERE id = $2 AND project_id = $3 AND revoked_at IS NULL
 `

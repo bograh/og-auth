@@ -63,7 +63,7 @@ The Admin API equivalents:
 
 | Endpoint | Does |
 |---|---|
-| `POST /v1/admin/projects` `{slug, name}` | Creates an empty project. The slug is permanent. |
+| `POST /v1/admin/projects` `{name, slug?}` | Creates an empty project. The slug is permanent; leave it out and one is made from the name (`acme-shop`, or `acme-shop-2` if that is taken). |
 | `GET /v1/admin/projects` | Lists projects |
 | `PATCH /v1/admin/projects/{id}` `{name}` | Renames a project |
 | `DELETE /v1/admin/projects/{id}` | Deletes the project and everything in it. Its users are signed out at once. |

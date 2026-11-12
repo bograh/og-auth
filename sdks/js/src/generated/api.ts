@@ -3832,7 +3832,8 @@ export interface components {
         };
         OrganizationInput: {
             name: string;
-            slug: string;
+            /** @description Optional. Without it, a slug is made from the name ("Acme Inc." becomes `acme-inc`) and numbered (`acme-inc-2`, ...) until it is unique in the project. A slug you give must be unused (409 `slug_taken`). */
+            slug?: string;
             metadata?: components["schemas"]["Metadata"];
             /** @description Members must use two-step verification (AUTH-11). */
             requires_mfa?: boolean;
@@ -4517,8 +4518,8 @@ export interface components {
             data: components["schemas"]["Project"][];
         };
         ProjectInput: {
-            /** @description Permanent. */
-            slug: string;
+            /** @description Permanent. Optional: without it, a unique slug is made from the name, as for organizations. */
+            slug?: string;
             name: string;
         };
         ProjectUpdate: {

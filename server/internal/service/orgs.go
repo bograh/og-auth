@@ -53,25 +53,52 @@ func orgPayload(o dbgen.Organization) map[string]any {
 	return map[string]any{"org": map[string]any{"id": o.ID, "name": o.Name, "slug": o.Slug}}
 }
 
-// AdminCreateOrg creates an organization (USR-10).
+// AdminCreateOrg creates an organization (USR-10). Without a slug, one is
+// made from the name and numbered (acme-2, acme-3, ...) until it is free
+// in the project; a slug the caller gives must be free as given.
 func (s *Service) AdminCreateOrg(ctx context.Context, meta RequestMeta, actor Actor, in OrgInput) (dbgen.Organization, error) {
-	if in.Name == nil || in.Slug == nil {
-		return dbgen.Organization{}, validationError(FieldError{Field: "name", Message: "Name and slug are required."})
+	if in.Name == nil {
+		return dbgen.Organization{}, validationError(FieldError{Field: "name", Message: "Name is required."})
 	}
 	if verr := validateOrg(in); verr != nil {
 		return dbgen.Organization{}, verr
 	}
-	var org dbgen.Organization
-	err := s.inTx(ctx, func(t *txScope) (err error) {
-		org, err = t.q.CreateOrganization(ctx, dbgen.CreateOrganizationParams{ProjectID: mustProject(ctx),
-			ID: newID(), Name: strings.TrimSpace(*in.Name), Slug: *in.Slug, Metadata: orEmptyObject(in.Metadata), RequiresMfa: in.RequiresMFA != nil && *in.RequiresMFA, Now: s.now(),
+	name := strings.TrimSpace(*in.Name)
+	project := mustProject(ctx)
+	var (
+		org dbgen.Organization
+		err error
+	)
+	for range slugAttempts {
+		err = s.inTx(ctx, func(t *txScope) (err error) {
+			slug := ""
+			if in.Slug != nil {
+				slug = *in.Slug
+			} else {
+				base := slugify(name, "org")
+				if err := t.q.LockSlug(ctx, dbgen.LockSlugParams{Scope: "org:" + project.String(), Base: base}); err != nil {
+					return err
+				}
+				taken, err := t.q.OrgSlugsLike(ctx, dbgen.OrgSlugsLikeParams{ProjectID: project, Base: base})
+				if err != nil {
+					return err
+				}
+				slug = freeSlug(base, taken)
+			}
+			org, err = t.q.CreateOrganization(ctx, dbgen.CreateOrganizationParams{ProjectID: project,
+				ID: newID(), Name: name, Slug: slug, Metadata: orEmptyObject(in.Metadata), RequiresMfa: in.RequiresMFA != nil && *in.RequiresMFA, Now: s.now(),
+			})
+			if err != nil {
+				return err
+			}
+			t.emit(ctx, EventOrgCreated, orgPayload(org))
+			return nil
 		})
-		if err != nil {
-			return err
+		// A generated slug that someone took meanwhile: look again.
+		if !isUniqueViolation(err) || in.Slug != nil {
+			break
 		}
-		t.emit(ctx, EventOrgCreated, orgPayload(org))
-		return nil
-	})
+	}
 	if isUniqueViolation(err) {
 		return dbgen.Organization{}, errSlugTaken
 	} else if err != nil {

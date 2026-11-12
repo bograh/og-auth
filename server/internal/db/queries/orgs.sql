@@ -6,6 +6,17 @@ RETURNING *;
 -- name: GetOrganization :one
 SELECT * FROM organizations WHERE id = @id AND project_id = @project_id;
 
+-- name: LockSlug :exec
+-- Serializes slug generation for one base name until the transaction ends,
+-- so concurrent creates number their slugs instead of colliding.
+SELECT pg_advisory_xact_lock(hashtextextended(@scope::text || ':' || @base::text, 0));
+
+-- name: OrgSlugsLike :many
+-- Slugs equal to @base or numbered from it (base-2, base-3, ...), so a
+-- generated slug can pick the first free one.
+SELECT slug FROM organizations
+WHERE project_id = @project_id AND (slug = @base::text OR slug LIKE @base::text || '-%');
+
 -- name: ListOrganizations :many
 SELECT * FROM organizations
 WHERE project_id = @project_id

@@ -725,6 +725,54 @@ func (q *Queries) ListUserOrganizations(ctx context.Context, userID uuid.UUID) (
 	return items, nil
 }
 
+const lockSlug = `-- name: LockSlug :exec
+SELECT pg_advisory_xact_lock(hashtextextended($1::text || ':' || $2::text, 0))
+`
+
+type LockSlugParams struct {
+	Scope string
+	Base  string
+}
+
+// Serializes slug generation for one base name until the transaction ends,
+// so concurrent creates number their slugs instead of colliding.
+func (q *Queries) LockSlug(ctx context.Context, arg LockSlugParams) error {
+	_, err := q.db.Exec(ctx, lockSlug, arg.Scope, arg.Base)
+	return err
+}
+
+const orgSlugsLike = `-- name: OrgSlugsLike :many
+SELECT slug FROM organizations
+WHERE project_id = $1 AND (slug = $2::text OR slug LIKE $2::text || '-%')
+`
+
+type OrgSlugsLikeParams struct {
+	ProjectID uuid.UUID
+	Base      string
+}
+
+// Slugs equal to @base or numbered from it (base-2, base-3, ...), so a
+// generated slug can pick the first free one.
+func (q *Queries) OrgSlugsLike(ctx context.Context, arg OrgSlugsLikeParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, orgSlugsLike, arg.ProjectID, arg.Base)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var slug string
+		if err := rows.Scan(&slug); err != nil {
+			return nil, err
+		}
+		items = append(items, slug)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const revokeSessionsNeedingMFA = `-- name: RevokeSessionsNeedingMFA :many
 UPDATE sessions s SET revoked_at = $1, revoked_reason = 'policy'
 WHERE s.project_id = $2 AND s.revoked_at IS NULL AND s.impersonator_id IS NULL

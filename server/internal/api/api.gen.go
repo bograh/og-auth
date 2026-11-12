@@ -2126,8 +2126,10 @@ type OrganizationInput struct {
 	Name     string    `json:"name"`
 
 	// RequiresMfa Members must use two-step verification (AUTH-11).
-	RequiresMfa *bool  `json:"requires_mfa,omitempty"`
-	Slug        string `json:"slug"`
+	RequiresMfa *bool `json:"requires_mfa,omitempty"`
+
+	// Slug Optional. Without it, a slug is made from the name ("Acme Inc." becomes `acme-inc`) and numbered (`acme-inc-2`, ...) until it is unique in the project. A slug you give must be unused (409 `slug_taken`).
+	Slug *string `json:"slug,omitempty"`
 }
 
 // OrganizationList defines model for OrganizationList.
@@ -2220,8 +2222,8 @@ type Project struct {
 type ProjectInput struct {
 	Name string `json:"name"`
 
-	// Slug Permanent.
-	Slug string `json:"slug"`
+	// Slug Permanent. Optional: without it, a unique slug is made from the name, as for organizations.
+	Slug *string `json:"slug,omitempty"`
 }
 
 // ProjectIssuer defines model for ProjectIssuer.

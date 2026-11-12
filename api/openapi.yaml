@@ -5308,10 +5308,17 @@ components:
           items: { $ref: "#/components/schemas/Organization" }
     OrganizationInput:
       type: object
-      required: [name, slug]
+      required: [name]
       properties:
         name: { type: string, minLength: 1, maxLength: 200 }
-        slug: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,62}$" }
+        slug:
+          type: string
+          pattern: "^[a-z0-9][a-z0-9-]{0,62}$"
+          description: >-
+            Optional. Without it, a slug is made from the name ("Acme Inc."
+            becomes `acme-inc`) and numbered (`acme-inc-2`, ...) until it is
+            unique in the project. A slug you give must be unused (409
+            `slug_taken`).
         metadata: { $ref: "#/components/schemas/Metadata" }
         requires_mfa:
           type: boolean
@@ -6077,9 +6084,14 @@ components:
         data: { type: array, items: { $ref: "#/components/schemas/Project" } }
     ProjectInput:
       type: object
-      required: [slug, name]
+      required: [name]
       properties:
-        slug: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,62}$", description: Permanent. }
+        slug:
+          type: string
+          pattern: "^[a-z0-9][a-z0-9-]{0,62}$"
+          description: >-
+            Permanent. Optional: without it, a unique slug is made from the
+            name, as for organizations.
         name: { type: string, minLength: 1, maxLength: 200 }
     ProjectUpdate:
       type: object

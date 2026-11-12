@@ -55,7 +55,7 @@ func (s *Server) AdminCreateProject(w http.ResponseWriter, r *http.Request) {
 	if !s.decode(w, r, &req) {
 		return
 	}
-	p, err := s.deps.Service.AdminCreateProject(r.Context(), s.meta(r), a, service.ProjectInput{Slug: req.Slug, Name: &req.Name})
+	p, err := s.deps.Service.AdminCreateProject(r.Context(), s.meta(r), a, service.ProjectInput{Slug: optStr(req.Slug), Name: &req.Name})
 	if err != nil {
 		s.fail(w, r, err)
 		return
