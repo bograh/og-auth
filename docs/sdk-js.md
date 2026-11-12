@@ -58,6 +58,15 @@ Use the `appearance` prop on the provider or on a single component:
 <OgAuthProvider appearance={{ variables: { colorPrimary: "#7c3aed", borderRadius: "4px" } }} …>
 ```
 
+The components are light by default. `theme: "dark"` switches them to dark,
+and `theme: "auto"` follows the visitor's system setting; colours you set in
+`variables` still win. When the provider and a component both set a theme,
+the component's applies.
+
+```tsx
+<OgAuthProvider appearance={{ theme: "auto" }} …>
+```
+
 You can also override the `--ogauth-*` CSS variables on `.ogauth-root` from
 your own stylesheet.
 

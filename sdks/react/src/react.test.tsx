@@ -303,6 +303,18 @@ test("the appearance prop themes components through CSS variables", async () => 
   expect(root).toHaveClass("my-signin");
   expect(root.style.getPropertyValue("--ogauth-color-primary")).toBe("#7c3aed");
   expect(root.style.getPropertyValue("--ogauth-radius")).toBe("0px");
+  expect(root).not.toHaveClass("ogauth-dark");
+});
+
+test("appearance.theme picks a colour scheme, the innermost one winning", async () => {
+  render(
+    <OgAuthProvider client={client} appearance={{ theme: "dark" }}>
+      <SignIn appearance={{ theme: "auto" }} />
+    </OgAuthProvider>,
+  );
+  const root = (await screen.findByRole("heading", { name: "Sign in" })).closest(".ogauth-root") as HTMLElement;
+  expect(root).toHaveClass("ogauth-auto");
+  expect(root).not.toHaveClass("ogauth-dark");
 });
 
 test("renders on the server without touching browser globals (SDK-RE-6)", () => {
