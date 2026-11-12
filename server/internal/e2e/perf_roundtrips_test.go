@@ -18,6 +18,9 @@ func (c *collector) dbCalls(t *testing.T, request string) []string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	var all []*tracev1.Span
+	// The exporter retries a batch it timed out on (likely under a loaded
+	// test run), so the same span can arrive twice: count each once.
+	seen := map[string]bool{}
 	for _, raw := range c.raw {
 		var req coltrace.ExportTraceServiceRequest
 		if err := proto.Unmarshal(raw, &req); err != nil {
@@ -25,7 +28,12 @@ func (c *collector) dbCalls(t *testing.T, request string) []string {
 		}
 		for _, rs := range req.ResourceSpans {
 			for _, ss := range rs.ScopeSpans {
-				all = append(all, ss.Spans...)
+				for _, sp := range ss.Spans {
+					if id := string(sp.SpanId); !seen[id] {
+						seen[id] = true
+						all = append(all, sp)
+					}
+				}
 			}
 		}
 	}
