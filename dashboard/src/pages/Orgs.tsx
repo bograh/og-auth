@@ -45,7 +45,7 @@ function useRoles() {
 function RoleSelect({ value, onChange, id }: { value: string; onChange: (v: string) => void; id: string }) {
   const roles = useRoles();
   return (
-    <select id={id} required value={value} onChange={(e) => onChange(e.target.value)} className="rounded-md border border-slate-300 bg-white px-3 py-2 text-sm">
+    <select id={id} required value={value} onChange={(e) => onChange(e.target.value)} className="rounded-md border border-line-strong bg-surface px-3 py-2 text-sm">
       <option value="">Choose a role…</option>
       {roles.data?.data.map((r) => (
         <option key={r.id} value={r.key}>
@@ -83,7 +83,7 @@ export function OrgsPage() {
       <div className="mb-4 max-w-sm">
         <TextField label="Search" placeholder="Name or slug" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
-      <section className="rounded-lg border border-slate-200 bg-white">
+      <section className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">
         {orgs.isError ? (
           <div className="p-5"><ErrorNote>{errorMessage(orgs.error)}</ErrorNote></div>
         ) : !orgs.data ? (
@@ -96,7 +96,7 @@ export function OrgsPage() {
               <tr key={o.id}>
                 <td className={cell}><a className="font-medium underline-offset-2 hover:underline" href={href("orgs", o.id)}>{o.name}</a></td>
                 <td className={`${cell} font-mono text-xs`}>{o.slug}</td>
-                <td className={`${cell} text-slate-600`}>{formatDate(o.created_at)}</td>
+                <td className={`${cell} text-muted`}>{formatDate(o.created_at)}</td>
               </tr>
             ))}
           </Table>
@@ -148,7 +148,7 @@ export function OrgDetailPage({ id }: { id: string }) {
   if (!org.data) return <Empty>Loading…</Empty>;
   return (
     <>
-      <p className="mb-3 text-sm"><a href={href("orgs")} className="text-slate-600 hover:underline">← Organizations</a></p>
+      <p className="mb-3 text-sm"><a href={href("orgs")} className="text-muted hover:underline">← Organizations</a></p>
       <PageHeader
         title={org.data.name}
         description={org.data.slug}
@@ -174,12 +174,12 @@ export function OrgDetailPage({ id }: { id: string }) {
             onChange={(e) => void api(`/orgs/${id}`, { method: "PATCH", body: { requires_mfa: e.target.checked } }).then(invalidate)}
           />
           <span>
-            <span className="font-medium text-slate-800">Members must use two-step verification</span>
-            <span className="block text-slate-500">Members without it set it up at their next sign-in, in every app.</span>
+            <span className="font-medium text-fg-2">Members must use two-step verification</span>
+            <span className="block text-subtle">Members without it set it up at their next sign-in, in every app.</span>
           </span>
         </label>
-        <section className="rounded-lg border border-slate-200 bg-white">
-          <h2 className="border-b border-slate-200 px-5 py-3 text-sm font-semibold">Members</h2>
+        <section className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">
+          <h2 className="border-b border-line px-5 py-3 text-sm font-semibold">Members</h2>
           {!members.data ? (
             <Empty>Loading…</Empty>
           ) : members.data.data.length === 0 ? (
@@ -217,7 +217,7 @@ export function OrgDetailPage({ id }: { id: string }) {
               </div>
               <div className="flex flex-col gap-1 text-sm">
                 <label htmlFor="invite-app" className="font-medium">Link opens</label>
-                <select id="invite-app" required value={inviteApp} onChange={(e) => setInviteApp(e.target.value)} className="rounded-md border border-slate-300 bg-white px-3 py-2">
+                <select id="invite-app" required value={inviteApp} onChange={(e) => setInviteApp(e.target.value)} className="rounded-md border border-line-strong bg-surface px-3 py-2">
                   <option value="">Choose an app…</option>
                   {apps.data?.data.filter((a) => a.type !== "m2m").map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
                 </select>
@@ -229,7 +229,7 @@ export function OrgDetailPage({ id }: { id: string }) {
               <ul className="mt-4 flex flex-col gap-2 text-sm">
                 {invitations.data.data.map((i) => (
                   <li key={i.id} className="flex items-center justify-between">
-                    <span>{i.email} · <Badge>{i.role}</Badge> <span className="text-slate-500">expires {formatDate(i.expires_at)}</span></span>
+                    <span>{i.email} · <Badge>{i.role}</Badge> <span className="text-subtle">expires {formatDate(i.expires_at)}</span></span>
                     <Button onClick={() => void api(`/orgs/${id}/invitations/${i.id}`, { method: "DELETE" }).then(invalidate)}>Cancel</Button>
                   </li>
                 ))}
@@ -277,7 +277,7 @@ export function RolesPage() {
         description="A role is a named set of permissions. Grant it globally on a user, or per organization. Tokens pick up changes at their next refresh."
         actions={can("roles:write") && <Button variant="primary" onClick={() => open("new")}>New role</Button>}
       />
-      <section className="rounded-lg border border-slate-200 bg-white">
+      <section className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">
         {!roles.data ? (
           <Empty>Loading…</Empty>
         ) : roles.data.data.length === 0 ? (
@@ -288,8 +288,8 @@ export function RolesPage() {
               <tr key={r.id}>
                 <td className={`${cell} font-medium`}>{r.name}</td>
                 <td className={`${cell} font-mono text-xs`}>{r.key}</td>
-                <td className={`${cell} text-xs text-slate-600`}>{r.permissions.join(", ") || "—"}</td>
-                <td className={cell}>{r.requires_mfa ? <Badge tone="amber">Required</Badge> : <span className="text-slate-500">Optional</span>}</td>
+                <td className={`${cell} text-xs text-muted`}>{r.permissions.join(", ") || "—"}</td>
+                <td className={cell}>{r.requires_mfa ? <Badge tone="amber">Required</Badge> : <span className="text-subtle">Optional</span>}</td>
                 <td className={`${cell} text-right`}>
                   {can("roles:write") && (
                     <div className="flex justify-end gap-2">
@@ -312,8 +312,8 @@ export function RolesPage() {
           <label className="flex items-start gap-2 text-sm">
             <input type="checkbox" className="mt-1" checked={requireMfa} onChange={(e) => setRequireMfa(e.target.checked)} />
             <span>
-              <span className="font-medium text-slate-800">Holders must use two-step verification</span>
-              <span className="block text-slate-500">Global or in an organization. Sessions without it end at their next refresh.</span>
+              <span className="font-medium text-fg-2">Holders must use two-step verification</span>
+              <span className="block text-subtle">Global or in an organization. Sessions without it end at their next refresh.</span>
             </span>
           </label>
           <ErrorNote>{save.isError && errorMessage(save.error)}</ErrorNote>

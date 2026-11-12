@@ -44,20 +44,20 @@ function ProviderSettingsCard({ apps }: { apps: App[] }) {
   return (
     <Card title="Sign in with this project (OpenID Connect)">
       <div className="flex flex-col gap-3 text-sm">
-        <p className="text-slate-600">
+        <p className="text-muted">
           Third-party apps (type “Third-party app”) can sign your users in. They send people to your portal app, where the
           SDK’s <code>&lt;OAuthConsent&gt;</code> component signs them in and asks for consent.
         </p>
         {settings.data && (
           <>
             <div>
-              <p className="mb-1 text-slate-500">Discovery URL</p>
+              <p className="mb-1 text-subtle">Discovery URL</p>
               <Copyable value={settings.data.discovery_url} label="discovery URL" />
             </div>
             <label className="flex flex-col gap-1">
-              <span className="font-medium text-slate-800">Portal app</span>
+              <span className="font-medium text-fg-2">Portal app</span>
               <select
-                className="rounded-md border border-slate-300 bg-white px-3 py-2"
+                className="rounded-md border border-line-strong bg-surface px-3 py-2"
                 value={settings.data.hosted ? HOSTED : (settings.data.portal_app_id ?? "")}
                 onChange={(e) => save.mutate(e.target.value || null)}
               >
@@ -67,13 +67,13 @@ function ProviderSettingsCard({ apps }: { apps: App[] }) {
                   <option key={a.id} value={a.id}>{a.name}</option>
                 ))}
               </select>
-              <span className="text-slate-500">
+              <span className="text-subtle">
                 The hosted pages sign people in, sign them up, reset passwords and ask for consent. Or choose a browser app of your own.
               </span>
             </label>
             {settings.data.hosted_url && (
               <div>
-                <p className="mb-1 text-slate-500">Hosted pages (also where people manage their account)</p>
+                <p className="mb-1 text-subtle">Hosted pages (also where people manage their account)</p>
                 <Copyable value={settings.data.hosted_url} label="hosted pages URL" />
               </div>
             )}
@@ -114,7 +114,7 @@ function ClientSecretButton({ app }: { app: App }) {
         onConfirm={() => rotate.mutateAsync()}
       />
       <Dialog title="Client secret" open={secret !== null} onClose={() => setSecret(null)}>
-        <p className="mb-3 text-sm text-slate-600">Copy it now: it won’t be shown again.</p>
+        <p className="mb-3 text-sm text-muted">Copy it now: it won’t be shown again.</p>
         {secret && <Copyable value={secret} label="client secret" />}
         <div className="mt-5 flex justify-end">
           <Button variant="primary" onClick={() => setSecret(null)}>Done</Button>
@@ -164,17 +164,17 @@ function AppDialog({ app, open, onClose }: { app: App | null; open: boolean; onC
         <TextField label="Name" required value={name} onChange={(e) => setName(e.target.value)} hint="Shown to users in emails." />
         {!app && (
           <div className="flex flex-col gap-1 text-sm">
-            <label htmlFor="app-type" className="font-medium text-slate-800">
+            <label htmlFor="app-type" className="font-medium text-fg-2">
               Type
             </label>
-            <select id="app-type" value={type} onChange={(e) => setType(e.target.value)} className="rounded-md border border-slate-300 bg-white px-3 py-2">
+            <select id="app-type" value={type} onChange={(e) => setType(e.target.value)} className="rounded-md border border-line-strong bg-surface px-3 py-2">
               {Object.entries(appTypes).map(([value, label]) => (
                 <option key={value} value={value}>
                   {label}
                 </option>
               ))}
             </select>
-            <span className="text-slate-500">Browser apps keep the refresh token in a secure cookie. This can’t be changed later.</span>
+            <span className="text-subtle">Browser apps keep the refresh token in a secure cookie. This can’t be changed later.</span>
           </div>
         )}
         {type === "m2m" ? (
@@ -206,8 +206,8 @@ function AppDialog({ app, open, onClose }: { app: App | null; open: boolean; onC
           <label className="flex items-start gap-2 text-sm">
             <input type="checkbox" className="mt-1" checked={requireMfa} onChange={(e) => setRequireMfa(e.target.checked)} />
             <span>
-              <span className="font-medium text-slate-800">Require two-step verification</span>
-              <span className="block text-slate-500">Users without it set it up at their next sign-in. Sessions without it end at their next refresh.</span>
+              <span className="font-medium text-fg-2">Require two-step verification</span>
+              <span className="block text-subtle">Users without it set it up at their next sign-in. Sessions without it end at their next refresh.</span>
             </span>
           </label>
         )}
@@ -268,31 +268,31 @@ export function AppsPage() {
           >
             <div className="flex flex-col gap-3 text-sm">
               <div>
-                <p className="mb-1 text-slate-500">{a.type === "oidc" ? "Client ID" : "App ID"}</p>
+                <p className="mb-1 text-subtle">{a.type === "oidc" ? "Client ID" : "App ID"}</p>
                 <Copyable value={a.id} label={`app ID for ${a.name}`} />
               </div>
               {a.type === "oidc" && (
-                <p className="text-slate-600">{a.has_client_secret ? "Confidential client: authenticates with its secret." : "Public client: no secret, PKCE only."}</p>
+                <p className="text-muted">{a.has_client_secret ? "Confidential client: authenticates with its secret." : "Public client: no secret, PKCE only."}</p>
               )}
               {a.type === "m2m" && (
                 <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-[9rem_1fr]">
-                  <dt className="text-slate-500">Client secret</dt>
+                  <dt className="text-subtle">Client secret</dt>
                   <dd>{a.has_client_secret ? "Set" : "Not set: create one to get tokens."}</dd>
-                  <dt className="text-slate-500">Audience</dt>
+                  <dt className="text-subtle">Audience</dt>
                   <dd className="break-all">{a.audience ?? "Not set: tokens can’t be issued yet."}</dd>
-                  <dt className="text-slate-500">Allowed scopes</dt>
+                  <dt className="text-subtle">Allowed scopes</dt>
                   <dd className="break-all">{a.allowed_scopes?.join(", ") || "None"}</dd>
                 </dl>
               )}
               {a.type !== "m2m" && (
               <dl className="grid gap-x-6 gap-y-2 sm:grid-cols-[9rem_1fr]">
-                <dt className="text-slate-500">App URL</dt>
+                <dt className="text-subtle">App URL</dt>
                 <dd className="break-all">{a.app_url ?? "Not set: emails will show a code instead of a link."}</dd>
-                <dt className="text-slate-500">Allowed origins</dt>
+                <dt className="text-subtle">Allowed origins</dt>
                 <dd className="break-all">{a.allowed_origins.join(", ") || "None"}</dd>
-                <dt className="text-slate-500">Redirect URIs</dt>
+                <dt className="text-subtle">Redirect URIs</dt>
                 <dd className="break-all">{a.redirect_uris.join(", ") || "None"}</dd>
-                <dt className="text-slate-500">Two-step verification</dt>
+                <dt className="text-subtle">Two-step verification</dt>
                 <dd>{a.mfa_policy === "required" ? "Required for everyone" : "Optional"}</dd>
               </dl>
               )}
@@ -378,7 +378,7 @@ function ProviderCard({ type, provider, onCreated }: { type: string; provider: O
         )}
         {key && (
           <div className="text-sm">
-            <p className="mb-1 text-slate-500">Callback URL to register with {name}</p>
+            <p className="mb-1 text-subtle">Callback URL to register with {name}</p>
             <Copyable value={`${client.issuer}/v1/oauth/${key}/callback`} label={`${name} callback URL`} />
           </div>
         )}
@@ -470,7 +470,7 @@ function NewKeyDialog({ open, onClose }: { open: boolean; onClose: () => void })
   if (created) {
     return (
       <Dialog title="Copy your API key" open={open} onClose={onClose}>
-        <p className="mb-3 text-sm text-slate-600">This is the only time the key is shown. Store it in your secret manager now.</p>
+        <p className="mb-3 text-sm text-muted">This is the only time the key is shown. Store it in your secret manager now.</p>
         <Copyable value={created} label="API key" />
         <div className="mt-5 flex justify-end">
           <Button variant="primary" onClick={onClose}>
@@ -491,8 +491,8 @@ function NewKeyDialog({ open, onClose }: { open: boolean; onClose: () => void })
       >
         <TextField label="Name" required value={name} onChange={(e) => setName(e.target.value)} hint="What uses this key, e.g. “orders-api production”." />
         <fieldset className="text-sm">
-          <legend className="mb-1 font-medium text-slate-800">Scopes</legend>
-          <p className="mb-2 text-slate-500">Grant only what the service needs. SDK strict mode needs just revocations:read.</p>
+          <legend className="mb-1 font-medium text-fg-2">Scopes</legend>
+          <p className="mb-2 text-subtle">Grant only what the service needs. SDK strict mode needs just revocations:read.</p>
           <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
             {ALL_SCOPES.map((s) => (
               <label key={s} className="flex items-center gap-2 font-mono text-xs">
@@ -530,7 +530,7 @@ export function ApiKeysPage() {
           </Button>
         }
       />
-      <section className="rounded-lg border border-slate-200 bg-white">
+      <section className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">
         {keys.isError ? (
           <div className="p-5">
             <ErrorNote>{errorMessage(keys.error)}</ErrorNote>
@@ -545,8 +545,8 @@ export function ApiKeysPage() {
               <tr key={k.id}>
                 <td className={`${cell} font-medium`}>{k.name}</td>
                 <td className={`${cell} font-mono text-xs`}>ogk_{k.prefix}_…</td>
-                <td className={`${cell} text-xs text-slate-600`}>{k.scopes.join(", ")}</td>
-                <td className={`${cell} whitespace-nowrap text-slate-600`}>{k.last_used_at ? formatDate(k.last_used_at) : "Never"}</td>
+                <td className={`${cell} text-xs text-muted`}>{k.scopes.join(", ")}</td>
+                <td className={`${cell} whitespace-nowrap text-muted`}>{k.last_used_at ? formatDate(k.last_used_at) : "Never"}</td>
                 <td className={`${cell} text-right`}>
                   {k.revoked_at ? (
                     <Badge tone="red">Revoked</Badge>

@@ -33,7 +33,7 @@ const hookInfo: Record<Hook["kind"], { title: string; body: string }> = {
 function SecretDialog({ secret, onClose, title, note }: { secret: string | null; onClose: () => void; title: string; note: string }) {
   return (
     <Dialog title={title} open={secret !== null} onClose={onClose}>
-      <p className="mb-3 text-sm text-slate-600">{note}</p>
+      <p className="mb-3 text-sm text-muted">{note}</p>
       {secret && <Copyable value={secret} label="signing secret" />}
       <div className="mt-5 flex justify-end">
         <Button variant="primary" onClick={onClose}>Done</Button>
@@ -72,7 +72,7 @@ function HookCard({ kind, hook }: { kind: Hook["kind"]; hook: Hook | undefined }
         </div>
       }
     >
-      <p className="mb-3 text-sm text-slate-600">{info.body}</p>
+      <p className="mb-3 text-sm text-muted">{info.body}</p>
       {can("webhooks:write") ? (
         <form className="flex flex-col gap-3" onSubmit={(e: FormEvent) => { e.preventDefault(); save.mutate(); }}>
           <TextField label="URL" type="url" required value={url} onChange={(e) => setUrl(e.target.value)} />
@@ -116,7 +116,7 @@ function NewSinkDialog({ onClose }: { onClose: () => void }) {
       <form className="flex flex-col gap-3" onSubmit={(e: FormEvent) => { e.preventDefault(); create.mutate(); }}>
         <TextField label="Name" required value={f["name"] ?? ""} onChange={set("name")} />
         <fieldset className="flex gap-4 text-sm">
-          <legend className="mb-1 font-medium text-slate-800">Destination</legend>
+          <legend className="mb-1 font-medium text-fg-2">Destination</legend>
           <label className="flex items-center gap-2"><input type="radio" checked={kind === "http"} onChange={() => setKind("http")} /> HTTP (JSON lines)</label>
           <label className="flex items-center gap-2"><input type="radio" checked={kind === "s3"} onChange={() => setKind("s3")} /> S3-compatible storage</label>
         </fieldset>
@@ -185,11 +185,11 @@ export function IntegrationsPage() {
                 }
               >
                 <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-[10rem_1fr]">
-                  <dt className="text-slate-500">Destination</dt>
+                  <dt className="text-subtle">Destination</dt>
                   <dd className="break-all">{s.kind === "http" ? s.config["url"] : `s3://${s.config["bucket"]}/${s.config["prefix"] ?? ""}`}</dd>
-                  <dt className="text-slate-500">Delivered up to</dt>
+                  <dt className="text-subtle">Delivered up to</dt>
                   <dd>{s.cursor ? formatDate(s.cursor) : "Nothing yet"}</dd>
-                  {s.last_error && (<><dt className="text-slate-500">Last error</dt><dd className="text-red-700">{s.last_error}</dd></>)}
+                  {s.last_error && (<><dt className="text-subtle">Last error</dt><dd className="text-danger">{s.last_error}</dd></>)}
                 </dl>
               </Card>
             ))}

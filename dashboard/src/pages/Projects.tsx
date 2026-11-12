@@ -1,4 +1,5 @@
 import { useOgAuth } from "@og-auth/react";
+import { ChevronsUpDown } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 
@@ -29,22 +30,37 @@ function useSwitchProject() {
   };
 }
 
-/** The project picker in the header. Hidden while only one project exists. */
+/** The project picker at the top of the sidebar. A label while only one project exists. */
 export function ProjectSwitcher() {
   const projects = useProjects();
   const selected = useProject();
   const me = useMe();
   const switchTo = useSwitchProject();
   const list = projects.data?.data ?? [];
-  if (list.length < 2) return null;
   const value = selected || me?.project?.id || DEFAULT_PROJECT_ID;
+  const current = list.find((p) => p.id === value) ?? me?.project;
+  const initial = (current?.name ?? "P").charAt(0).toUpperCase();
+  const badge = (
+    <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-md bg-side-3 text-[11px] font-semibold text-side-fg">
+      {initial}
+    </span>
+  );
+  if (list.length < 2) {
+    return (
+      <div className="flex h-10 items-center gap-2.5 rounded-lg border border-side-line px-2.5">
+        {badge}
+        <span className="min-w-0 truncate text-[13px] font-medium text-side-fg">{current?.name ?? "Default"}</span>
+      </div>
+    );
+  }
   return (
-    <label className="flex items-center gap-2 text-sm">
+    <label className="relative flex h-10 items-center gap-2.5 rounded-lg border border-side-line px-2.5 transition-colors focus-within:border-accent hover:bg-side-2">
       <span className="sr-only">Project</span>
+      {badge}
       <select
         value={value}
         onChange={(e) => switchTo(e.target.value)}
-        className="max-w-48 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm"
+        className="min-w-0 flex-1 cursor-pointer appearance-none truncate bg-transparent pr-5 text-[13px] font-medium text-side-fg outline-none [&>option]:bg-side [&>option]:text-side-fg"
       >
         {list.map((p) => (
           <option key={p.id} value={p.id}>
@@ -52,6 +68,7 @@ export function ProjectSwitcher() {
           </option>
         ))}
       </select>
+      <ChevronsUpDown aria-hidden className="pointer-events-none absolute right-2.5 size-3.5 text-side-muted" />
     </label>
   );
 }
@@ -102,7 +119,7 @@ export function ProjectsPage() {
         description="Each project is a separate user pool with its own apps, users, organizations, roles, webhooks, social sign-in and emails. The same email address can have an account in each."
         actions={canManage && <Button variant="primary" onClick={() => setCreating(true)}>New project</Button>}
       />
-      <section className="rounded-lg border border-slate-200 bg-white">
+      <section className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">
         {projects.isError ? (
           <div className="p-5"><ErrorNote>{errorMessage(projects.error)}</ErrorNote></div>
         ) : !projects.data ? (
@@ -116,7 +133,7 @@ export function ProjectsPage() {
                   {me?.project?.id === p.id && <Badge tone="green">Current</Badge>}
                 </td>
                 <td className={`${cell} font-mono text-xs`}>{p.slug}</td>
-                <td className={`${cell} text-slate-600`}>{formatDate(p.created_at)}</td>
+                <td className={`${cell} text-muted`}>{formatDate(p.created_at)}</td>
                 <td className={`${cell} text-right whitespace-nowrap`}>
                   <span className="inline-flex gap-2">
                     {me?.project?.id !== p.id && <Button onClick={() => switchTo(p.id)}>Switch to</Button>}
@@ -166,7 +183,7 @@ export function ProjectsPage() {
 
       <Dialog title={`Delete ${deleting?.name ?? ""}?`} open={deleting !== null} onClose={() => setDeleting(null)}>
         <form className="flex flex-col gap-4" onSubmit={(e: FormEvent) => { e.preventDefault(); if (deleting) remove.mutate(deleting); }}>
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-muted">
             This permanently deletes every user, app, organization, API key and webhook in the project, and signs its users out
             at once. It can’t be undone.
           </p>

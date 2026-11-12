@@ -68,19 +68,19 @@ export function SupportSessionButton({ userId, email }: { userId: string; email:
       <Dialog title={result ? "Support session started" : `Sign in as ${email}?`} open={open} onClose={close}>
         {result ? (
           <div className="flex flex-col gap-4 text-sm">
-            <p className="text-slate-600">
+            <p className="text-muted">
               The session ends at {formatDate(result.session_expires_at)}. Password, email and two-step changes are blocked in it, and
               the user can see it in their session list.
             </p>
             {result.handoff_url ? (
               <div className="flex flex-col gap-1">
                 <p className="font-medium">Open this link in a private window within two minutes</p>
-                <p className="text-slate-600">It works once. A private window keeps your own dashboard session separate.</p>
+                <p className="text-muted">It works once. A private window keeps your own dashboard session separate.</p>
                 <Copyable value={result.handoff_url} label="support link" />
               </div>
             ) : (
               <div className="flex flex-col gap-2">
-                <p className="text-slate-600">Paste these into a development build of the app. They aren’t shown again.</p>
+                <p className="text-muted">Paste these into a development build of the app. They aren’t shown again.</p>
                 <Copyable value={result.access_token} label="access token" />
                 <Copyable value={result.refresh_token} label="refresh token" />
               </div>
@@ -97,10 +97,10 @@ export function SupportSessionButton({ userId, email }: { userId: string; email:
           </div>
         ) : (
           <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); start.mutate(); }}>
-            <p className="text-sm text-slate-600">You act as this user in one app, for a limited time. The reason is recorded in the audit log.</p>
+            <p className="text-sm text-muted">You act as this user in one app, for a limited time. The reason is recorded in the audit log.</p>
             <div className="flex flex-col gap-1 text-sm">
               <label htmlFor="support-app" className="font-medium">App</label>
-              <select id="support-app" required value={appId} onChange={(e) => chooseApp(e.target.value)} className="rounded-md border border-slate-300 bg-white px-3 py-2">
+              <select id="support-app" required value={appId} onChange={(e) => chooseApp(e.target.value)} className="rounded-md border border-line-strong bg-surface px-3 py-2">
                 <option value="">Choose an app…</option>
                 {apps.data?.data.filter((a) => a.type !== "m2m" && a.type !== "oidc").map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
               </select>
@@ -108,7 +108,7 @@ export function SupportSessionButton({ userId, email }: { userId: string; email:
             {app && browserApp(app) && app.redirect_uris.length > 0 && (
               <div className="flex flex-col gap-1 text-sm">
                 <label htmlFor="support-redirect" className="font-medium">Open at</label>
-                <select id="support-redirect" value={redirect} onChange={(e) => setRedirect(e.target.value)} className="rounded-md border border-slate-300 bg-white px-3 py-2">
+                <select id="support-redirect" value={redirect} onChange={(e) => setRedirect(e.target.value)} className="rounded-md border border-line-strong bg-surface px-3 py-2">
                   {app.redirect_uris.map((u) => <option key={u} value={u}>{u}</option>)}
                 </select>
               </div>

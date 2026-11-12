@@ -6,6 +6,9 @@ import { createRoot } from "react-dom/client";
 import { DASHBOARD_APP_ID } from "./api";
 import { App } from "./App";
 import "./index.css";
+import { applyStoredTheme } from "./theme";
+
+applyStoredTheme();
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, staleTime: 5_000 } } });
 const root = document.getElementById("root");

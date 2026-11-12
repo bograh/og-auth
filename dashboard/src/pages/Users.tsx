@@ -112,14 +112,14 @@ export function UsersPage() {
       <div className="mb-4 flex flex-wrap gap-3">
         <TextField label="Search" placeholder="Email or user ID" className="min-w-64 flex-1" value={query} onChange={(e) => setQuery(e.target.value)} />
         <div className="flex flex-col gap-1 text-sm">
-          <label htmlFor="status-filter" className="font-medium text-slate-800">
+          <label htmlFor="status-filter" className="font-medium text-fg-2">
             Status
           </label>
           <select
             id="status-filter"
             value={status}
             onChange={(e) => setStatus(e.target.value)}
-            className="rounded-md border border-slate-300 bg-white px-3 py-2"
+            className="rounded-md border border-line-strong bg-surface px-3 py-2"
           >
             <option value="">All except deleted</option>
             {["active", "unverified", "locked", "disabled", "deleted"].map((s) => (
@@ -130,7 +130,7 @@ export function UsersPage() {
           </select>
         </div>
       </div>
-      <section className="rounded-lg border border-slate-200 bg-white">
+      <section className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">
         {users.isError ? (
           <div className="p-5">
             <ErrorNote>{errorMessage(users.error)}</ErrorNote>
@@ -142,9 +142,9 @@ export function UsersPage() {
         ) : (
           <Table label="Users" head={["Email", "Name", "Status", "Two-step", "Created"]}>
             {rows.map((u) => (
-              <tr key={u.id} className="hover:bg-slate-50">
+              <tr key={u.id} className="hover:bg-surface-2">
                 <td className={cell}>
-                  <a href={href("users", u.id)} className="font-medium text-slate-900 underline-offset-2 hover:underline">
+                  <a href={href("users", u.id)} className="font-medium text-fg underline-offset-2 hover:underline">
                     {u.email}
                   </a>
                 </td>
@@ -152,14 +152,14 @@ export function UsersPage() {
                 <td className={cell}>
                   <StatusBadge status={u.status} />
                 </td>
-                <td className={cell}>{u.mfa_enabled ? <Badge tone="green">On</Badge> : <span className="text-slate-500">Off</span>}</td>
-                <td className={`${cell} whitespace-nowrap text-slate-600`}>{formatDate(u.created_at)}</td>
+                <td className={cell}>{u.mfa_enabled ? <Badge tone="green">On</Badge> : <span className="text-subtle">Off</span>}</td>
+                <td className={`${cell} whitespace-nowrap text-muted`}>{formatDate(u.created_at)}</td>
               </tr>
             ))}
           </Table>
         )}
         {users.hasNextPage && (
-          <div className="border-t border-slate-200 p-3 text-center">
+          <div className="border-t border-line p-3 text-center">
             <Button onClick={() => void users.fetchNextPage()} disabled={users.isFetchingNextPage}>
               {users.isFetchingNextPage ? "Loading…" : "Load more"}
             </Button>
@@ -188,10 +188,10 @@ function ForceResetButton({ userId, email, onDone }: { userId: string; email: st
       <Button onClick={() => setOpen(true)}>Force password reset</Button>
       <Dialog title={`Force a password reset for ${email}?`} open={open} onClose={() => setOpen(false)}>
         <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); reset.mutate(); }}>
-          <p className="text-sm text-slate-600">Their password stops working, they're signed out everywhere, and they get an email with a reset link valid for 24 hours.</p>
+          <p className="text-sm text-muted">Their password stops working, they're signed out everywhere, and they get an email with a reset link valid for 24 hours.</p>
           <div className="flex flex-col gap-1 text-sm">
             <label htmlFor="reset-app" className="font-medium">The link opens</label>
-            <select id="reset-app" required value={appId} onChange={(e) => setAppId(e.target.value)} className="rounded-md border border-slate-300 bg-white px-3 py-2">
+            <select id="reset-app" required value={appId} onChange={(e) => setAppId(e.target.value)} className="rounded-md border border-line-strong bg-surface px-3 py-2">
               <option value="">Choose an app…</option>
               {apps.data?.data.filter((a) => a.type !== "m2m").map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
             </select>
@@ -226,7 +226,7 @@ function AccessCard({ userId, adminRole }: { userId: string; adminRole?: string 
                 <li key={r.key}>
                   <Badge>{r.key}</Badge>
                   {can("roles:write") && (
-                    <button type="button" className="ml-1 text-xs text-red-700 hover:underline" aria-label={`Remove role ${r.key}`}
+                    <button type="button" className="ml-1 text-xs text-danger hover:underline" aria-label={`Remove role ${r.key}`}
                       onClick={() => void api(`/users/${userId}/roles/${encodeURIComponent(r.key)}`, { method: "DELETE" }).then(refresh)}>
                       remove
                     </button>
@@ -235,11 +235,11 @@ function AccessCard({ userId, adminRole }: { userId: string; adminRole?: string 
               ))}
             </ul>
           ) : (
-            <p className="text-slate-500">None. Roles within organizations are managed on the organization's page.</p>
+            <p className="text-subtle">None. Roles within organizations are managed on the organization's page.</p>
           )}
           {can("roles:write") && (
             <form className="mt-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); void api(`/users/${userId}/roles`, { body: { role: grant } }).then(() => { setGrant(""); return refresh(); }); }}>
-              <select aria-label="Role to grant" value={grant} onChange={(e) => setGrant(e.target.value)} className="rounded-md border border-slate-300 bg-white px-2 py-1">
+              <select aria-label="Role to grant" value={grant} onChange={(e) => setGrant(e.target.value)} className="rounded-md border border-line-strong bg-surface px-2 py-1">
                 <option value="">Grant a role…</option>
                 {allRoles.data?.data.map((r) => <option key={r.key} value={r.key}>{r.name}</option>)}
               </select>
@@ -251,7 +251,7 @@ function AccessCard({ userId, adminRole }: { userId: string; adminRole?: string 
           <div>
             <label htmlFor="operator-role" className="mb-1 block font-medium">Dashboard access</label>
             <select id="operator-role" value={adminRole ?? ""} onChange={(e) => void api(`/operators/${userId}`, { method: "PUT", body: { role: e.target.value || null } }).then(refresh)}
-              className="rounded-md border border-slate-300 bg-white px-2 py-1">
+              className="rounded-md border border-line-strong bg-surface px-2 py-1">
               <option value="">None</option>
               {["viewer", "support", "admin", "owner"].map((r) => <option key={r} value={r}>{r}</option>)}
             </select>
@@ -291,7 +291,7 @@ export function UserDetailPage({ id }: { id: string }) {
   return (
     <>
       <p className="mb-3 text-sm">
-        <a href={href("users")} className="text-slate-600 underline-offset-2 hover:underline">
+        <a href={href("users")} className="text-muted underline-offset-2 hover:underline">
           ← Users
         </a>
       </p>
@@ -339,21 +339,21 @@ export function UserDetailPage({ id }: { id: string }) {
       <div className="grid gap-5 lg:grid-cols-2">
         <Card title="Profile">
           <dl className="grid grid-cols-[8rem_1fr] gap-y-2.5 text-sm">
-            <dt className="text-slate-500">Status</dt>
+            <dt className="text-subtle">Status</dt>
             <dd>
               <StatusBadge status={u.status} />
             </dd>
-            <dt className="text-slate-500">Email verified</dt>
+            <dt className="text-subtle">Email verified</dt>
             <dd>{u.email_verified ? "Yes" : "No"}</dd>
-            <dt className="text-slate-500">Two-step</dt>
+            <dt className="text-subtle">Two-step</dt>
             <dd>{u.mfa_enabled ? "On" : "Off"}</dd>
-            <dt className="text-slate-500">Created</dt>
+            <dt className="text-subtle">Created</dt>
             <dd>{formatDate(u.created_at)}</dd>
-            <dt className="text-slate-500">User ID</dt>
+            <dt className="text-subtle">User ID</dt>
             <dd className="font-mono text-xs break-all">{u.id}</dd>
             {u.admin_role && (
               <>
-                <dt className="text-slate-500">Operator role</dt>
+                <dt className="text-subtle">Operator role</dt>
                 <dd>{u.admin_role}</dd>
               </>
             )}
@@ -366,19 +366,19 @@ export function UserDetailPage({ id }: { id: string }) {
               {u.identities.map((i) => (
                 <li key={i.id} className="flex items-center justify-between">
                   <span className="font-medium capitalize">{i.provider}</span>
-                  <span className="text-slate-500">Linked {formatDate(i.created_at)}</span>
+                  <span className="text-subtle">Linked {formatDate(i.created_at)}</span>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="text-sm text-slate-500">No sign-in method yet. The user can set a password with “Forgot password”.</p>
+            <p className="text-sm text-subtle">No sign-in method yet. The user can set a password with “Forgot password”.</p>
           )}
         </Card>
       </div>
       <div className="mt-5">
-        <section className="rounded-lg border border-slate-200 bg-white">
-          <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-3">
-            <h2 className="text-sm font-semibold text-slate-900">Active sessions</h2>
+        <section className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">
+          <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3">
+            <h2 className="text-sm font-semibold text-fg">Active sessions</h2>
             {(sessions.data?.data.length ?? 0) > 0 && (
               <ConfirmButton
                 label="Sign out everywhere"
@@ -403,14 +403,14 @@ export function UserDetailPage({ id }: { id: string }) {
                 <tr key={s.id}>
                   <td className={cell}>
                     <span className="font-medium">{s.device_label ?? "Unknown device"}</span>
-                    {s.amr.includes("mfa") && <span className="ml-2 text-xs text-slate-500">two-step</span>}
+                    {s.amr.includes("mfa") && <span className="ml-2 text-xs text-subtle">two-step</span>}
                   </td>
                   <td className={cell}>
                     {s.location ?? "—"}
-                    {s.ip && <span className="block font-mono text-xs text-slate-500">{s.ip}</span>}
+                    {s.ip && <span className="block font-mono text-xs text-subtle">{s.ip}</span>}
                   </td>
                   <td className={`${cell} whitespace-nowrap`}>{timeAgo(s.last_active_at)}</td>
-                  <td className={`${cell} whitespace-nowrap text-slate-600`}>{formatDate(s.created_at)}</td>
+                  <td className={`${cell} whitespace-nowrap text-muted`}>{formatDate(s.created_at)}</td>
                   <td className={`${cell} text-right`}>
                     <ConfirmButton
                       label="Revoke"

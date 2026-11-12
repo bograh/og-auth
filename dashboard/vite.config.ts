@@ -11,6 +11,11 @@ export default defineConfig({
   // The Go server serves the built dashboard under /dashboard/.
   base: "/dashboard/",
   plugins: [react(), tailwindcss()],
+  // Never inline fonts as data: URIs; the Content-Security-Policy only allows
+  // fonts from the server itself.
+  build: {
+    assetsInlineLimit: (file) => (/\.(woff2?|ttf|otf)$/.test(file) ? false : undefined),
+  },
   server: {
     proxy: {
       "/v1": apiTarget,

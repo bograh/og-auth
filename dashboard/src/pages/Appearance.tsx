@@ -72,7 +72,7 @@ function AppearanceForm({ app, initial, onClose }: { app: App; initial: Appearan
   };
   return (
     <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); submit(); }}>
-      <p className="text-sm text-slate-600">Shown on the hosted sign-in pages. Leave a field blank for the default.</p>
+      <p className="text-sm text-muted">Shown on the hosted sign-in pages. Leave a field blank for the default.</p>
       {fields.map(([k, label, placeholder]) => (
         <TextField key={k} label={label} placeholder={placeholder} value={form[k] ?? ""} onChange={(e) => setForm({ ...form, [k]: e.target.value })}
           error={save.error && "fields" in save.error ? (save.error as { fields: Record<string, string> }).fields[k] : undefined} />

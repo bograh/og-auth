@@ -105,21 +105,21 @@ function ConnectionDialog({ conn, onClose }: { conn: Connection | null; onClose:
         <TextField label="IdP single logout URL" value={sloUrl} onChange={(e) => setSloUrl(e.target.value)} hint="Optional. Where logout responses go when people sign out at the IdP." />
         <label className="flex items-start gap-2 text-sm">
           <input type="checkbox" className="mt-1" checked={signRequests} onChange={(e) => setSignRequests(e.target.checked)} />
-          <span><span className="font-medium text-slate-800">Sign authentication requests</span>
-            <span className="block text-slate-500">For IdPs that require it. They need the SP certificate, shown on the connection.</span></span>
+          <span><span className="font-medium text-fg-2">Sign authentication requests</span>
+            <span className="block text-subtle">For IdPs that require it. They need the SP certificate, shown on the connection.</span></span>
         </label>
         <div className="flex flex-col gap-1 text-sm">
-          <label htmlFor="sso-idp-app" className="font-medium text-slate-800">Sign-in started at the IdP (IdP-initiated)</label>
+          <label htmlFor="sso-idp-app" className="font-medium text-fg-2">Sign-in started at the IdP (IdP-initiated)</label>
           <select id="sso-idp-app" value={idpApp} onChange={(e) => { setIdpApp(e.target.value); setIdpRedirect(browserApps.find((a) => a.id === e.target.value)?.redirect_uris[0] ?? ""); }}
-            className="rounded-md border border-slate-300 bg-white px-3 py-2">
+            className="rounded-md border border-line-strong bg-surface px-3 py-2">
             <option value="">Refused</option>
             {browserApps.map((a) => <option key={a.id} value={a.id}>Into {a.name}</option>)}
           </select>
         </div>
         {chosenApp && (
           <div className="flex flex-col gap-1 text-sm">
-            <label htmlFor="sso-idp-redirect" className="font-medium text-slate-800">Landing page</label>
-            <select id="sso-idp-redirect" value={idpRedirect} onChange={(e) => setIdpRedirect(e.target.value)} className="rounded-md border border-slate-300 bg-white px-3 py-2">
+            <label htmlFor="sso-idp-redirect" className="font-medium text-fg-2">Landing page</label>
+            <select id="sso-idp-redirect" value={idpRedirect} onChange={(e) => setIdpRedirect(e.target.value)} className="rounded-md border border-line-strong bg-surface px-3 py-2">
               {chosenApp.redirect_uris.map((u) => <option key={u} value={u}>{u}</option>)}
             </select>
           </div>
@@ -128,23 +128,23 @@ function ConnectionDialog({ conn, onClose }: { conn: Connection | null; onClose:
         <label className="flex items-start gap-2 text-sm">
           <input type="checkbox" className="mt-1" checked={enforce} onChange={(e) => setEnforce(e.target.checked)} />
           <span>
-            <span className="font-medium text-slate-800">Require single sign-on for these domains</span>
-            <span className="block text-slate-500">Passwords, email links and codes, social sign-in and passkeys stop working for them. Existing sessions continue.</span>
+            <span className="font-medium text-fg-2">Require single sign-on for these domains</span>
+            <span className="block text-subtle">Passwords, email links and codes, social sign-in and passkeys stop working for them. Existing sessions continue.</span>
           </span>
         </label>
         <div className="flex flex-col gap-1 text-sm">
-          <label htmlFor="sso-org" className="font-medium text-slate-800">Organization</label>
-          <select id="sso-org" value={orgId} onChange={(e) => setOrgId(e.target.value)} className="rounded-md border border-slate-300 bg-white px-3 py-2">
+          <label htmlFor="sso-org" className="font-medium text-fg-2">Organization</label>
+          <select id="sso-org" value={orgId} onChange={(e) => setOrgId(e.target.value)} className="rounded-md border border-line-strong bg-surface px-3 py-2">
             <option value="">None</option>
             {orgs.data?.data.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
           </select>
-          <span className="text-slate-500">People signing in through this connection join it.</span>
+          <span className="text-subtle">People signing in through this connection join it.</span>
         </div>
         {orgId && (
           <>
             <div className="flex flex-col gap-1 text-sm">
-              <label htmlFor="sso-role" className="font-medium text-slate-800">Default role</label>
-              <select id="sso-role" value={defaultRole} onChange={(e) => setDefaultRole(e.target.value)} className="rounded-md border border-slate-300 bg-white px-3 py-2">
+              <label htmlFor="sso-role" className="font-medium text-fg-2">Default role</label>
+              <select id="sso-role" value={defaultRole} onChange={(e) => setDefaultRole(e.target.value)} className="rounded-md border border-line-strong bg-surface px-3 py-2">
                 <option value="">None (only mapped groups join)</option>
                 {roles.data?.data.map((r) => <option key={r.key} value={r.key}>{r.name} ({r.key})</option>)}
               </select>
@@ -178,7 +178,7 @@ function ScimControls({ conn }: { conn: Connection }) {
   return (
     <div className="flex flex-col gap-2">
       <p>
-        <span className="text-slate-500">Provisioning (SCIM):</span> {conn.scim_enabled ? "On" : "Off"}
+        <span className="text-subtle">Provisioning (SCIM):</span> {conn.scim_enabled ? "On" : "Off"}
       </p>
       <div className="flex gap-2">
         <ConfirmButton
@@ -200,11 +200,11 @@ function ScimControls({ conn }: { conn: Connection }) {
         )}
       </div>
       <Dialog title="SCIM token" open={issued !== null} onClose={() => setIssued(null)}>
-        <p className="mb-3 text-sm text-slate-600">Give these to the identity provider. The token won’t be shown again.</p>
+        <p className="mb-3 text-sm text-muted">Give these to the identity provider. The token won’t be shown again.</p>
         {issued && (
           <div className="flex flex-col gap-3 text-sm">
-            <div><p className="mb-1 text-slate-500">Base URL</p><Copyable value={issued.base_url} label="SCIM base URL" /></div>
-            <div><p className="mb-1 text-slate-500">Token</p><Copyable value={issued.token} label="SCIM token" /></div>
+            <div><p className="mb-1 text-subtle">Base URL</p><Copyable value={issued.base_url} label="SCIM base URL" /></div>
+            <div><p className="mb-1 text-subtle">Token</p><Copyable value={issued.token} label="SCIM token" /></div>
           </div>
         )}
         <div className="mt-5 flex justify-end"><Button variant="primary" onClick={() => setIssued(null)}>Done</Button></div>
@@ -251,23 +251,23 @@ export function SsoPage() {
             }
           >
             <div className="flex flex-col gap-3 text-sm">
-              <p><span className="text-slate-500">Domains:</span> {c.domains.join(", ")}</p>
+              <p><span className="text-subtle">Domains:</span> {c.domains.join(", ")}</p>
               {c.enforce && <p><Badge tone="amber">Single sign-on required</Badge></p>}
               {c.group_roles && c.group_roles.length > 0 && (
-                <p><span className="text-slate-500">Group mappings:</span> {c.group_roles.map((m) => `${m.group} → ${m.role}`).join(", ")}</p>
+                <p><span className="text-subtle">Group mappings:</span> {c.group_roles.map((m) => `${m.group} → ${m.role}`).join(", ")}</p>
               )}
-              <p className="text-slate-600">Give these to the company’s IT team:</p>
-              <div><p className="mb-1 text-slate-500">Entity ID (audience)</p><Copyable value={c.sp_entity_id} label={`entity ID for ${c.name}`} /></div>
-              <div><p className="mb-1 text-slate-500">ACS URL</p><Copyable value={c.acs_url} label={`ACS URL for ${c.name}`} /></div>
-              <div><p className="mb-1 text-slate-500">Metadata URL</p><Copyable value={c.metadata_url} label={`metadata URL for ${c.name}`} /></div>
-              {c.slo_url && <div><p className="mb-1 text-slate-500">Single logout URL (HTTP-POST)</p><Copyable value={c.slo_url} label={`logout URL for ${c.name}`} /></div>}
+              <p className="text-muted">Give these to the company’s IT team:</p>
+              <div><p className="mb-1 text-subtle">Entity ID (audience)</p><Copyable value={c.sp_entity_id} label={`entity ID for ${c.name}`} /></div>
+              <div><p className="mb-1 text-subtle">ACS URL</p><Copyable value={c.acs_url} label={`ACS URL for ${c.name}`} /></div>
+              <div><p className="mb-1 text-subtle">Metadata URL</p><Copyable value={c.metadata_url} label={`metadata URL for ${c.name}`} /></div>
+              {c.slo_url && <div><p className="mb-1 text-subtle">Single logout URL (HTTP-POST)</p><Copyable value={c.slo_url} label={`logout URL for ${c.name}`} /></div>}
               {c.sp_certificate && (
                 <details>
-                  <summary className="cursor-pointer text-slate-500">SP certificate (for signed requests and encrypted assertions)</summary>
-                  <pre className="mt-1 overflow-x-auto rounded bg-slate-100 p-2 text-xs">{c.sp_certificate}</pre>
+                  <summary className="cursor-pointer text-subtle">SP certificate (for signed requests and encrypted assertions)</summary>
+                  <pre className="mt-1 overflow-x-auto rounded bg-surface-3 p-2 text-xs">{c.sp_certificate}</pre>
                 </details>
               )}
-              {c.idp_certificate_fingerprints?.map((f) => <p key={f} className="font-mono text-xs text-slate-500">IdP certificate SHA-256 {f}</p>)}
+              {c.idp_certificate_fingerprints?.map((f) => <p key={f} className="font-mono text-xs text-subtle">IdP certificate SHA-256 {f}</p>)}
               {can("providers:write") && <ScimControls conn={c} />}
             </div>
           </Card>

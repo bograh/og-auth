@@ -51,7 +51,7 @@ export function WebhooksPage() {
         description="Og-Auth calls these URLs when users, sessions or organizations change. Failed deliveries are retried for 24 hours."
         actions={can("webhooks:write") && <Button variant="primary" onClick={() => { setCreating(true); setSecret(null); }}>Add endpoint</Button>}
       />
-      <section className="rounded-lg border border-slate-200 bg-white">
+      <section className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">
         {!hooks.data ? (
           <Empty>Loading…</Empty>
         ) : hooks.data.data.length === 0 ? (
@@ -62,7 +62,7 @@ export function WebhooksPage() {
               <tr key={h.id}>
                 <td className={cell}>
                   <a href={href("webhooks", h.id)} className="font-mono text-xs underline-offset-2 hover:underline">{h.url}</a>
-                  {h.description && <span className="block text-xs text-slate-500">{h.description}</span>}
+                  {h.description && <span className="block text-xs text-subtle">{h.description}</span>}
                 </td>
                 <td className={`${cell} text-xs`}>{h.event_types.length ? h.event_types.join(", ") : "All events"}</td>
                 <td className={cell}>{h.enabled ? <Badge tone="green">Enabled</Badge> : <Badge>Paused</Badge>}</td>
@@ -74,7 +74,7 @@ export function WebhooksPage() {
       <Dialog title={secret ? "Copy the signing secret" : "Add webhook endpoint"} open={creating} onClose={() => setCreating(false)}>
         {secret ? (
           <>
-            <p className="mb-3 text-sm text-slate-600">Use it to verify the Og-Auth-Signature header. It is shown only once.</p>
+            <p className="mb-3 text-sm text-muted">Use it to verify the Og-Auth-Signature header. It is shown only once.</p>
             <Copyable value={secret} label="signing secret" />
             <div className="mt-5 flex justify-end"><Button variant="primary" onClick={() => setCreating(false)}>Done</Button></div>
           </>
@@ -84,7 +84,7 @@ export function WebhooksPage() {
             <TextField label="Description" value={description} onChange={(e) => setDescription(e.target.value)} />
             <fieldset className="text-sm">
               <legend className="mb-1 font-medium">Events</legend>
-              <p className="mb-2 text-slate-500">Leave all unticked to receive every event.</p>
+              <p className="mb-2 text-subtle">Leave all unticked to receive every event.</p>
               <div className="grid grid-cols-2 gap-1.5">
                 {hooks.data?.event_types.map((t) => (
                   <label key={t} className="flex items-center gap-2 font-mono text-xs">
@@ -119,7 +119,7 @@ export function WebhookDetailPage({ id }: { id: string }) {
   const h = hook.data;
   return (
     <>
-      <p className="mb-3 text-sm"><a href={href("webhooks")} className="text-slate-600 hover:underline">← Webhooks</a></p>
+      <p className="mb-3 text-sm"><a href={href("webhooks")} className="text-muted hover:underline">← Webhooks</a></p>
       <PageHeader
         title={h.url}
         description={h.description}
@@ -139,8 +139,8 @@ export function WebhookDetailPage({ id }: { id: string }) {
       {secret && (
         <div className="mb-5"><Card title="New signing secret (shown once)"><Copyable value={secret} label="signing secret" /></Card></div>
       )}
-      <section className="rounded-lg border border-slate-200 bg-white">
-        <h2 className="border-b border-slate-200 px-5 py-3 text-sm font-semibold">Recent deliveries</h2>
+      <section className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">
+        <h2 className="border-b border-line px-5 py-3 text-sm font-semibold">Recent deliveries</h2>
         {!deliveries.data ? (
           <Empty>Loading…</Empty>
         ) : deliveries.data.data.length === 0 ? (
@@ -152,8 +152,8 @@ export function WebhookDetailPage({ id }: { id: string }) {
                 <td className={`${cell} font-mono text-xs`}>{d.event_type}</td>
                 <td className={cell}><Badge tone={deliveryTone[d.status] ?? "slate"}>{d.status}</Badge></td>
                 <td className={cell}>{d.attempts}</td>
-                <td className={`${cell} text-xs text-slate-600`}>{d.last_status_code ? `HTTP ${d.last_status_code}` : ""} {d.last_error ?? ""}</td>
-                <td className={`${cell} whitespace-nowrap text-slate-600`}>{formatDate(d.created_at)}</td>
+                <td className={`${cell} text-xs text-muted`}>{d.last_status_code ? `HTTP ${d.last_status_code}` : ""} {d.last_error ?? ""}</td>
+                <td className={`${cell} whitespace-nowrap text-muted`}>{formatDate(d.created_at)}</td>
                 <td className={`${cell} text-right`}>
                   {can("webhooks:write") && <Button onClick={() => void api(`/webhooks/deliveries/${d.id}/replay`, { method: "POST" }).then(refresh)}>Replay</Button>}
                 </td>
@@ -205,7 +205,7 @@ export function TemplatesPage() {
         <nav aria-label="Templates" className="flex flex-col gap-1">
           {list.data?.data.map((t) => (
             <button key={t.kind} type="button" onClick={() => open(t)}
-              className={`rounded-md px-3 py-2 text-left text-sm ${kind === t.kind ? "bg-slate-900 text-white" : "hover:bg-slate-100"}`}>
+              className={`rounded-md px-3 py-2 text-left text-sm ${kind === t.kind ? "bg-accent-soft text-accent font-medium" : "hover:bg-surface-3"}`}>
               {t.kind.replace(/_/g, " ")}
               {t.updated_at && <span className="ml-2 text-xs opacity-70">edited</span>}
             </button>
@@ -216,7 +216,7 @@ export function TemplatesPage() {
             <TextField label="Subject" placeholder={current.default_subject} value={subject} onChange={(e) => setSubject(e.target.value)} />
             <TextArea label="Plain-text body" hint="Leave empty to keep the built-in text." value={text} onChange={setText} rows={6} />
             <TextArea label="HTML body" hint="Optional. Leave empty to use the built-in layout. Values are HTML-escaped." value={html} onChange={setHtml} rows={6} />
-            <p className="text-xs text-slate-500">Built-in text: {current.default_text}</p>
+            <p className="text-xs text-subtle">Built-in text: {current.default_text}</p>
             <ErrorNote>{(preview.isError && errorMessage(preview.error)) || (save.isError && errorMessage(save.error))}</ErrorNote>
             <div className="flex flex-wrap gap-2">
               <Button onClick={() => preview.mutate()}>Preview</Button>
@@ -226,12 +226,12 @@ export function TemplatesPage() {
                   onConfirm={() => api(`/email-templates/${current.kind}`, { method: "DELETE" }).then(() => { setSubject(""); setText(""); setHtml(""); return qc.invalidateQueries({ queryKey: ["templates"] }); })} />
               )}
             </div>
-            {save.isSuccess && <p role="status" className="text-sm text-green-700">Saved.</p>}
+            {save.isSuccess && <p role="status" className="text-sm text-success">Saved.</p>}
             {preview.data && (
               <Card title={`Preview: ${preview.data.subject}`}>
                 {preview.data.html ? (
                   // sandbox="" blocks scripts, forms and navigation in the preview.
-                  <iframe title="Email preview" sandbox="" srcDoc={preview.data.html} className="h-80 w-full rounded border border-slate-200 bg-white" />
+                  <iframe title="Email preview" sandbox="" srcDoc={preview.data.html} className="h-80 w-full rounded border border-line bg-surface" />
                 ) : (
                   <pre className="whitespace-pre-wrap text-sm">{preview.data.text}</pre>
                 )}
@@ -293,12 +293,12 @@ function OperatorProjectsDialog({ op, projects, onClose }: { op: Operator; proje
                   checked={chosen.includes(p.id)}
                   onChange={(e) => setChosen(e.target.checked ? [...chosen, p.id] : chosen.filter((x) => x !== p.id))}
                 />
-                {p.name} <span className="text-slate-500">({p.slug})</span>
+                {p.name} <span className="text-subtle">({p.slug})</span>
               </label>
             ))}
           </fieldset>
         )}
-        <p className="text-slate-500">A limited operator keeps their role in those projects, but can’t manage projects, operators or signing keys.</p>
+        <p className="text-subtle">A limited operator keeps their role in those projects, but can’t manage projects, operators or signing keys.</p>
         <ErrorNote>{save.isError && errorMessage(save.error)}</ErrorNote>
         <div className="flex justify-end gap-2">
           <Button onClick={onClose}>Cancel</Button>
@@ -328,7 +328,7 @@ export function OperatorsPage() {
     <>
       <PageHeader title="Operators" description="Who can use this dashboard. Owners manage operators; admins everything else; support can look up users and take account actions; viewers can only look. To add an operator, open the user and choose a role." />
       <ErrorNote>{error}</ErrorNote>
-      <section className="mt-3 rounded-lg border border-slate-200 bg-white">
+      <section className="mt-3 rounded-lg border border-line bg-surface">
         {!ops.data ? (
           <Empty>Loading…</Empty>
         ) : (
@@ -338,14 +338,14 @@ export function OperatorsPage() {
                 <td className={cell}><a className="hover:underline" href={href("users", o.user_id)}>{o.email}</a></td>
                 <td className={cell}>
                   <select aria-label={`Role for ${o.email}`} disabled={!can("operators:write")} value={o.role} onChange={(e) => void setRole(o.user_id, e.target.value)}
-                    className="rounded-md border border-slate-300 bg-white px-2 py-1 text-sm">
+                    className="rounded-md border border-line-strong bg-surface px-2 py-1 text-sm">
                     {["owner", "admin", "support", "viewer"].map((r) => <option key={r} value={r}>{r}</option>)}
                   </select>
                 </td>
                 <td className={cell}>
-                  {o.projects == null ? <span className="text-slate-500">All</span> : <Badge tone="amber">{projectNames(o.projects)}</Badge>}
+                  {o.projects == null ? <span className="text-subtle">All</span> : <Badge tone="amber">{projectNames(o.projects)}</Badge>}
                   {can("operators:write") && o.role !== "owner" && (
-                    <button type="button" className="ml-2 text-sm text-slate-600 underline" onClick={() => setEditing(o)} aria-label={`Change projects for ${o.email}`}>
+                    <button type="button" className="ml-2 text-sm text-muted underline" onClick={() => setEditing(o)} aria-label={`Change projects for ${o.email}`}>
                       Change
                     </button>
                   )}
@@ -389,8 +389,8 @@ export function SecurityPage() {
     <>
       <PageHeader title="Security" description="Token signing keys and the emergency kill switch." />
       <div className="flex flex-col gap-5">
-        <section className="rounded-lg border border-slate-200 bg-white">
-          <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3">
+        <section className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">
+          <div className="flex items-center justify-between border-b border-line px-5 py-3">
             <h2 className="text-sm font-semibold">Signing keys</h2>
             {can("signing_keys:rotate") && <Button onClick={() => void api("/signing-keys/rotate", { method: "POST" }).then(refresh)}>Rotate now</Button>}
           </div>
@@ -403,7 +403,7 @@ export function SecurityPage() {
                   <td className={`${cell} font-mono text-xs`}>{k.kid}</td>
                   <td className={cell}>{k.alg}</td>
                   <td className={cell}><Badge tone={k.status === "active" ? "green" : k.status === "revoked" ? "red" : "slate"}>{k.status}</Badge></td>
-                  <td className={`${cell} text-slate-600`}>{formatDate(k.created_at)}</td>
+                  <td className={`${cell} text-muted`}>{formatDate(k.created_at)}</td>
                   <td className={`${cell} text-right`}>
                     {can("signing_keys:rotate") && k.status !== "revoked" && (
                       <ConfirmButton label="Revoke" title="Revoke this key?" body="Every token it signed stops working, signing everyone in with it out. Use only if the key may be compromised." confirmLabel="Revoke key"
@@ -417,7 +417,7 @@ export function SecurityPage() {
         </section>
         {can("sessions:write") && (
           <Card title="Emergency: sign everyone out">
-            <p className="mb-3 text-sm text-slate-600">
+            <p className="mb-3 text-sm text-muted">
               Revokes every session for every user and app in {everyProject ? "every project" : projectName}, and tells strict-mode SDKs to
               reject the existing tokens. They all have to sign in again (operators too, when that includes the default project). API keys keep
               working.
@@ -429,7 +429,7 @@ export function SecurityPage() {
               </label>
             )}
             {killed !== null ? (
-              <p role="status" className="text-sm font-medium text-red-700">{killed} sessions revoked.</p>
+              <p role="status" className="text-sm font-medium text-danger">{killed} sessions revoked.</p>
             ) : (
               <div className="flex flex-wrap items-end gap-3">
                 <TextField label='Type "SIGN EVERYONE OUT" to confirm' value={confirmText} onChange={(e) => setConfirmText(e.target.value)} />
@@ -493,7 +493,7 @@ export function AuditPage() {
         <TextField label="Target ID" value={target} onChange={(e) => setTarget(e.target.value)} />
         <div className="flex flex-col gap-1 text-sm">
           <label htmlFor="audit-result" className="font-medium">Result</label>
-          <select id="audit-result" value={result} onChange={(e) => setResult(e.target.value)} className="rounded-md border border-slate-300 bg-white px-3 py-2">
+          <select id="audit-result" value={result} onChange={(e) => setResult(e.target.value)} className="rounded-md border border-line-strong bg-surface px-3 py-2">
             <option value="">Any</option>
             <option value="success">Success</option>
             <option value="failure">Failure</option>
@@ -501,7 +501,7 @@ export function AuditPage() {
           </select>
         </div>
       </div>
-      <section className="rounded-lg border border-slate-200 bg-white">
+      <section className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">
         {events.isError ? (
           <div className="p-5"><ErrorNote>{errorMessage(events.error)}</ErrorNote></div>
         ) : !events.data ? (
@@ -512,11 +512,11 @@ export function AuditPage() {
           <Table label="Audit events" head={["When", "Event", "Result", "Actor", "Target", "IP address"]}>
             {events.data.data.map((e) => (
               <tr key={e.id}>
-                <td className={`${cell} whitespace-nowrap text-slate-600`}>{formatDate(e.occurred_at)}</td>
+                <td className={`${cell} whitespace-nowrap text-muted`}>{formatDate(e.occurred_at)}</td>
                 <td className={`${cell} font-mono text-xs`}>{e.action}</td>
                 <td className={cell}><Badge tone={e.result === "success" ? "green" : e.result === "failure" ? "red" : "amber"}>{e.result}</Badge></td>
-                <td className={`${cell} text-xs`}>{e.actor_type}{e.actor_id && <span className="block font-mono text-slate-500">{e.actor_id}</span>}</td>
-                <td className={`${cell} text-xs`}>{e.target_type}{e.target_id && <span className="block font-mono text-slate-500">{e.target_id}</span>}</td>
+                <td className={`${cell} text-xs`}>{e.actor_type}{e.actor_id && <span className="block font-mono text-subtle">{e.actor_id}</span>}</td>
+                <td className={`${cell} text-xs`}>{e.target_type}{e.target_id && <span className="block font-mono text-subtle">{e.target_id}</span>}</td>
                 <td className={`${cell} font-mono text-xs`}>{e.ip ?? "—"}</td>
               </tr>
             ))}

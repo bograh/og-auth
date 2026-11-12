@@ -56,7 +56,7 @@ export function ImportUsersButton() {
       <Dialog title="Import users" open={open} onClose={close}>
         {id === null ? (
           <form className="flex flex-col gap-4 text-sm" onSubmit={(e) => { e.preventDefault(); if (file) start.mutate(file); }}>
-            <p className="text-slate-600">
+            <p className="text-muted">
               A CSV file with a header row and an <code>email</code> column, up to 100,000 users. Optional columns:{" "}
               <code>email_verified</code>, <code>display_name</code>, <code>phone</code>, <code>locale</code>, <code>created_at</code>,{" "}
               <code>password_algorithm</code> with <code>password_hash</code>, and the three metadata columns as JSON. Existing addresses
@@ -83,9 +83,9 @@ export function ImportUsersButton() {
                 </p>
                 <progress className="w-full" max={imp.total} value={imp.processed} aria-label="Import progress" />
                 <dl className="grid grid-cols-3 gap-2">
-                  <div><dt className="text-slate-500">Created</dt><dd className="text-lg font-semibold">{imp.created}</dd></div>
-                  <div><dt className="text-slate-500">Already existed</dt><dd className="text-lg font-semibold">{imp.skipped}</dd></div>
-                  <div><dt className="text-slate-500">Failed</dt><dd className="text-lg font-semibold">{imp.failed}</dd></div>
+                  <div><dt className="text-subtle">Created</dt><dd className="text-lg font-semibold">{imp.created}</dd></div>
+                  <div><dt className="text-subtle">Already existed</dt><dd className="text-lg font-semibold">{imp.skipped}</dd></div>
+                  <div><dt className="text-subtle">Failed</dt><dd className="text-lg font-semibold">{imp.failed}</dd></div>
                 </dl>
                 {imp.errors && imp.errors.length > 0 && (
                   <div className="max-h-64 overflow-y-auto">

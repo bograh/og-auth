@@ -26,17 +26,17 @@ interface AnalyticsResponse {
 }
 
 // One series per chart, so one hue (validated on the light surface).
-const SERIES = "#2a78d6";
+const SERIES = "var(--accent)";
 
 const fmt = (n: number) => n.toLocaleString();
 const dayLabel = (iso: string) => new Date(iso + "T00:00:00Z").toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
 
 function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
-    <div className="rounded-lg border border-slate-200 bg-white p-4">
-      <p className="text-sm text-slate-600">{label}</p>
-      <p className="mt-1 text-2xl font-semibold text-slate-900 tabular-nums">{value}</p>
-      {hint && <p className="mt-1 text-xs text-slate-500">{hint}</p>}
+    <div className="rounded-lg border border-line bg-surface p-4">
+      <p className="text-sm text-muted">{label}</p>
+      <p className="mt-1 text-2xl font-semibold text-fg tabular-nums">{value}</p>
+      {hint && <p className="mt-1 text-xs text-subtle">{hint}</p>}
     </div>
   );
 }
@@ -58,17 +58,17 @@ function DailyBars({ title, days, value }: { title: string; days: Day[]; value: 
   const total = days.reduce((n, d) => n + value(d), 0);
   const active = hover === null ? null : days[hover];
   return (
-    <section className="rounded-lg border border-slate-200 bg-white p-4">
+    <section className="rounded-lg border border-line bg-surface p-4">
       <div className="mb-2 flex items-baseline justify-between">
-        <h2 className="text-sm font-semibold text-slate-900">{title}</h2>
-        <p className="text-sm text-slate-600 tabular-nums" aria-live="polite">
+        <h2 className="text-sm font-semibold text-fg">{title}</h2>
+        <p className="text-sm text-muted tabular-nums" aria-live="polite">
           {active ? `${dayLabel(active.date)}: ${fmt(value(active))}` : `${fmt(total)} in ${days.length} days`}
         </p>
       </div>
       <svg viewBox={`0 0 ${width} ${height + 20}`} className="w-full" role="img" aria-label={`${title}, ${fmt(total)} over ${days.length} days`}>
-        <line x1={0} x2={width} y1={top} y2={top} stroke="#e2e8f0" strokeDasharray="2 4" />
-        <text x={width} y={top - 4} textAnchor="end" fontSize="11" fill="#64748b">{fmt(max)}</text>
-        <line x1={0} x2={width} y1={top + height - 8} y2={top + height - 8} stroke="#cbd5e1" />
+        <line x1={0} x2={width} y1={top} y2={top} stroke="var(--line)" strokeDasharray="2 4" />
+        <text x={width} y={top - 4} textAnchor="end" fontSize="11" fill="var(--subtle)">{fmt(max)}</text>
+        <line x1={0} x2={width} y1={top + height - 8} y2={top + height - 8} stroke="var(--line-strong)" />
         {days.map((d, i) => {
           const v = value(d);
           const h = v === 0 ? 0 : Math.max(2, (v / max) * (height - 16));
@@ -99,8 +99,8 @@ function DailyBars({ title, days, value }: { title: string; days: Day[]; value: 
             </g>
           );
         })}
-        <text x={0} y={height + 18} fontSize="11" fill="#64748b">{dayLabel(days[0]?.date ?? "")}</text>
-        <text x={width} y={height + 18} fontSize="11" fill="#64748b" textAnchor="end">{dayLabel(days.at(-1)?.date ?? "")}</text>
+        <text x={0} y={height + 18} fontSize="11" fill="var(--subtle)">{dayLabel(days[0]?.date ?? "")}</text>
+        <text x={width} y={height + 18} fontSize="11" fill="var(--subtle)" textAnchor="end">{dayLabel(days.at(-1)?.date ?? "")}</text>
       </svg>
     </section>
   );
@@ -110,13 +110,13 @@ function DailyBars({ title, days, value }: { title: string; days: Day[]; value: 
 function Retention({ cohorts }: { cohorts: Cohort[] }) {
   const weeks = Math.max(0, ...cohorts.map((c) => c.active.length));
   return (
-    <section className="overflow-x-auto rounded-lg border border-slate-200 bg-white p-4 text-sm">
-      <h2 className="text-sm font-semibold text-slate-900">Retention by sign-up week, all apps</h2>
-      <p className="mb-3 text-slate-600">Share of each week&apos;s new users who signed in or refreshed a session in each week after.</p>
+    <section className="overflow-x-auto rounded-lg border border-line bg-surface p-4 text-sm">
+      <h2 className="text-sm font-semibold text-fg">Retention by sign-up week, all apps</h2>
+      <p className="mb-3 text-muted">Share of each week&apos;s new users who signed in or refreshed a session in each week after.</p>
       <table className="w-full text-left tabular-nums">
         <caption className="sr-only">Weekly retention cohorts</caption>
         <thead>
-          <tr className="text-slate-600">
+          <tr className="text-muted">
             <th scope="col" className="py-1 pr-3">Week of</th>
             <th scope="col" className="pr-3">Users</th>
             {Array.from({ length: weeks }, (_, k) => (
@@ -126,7 +126,7 @@ function Retention({ cohorts }: { cohorts: Cohort[] }) {
         </thead>
         <tbody>
           {cohorts.map((c) => (
-            <tr key={c.week} className="border-t border-slate-100">
+            <tr key={c.week} className="border-t border-line-soft">
               <th scope="row" className="py-1 pr-3 font-normal">{dayLabel(c.week)}</th>
               <td className="pr-3">{fmt(c.users)}</td>
               {Array.from({ length: weeks }, (_, k) => {
@@ -137,7 +137,7 @@ function Retention({ cohorts }: { cohorts: Cohort[] }) {
                   <td key={k} className="px-0.5 py-0.5">
                     <span
                       className="block rounded px-1 py-1 text-center"
-                      style={{ background: c.users ? `rgba(42,120,214,${0.08 + share * 0.82})` : undefined, color: share > 0.55 ? "white" : undefined }}
+                      style={{ background: c.users ? `color-mix(in oklab, var(--accent) ${Math.round(8 + share * 82)}%, transparent)` : undefined, color: share > 0.55 ? "var(--accent-fg)" : undefined }}
                       title={`${fmt(n)} of ${fmt(c.users)}`}
                     >
                       {c.users ? `${Math.round(share * 100)}%` : "–"}
@@ -176,14 +176,14 @@ export function AnalyticsPage() {
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <label className="text-sm">
           <span className="sr-only">App</span>
-          <select aria-label="App" value={app} onChange={(e) => setApp(e.target.value)} className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm">
+          <select aria-label="App" value={app} onChange={(e) => setApp(e.target.value)} className="rounded-md border border-line-strong bg-surface px-3 py-1.5 text-sm">
             <option value="">All apps</option>
             {apps.data?.data.filter((a) => a.type !== "m2m").map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
           </select>
         </label>
         <label className="text-sm">
           <span className="sr-only">Time zone</span>
-          <select aria-label="Time zone" value={tz} onChange={(e) => setTz(e.target.value)} className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm">
+          <select aria-label="Time zone" value={tz} onChange={(e) => setTz(e.target.value)} className="rounded-md border border-line-strong bg-surface px-3 py-1.5 text-sm">
             {[...new Set([localZone, "UTC"])].map((z) => <option key={z} value={z}>{z}</option>)}
           </select>
         </label>
@@ -195,7 +195,7 @@ export function AnalyticsPage() {
             type="button"
             aria-pressed={days === n}
             onClick={() => setDays(n)}
-            className="rounded-md border border-slate-300 px-3 py-1.5 text-sm aria-pressed:border-slate-900 aria-pressed:bg-slate-900 aria-pressed:text-white"
+            className="rounded-md border border-line-strong px-3 py-1.5 text-sm aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-accent"
           >
             {n} days
           </button>
@@ -219,14 +219,14 @@ export function AnalyticsPage() {
           <DailyBars title="Sign-ins" days={q.data.days} value={(d) => d.sign_ins} />
           <DailyBars title="Failed sign-ins" days={q.data.days} value={(d) => d.failed_sign_ins} />
           <DailyBars title="Sign-ups" days={q.data.days} value={(d) => d.sign_ups} />
-          {app && <p className="text-sm text-slate-600">Accounts created by admins, SCIM or imports belong to no app, so they show only under all apps.</p>}
+          {app && <p className="text-sm text-muted">Accounts created by admins, SCIM or imports belong to no app, so they show only under all apps.</p>}
           <Retention cohorts={q.data.cohorts} />
-          <details className="rounded-lg border border-slate-200 bg-white p-4 text-sm">
+          <details className="rounded-lg border border-line bg-surface p-4 text-sm">
             <summary className="cursor-pointer font-medium">Show as a table</summary>
             <table className="mt-3 w-full text-left tabular-nums">
               <caption className="sr-only">Daily sign-ups and sign-ins</caption>
               <thead>
-                <tr className="text-slate-600">
+                <tr className="text-muted">
                   <th scope="col" className="py-1">Day</th>
                   <th scope="col">Sign-ups</th>
                   <th scope="col">Sign-ins</th>
@@ -235,7 +235,7 @@ export function AnalyticsPage() {
               </thead>
               <tbody>
                 {q.data.days.map((d) => (
-                  <tr key={d.date} className="border-t border-slate-100">
+                  <tr key={d.date} className="border-t border-line-soft">
                     <th scope="row" className="py-1 font-normal">{dayLabel(d.date)}</th>
                     <td>{fmt(d.sign_ups)}</td>
                     <td>{fmt(d.sign_ins)}</td>

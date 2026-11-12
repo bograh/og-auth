@@ -51,7 +51,7 @@ function OptionsForm({ app, initial, onClose }: { app: App; initial: Options; on
     <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
       <div className="flex flex-col gap-1 text-sm">
         <label htmlFor="subject-type" className="font-medium">User IDs this app sees</label>
-        <select id="subject-type" value={subject} onChange={(e) => setSubject(e.target.value as Options["subject_type"])} className="rounded-md border border-slate-300 bg-white px-3 py-2">
+        <select id="subject-type" value={subject} onChange={(e) => setSubject(e.target.value as Options["subject_type"])} className="rounded-md border border-line-strong bg-surface px-3 py-2">
           <option value="public">The user’s ID (public)</option>
           <option value="pairwise">An ID only this app sees (pairwise)</option>
         </select>

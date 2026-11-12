@@ -88,7 +88,7 @@ function IssuerDetails({ v, canWrite, set }: { v: Issuer; canWrite: boolean; set
     <div className="mt-6">
       <Card title="Token issuer">
         <div className="flex max-w-xl flex-col gap-3 text-sm">
-          <p className="text-slate-600">
+          <p className="text-muted">
             {v.own_issuer
               ? "This project issues tokens under its own issuer, signed with its own keys."
               : "This project shares the deployment's issuer and signing keys; tokens are kept apart by app."}
@@ -171,9 +171,9 @@ function SettingsForm({ view }: { view: View }) {
           ))}
           {flags.map((k) => (
             <div key={k} className="flex flex-col gap-1 text-sm">
-              <label htmlFor={`setting-${k}`} className="font-medium text-slate-800">{labels[k]}</label>
+              <label htmlFor={`setting-${k}`} className="font-medium text-fg-2">{labels[k]}</label>
               <select id={`setting-${k}`} disabled={readOnly} value={form[k] ?? ""} onChange={(e) => setForm({ ...form, [k]: e.target.value })}
-                className="rounded-md border border-slate-300 bg-white px-3 py-2">
+                className="rounded-md border border-line-strong bg-surface px-3 py-2">
                 <option value="">Deployment default ({d[k] ? "on" : "off"})</option>
                 <option value="true">On</option>
                 <option value="false">Off</option>
@@ -181,16 +181,16 @@ function SettingsForm({ view }: { view: View }) {
             </div>
           ))}
           <div className="flex flex-col gap-1 text-sm">
-            <label htmlFor="setting-session_limit_policy" className="font-medium text-slate-800">{labels.session_limit_policy}</label>
+            <label htmlFor="setting-session_limit_policy" className="font-medium text-fg-2">{labels.session_limit_policy}</label>
             <select id="setting-session_limit_policy" disabled={readOnly} value={form.session_limit_policy ?? ""} onChange={(e) => setForm({ ...form, session_limit_policy: e.target.value })}
-              className="rounded-md border border-slate-300 bg-white px-3 py-2">
+              className="rounded-md border border-line-strong bg-surface px-3 py-2">
               <option value="">Deployment default (end the oldest session)</option>
               <option value="evict_oldest">End the oldest session</option>
               <option value="deny">Refuse the new sign-in</option>
             </select>
           </div>
           <ErrorNote>{save.isError && errorMessage(save.error)}</ErrorNote>
-          {save.isSuccess && <p role="status" className="text-sm text-green-700">Saved.</p>}
+          {save.isSuccess && <p role="status" className="text-sm text-success">Saved.</p>}
           {!readOnly && (
             <div>
               <Button type="submit" variant="primary" disabled={save.isPending}>Save settings</Button>

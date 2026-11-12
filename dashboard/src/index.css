@@ -1,1 +1,203 @@
+@import "@fontsource-variable/instrument-sans";
+@import "@fontsource-variable/jetbrains-mono";
 @import "tailwindcss";
+
+/*
+ * Og-Auth design tokens. Warm stone neutrals, one ember accent, and a
+ * near-black sidebar in both themes. Every colour in the UI comes from these
+ * variables, so light and dark mode are a matter of swapping values.
+ *
+ * Theme: <html data-theme="light|dark">, or the system setting when absent.
+ */
+:root {
+  color-scheme: light dark;
+  --canvas: light-dark(oklch(0.982 0.0025 80), oklch(0.158 0.005 60));
+  --surface: light-dark(oklch(1 0 0), oklch(0.192 0.006 60));
+  --surface-2: light-dark(oklch(0.972 0.003 80), oklch(0.215 0.006 60));
+  --surface-3: light-dark(oklch(0.948 0.004 80), oklch(0.252 0.007 60));
+  --line: light-dark(oklch(0.915 0.005 80), oklch(0.275 0.007 60));
+  --line-soft: light-dark(oklch(0.948 0.004 80), oklch(0.235 0.006 60));
+  --line-strong: light-dark(oklch(0.86 0.007 80), oklch(0.35 0.008 60));
+  --fg: light-dark(oklch(0.205 0.008 60), oklch(0.965 0.004 80));
+  --fg-2: light-dark(oklch(0.33 0.008 60), oklch(0.87 0.005 80));
+  --muted: light-dark(oklch(0.47 0.01 60), oklch(0.72 0.008 70));
+  --subtle: light-dark(oklch(0.57 0.01 60), oklch(0.62 0.008 70));
+  --accent: light-dark(oklch(0.63 0.195 40), oklch(0.7 0.18 42));
+  --accent-hover: light-dark(oklch(0.58 0.19 40), oklch(0.75 0.16 45));
+  --accent-soft: light-dark(oklch(0.63 0.195 40 / 0.1), oklch(0.7 0.18 42 / 0.14));
+  --accent-fg: light-dark(oklch(0.99 0.01 60), oklch(0.18 0.02 40));
+  --danger: light-dark(oklch(0.53 0.19 27), oklch(0.72 0.16 25));
+  --danger-soft: light-dark(oklch(0.96 0.025 27), oklch(0.6 0.2 27 / 0.12));
+  --danger-line: light-dark(oklch(0.86 0.07 27), oklch(0.6 0.2 27 / 0.35));
+  --success: light-dark(oklch(0.5 0.12 155), oklch(0.76 0.13 155));
+  --success-soft: light-dark(oklch(0.96 0.03 155), oklch(0.6 0.13 155 / 0.12));
+  --success-line: light-dark(oklch(0.86 0.07 155), oklch(0.6 0.13 155 / 0.35));
+  --warn: light-dark(oklch(0.52 0.11 70), oklch(0.8 0.12 80));
+  --warn-soft: light-dark(oklch(0.965 0.04 85), oklch(0.7 0.13 80 / 0.12));
+  --warn-line: light-dark(oklch(0.86 0.09 85), oklch(0.7 0.13 80 / 0.35));
+  --shadow-c: light-dark(oklch(0.2 0.01 60 / 0.06), oklch(0 0 0 / 0.35));
+  --shadow: 0 1px 2px var(--shadow-c), 0 1px 1px var(--shadow-c);
+  --pop-c: light-dark(oklch(0.2 0.01 60 / 0.25), oklch(0 0 0 / 0.6));
+  --pop-ring: light-dark(oklch(0.2 0.01 60 / 0.06), oklch(1 0 0 / 0.07));
+  --shadow-lg: 0 24px 48px -12px var(--pop-c), 0 0 0 1px var(--pop-ring);
+  --side: light-dark(oklch(0.175 0.006 60), oklch(0.135 0.005 60));
+  --side-2: light-dark(oklch(0.225 0.007 60), oklch(0.185 0.006 60));
+  --side-3: light-dark(oklch(0.27 0.008 60), oklch(0.23 0.007 60));
+  --side-line: light-dark(oklch(0.26 0.007 60), oklch(0.22 0.006 60));
+  --side-fg: oklch(0.95 0.004 80);
+  --side-muted: oklch(0.68 0.008 70);
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+@theme {
+  --font-sans: "Instrument Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Instrument Serif", ui-serif, Georgia, serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, "SFMono-Regular", monospace;
+
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-line: var(--line);
+  --color-line-soft: var(--line-soft);
+  --color-line-strong: var(--line-strong);
+  --color-fg: var(--fg);
+  --color-fg-2: var(--fg-2);
+  --color-muted: var(--muted);
+  --color-subtle: var(--subtle);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-fg: var(--accent-fg);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-danger-line: var(--danger-line);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-success-line: var(--success-line);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-warn-line: var(--warn-line);
+  --color-side: var(--side);
+  --color-side-2: var(--side-2);
+  --color-side-3: var(--side-3);
+  --color-side-line: var(--side-line);
+  --color-side-fg: var(--side-fg);
+  --color-side-muted: var(--side-muted);
+
+  --shadow-card: var(--shadow);
+  --shadow-pop: var(--shadow-lg);
+
+  --animate-rise: rise 0.32s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  --animate-fade: fade 0.2s ease-out both;
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
+  @keyframes drawer {
+    from {
+      transform: translateX(-100%);
+    }
+  }
+  @keyframes fade {
+    from {
+      opacity: 0;
+    }
+  }
+}
+
+@layer base {
+  html {
+    background: var(--canvas);
+    color: var(--fg);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    font-feature-settings: "ss01", "cv11";
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    background: var(--canvas);
+  }
+  ::selection {
+    background: var(--accent-soft);
+  }
+  table {
+    font-variant-numeric: tabular-nums;
+  }
+  code,
+  pre,
+  kbd {
+    font-family: var(--font-mono);
+    font-size: 0.92em;
+  }
+  :focus-visible {
+    outline-color: var(--accent);
+  }
+  /* Native selects, drawn to match the text fields. */
+  select:not([class*="appearance-none"]) {
+    appearance: none;
+    height: 2.25rem;
+    padding: 0 2rem 0 0.75rem;
+    border-radius: 0.5rem;
+    border: 1px solid var(--line-strong);
+    background: var(--surface)
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23888' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 6.5 3-3 3 3M5 9.5l3 3 3-3'/%3E%3C/svg%3E")
+      no-repeat right 0.6rem center / 14px;
+    color: var(--fg);
+    font-size: 13px;
+    box-shadow: var(--shadow);
+    cursor: pointer;
+  }
+  select:not([class*="appearance-none"]):focus-visible {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  select option {
+    background: var(--surface);
+    color: var(--fg);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+/* The SDK's prebuilt components (sign-in, user menu) in the dashboard's colours. */
+:root .ogauth-root {
+  --ogauth-color-primary: var(--accent);
+  --ogauth-color-primary-text: var(--accent-fg);
+  --ogauth-color-text: var(--fg);
+  --ogauth-color-muted: var(--muted);
+  --ogauth-color-background: var(--surface);
+  --ogauth-color-border: var(--line-strong);
+  --ogauth-color-danger: var(--danger);
+  --ogauth-color-success: var(--success);
+  --ogauth-radius: 8px;
+  --ogauth-font: var(--font-sans);
+}
+/* In the sidebar the account menu opens upwards. */
+.side-account .ogauth-menu {
+  top: auto;
+  bottom: calc(100% + 8px);
+  left: 0;
+  right: auto;
+}
+.side-account .ogauth-avatar {
+  width: 30px;
+  height: 30px;
+  font-size: 13px;
+  border-color: var(--side-3);
+}

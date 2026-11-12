@@ -5,25 +5,56 @@ import qrcode from "qrcode-generator";
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 
 import { adminApi, errorMessage } from "../api";
+import { Logo } from "../Logo";
 import { Button, Copyable, ErrorNote, TextField } from "../ui";
 
+const points = [
+  "Passwords, passkeys, social and enterprise SSO",
+  "Organizations, roles and SCIM provisioning",
+  "Tokens verified locally, revoked in seconds",
+];
+
+/** A split screen: the brand on a dark panel, the task on the right. */
 function Centered({ children }: { children: ReactNode }) {
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center gap-6 bg-slate-50 px-4 py-10">
-      <div className="text-center">
-        <p className="text-lg font-semibold text-slate-900">Og-Auth</p>
-        <p className="text-sm text-slate-600">Admin dashboard</p>
+    <div className="grid min-h-screen bg-canvas lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+      <aside className="relative hidden overflow-hidden bg-side p-10 text-side-fg lg:flex lg:flex-col">
+        <div
+          aria-hidden
+          className="absolute inset-0 opacity-[0.35] [background-image:linear-gradient(var(--side-line)_1px,transparent_1px),linear-gradient(90deg,var(--side-line)_1px,transparent_1px)] [background-size:40px_40px] [mask-image:radial-gradient(ellipse_at_30%_40%,black,transparent_75%)]"
+        />
+        <div aria-hidden className="absolute -bottom-40 -left-24 size-[28rem] rounded-full bg-accent opacity-20 blur-[120px]" />
+        <div className="relative">
+          <Logo tone="side" />
+        </div>
+        <div className="relative mt-auto max-w-sm">
+          <p className="text-[26px] leading-[1.2] font-semibold tracking-[-0.02em] text-balance">The control room for your users and their sessions.</p>
+          <ul className="mt-6 flex flex-col gap-2.5 text-[13.5px] text-side-muted">
+            {points.map((p, i) => (
+              <li key={p} className="flex animate-rise items-center gap-2.5" style={{ animationDelay: `${150 + i * 90}ms` }}>
+                <span aria-hidden className="size-1.5 rounded-full bg-accent" />
+                {p}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </aside>
+      <div className="flex flex-col items-center justify-center gap-8 px-4 py-12">
+        <div className="lg:hidden">
+          <Logo />
+        </div>
+        <div className="flex w-full animate-rise justify-center">{children}</div>
+        <p className="text-xs text-subtle">Admin dashboard</p>
       </div>
-      {children}
     </div>
   );
 }
 
 function Panel({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-7">
-      <h1 className="text-lg font-semibold text-slate-900">{title}</h1>
-      <div className="mt-3 flex flex-col gap-4 text-sm text-slate-700">{children}</div>
+    <div className="w-full max-w-md rounded-2xl border border-line bg-surface p-7 shadow-card">
+      <h1 className="text-[17px] font-semibold tracking-tight text-fg">{title}</h1>
+      <div className="mt-4 flex flex-col gap-4 text-[13.5px] leading-relaxed text-fg-2">{children}</div>
     </div>
   );
 }
@@ -36,7 +67,7 @@ function QrCode({ value }: { value: string }) {
     qr.make();
     return qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
   }, [value]);
-  return <div role="img" aria-label="QR code for your authenticator app" className="mx-auto w-44" dangerouslySetInnerHTML={{ __html: svg }} />;
+  return <div role="img" aria-label="QR code for your authenticator app" className="mx-auto w-44 rounded-lg bg-white p-2" dangerouslySetInnerHTML={{ __html: svg }} />;
 }
 
 /** SEC-15: operators must use two-step verification before the admin API opens. */
@@ -67,7 +98,7 @@ function MfaSetup({ onDone }: { onDone: () => void }) {
           Each code signs you in once if you lose your authenticator. Store them somewhere safe, like a password manager. They won’t be shown
           again.
         </p>
-        <ul className="grid grid-cols-2 gap-x-4 gap-y-1 rounded-md bg-slate-100 p-3 font-mono text-xs">
+        <ul className="grid grid-cols-2 gap-x-4 gap-y-1 rounded-md bg-surface-3 p-3 font-mono text-xs">
           {recovery.map((c) => (
             <li key={c}>{c}</li>
           ))}
@@ -105,7 +136,7 @@ function MfaSetup({ onDone }: { onDone: () => void }) {
     <Panel title="Scan with your authenticator app">
       <QrCode value={enrollment.otpauth_uri} />
       <div>
-        <p className="mb-1 text-slate-600">Can’t scan? Enter this key instead:</p>
+        <p className="mb-1 text-muted">Can’t scan? Enter this key instead:</p>
         <Copyable value={enrollment.secret} label="setup key" />
       </div>
       <form onSubmit={submit} className="flex flex-col gap-3">
@@ -156,7 +187,7 @@ export function Gate({ children }: { children: ReactNode }) {
   if (!isLoaded || (isSignedIn && access.isPending)) {
     return (
       <Centered>
-        <p role="status" className="text-sm text-slate-600">
+        <p role="status" className="text-sm text-muted">
           Loading…
         </p>
       </Centered>
@@ -194,7 +225,7 @@ export function Gate({ children }: { children: ReactNode }) {
         <Panel title="This account doesn’t have admin access">
           <p>
             You’re signed in as {user?.email}. Ask an existing operator for access, or create an operator with{" "}
-            <code className="rounded bg-slate-100 px-1 py-0.5 text-xs">og-auth admin create</code>.
+            <code className="rounded bg-surface-3 px-1 py-0.5 text-xs">og-auth admin create</code>.
           </p>
           <Button variant="primary" onClick={() => void signOut()}>
             Sign out
