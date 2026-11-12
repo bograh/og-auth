@@ -4,6 +4,23 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { LogoMark } from "../Logo";
 
 const DASHBOARD = "/dashboard/";
+const SIGN_UP = "/dashboard/#/sign-up";
+
+/** In hosted mode, people can sign up and start a workspace right away. */
+function useSelfServe() {
+  const [selfServe, setSelfServe] = useState(false);
+  useEffect(() => {
+    let live = true;
+    fetch("/v1/platform")
+      .then((r) => (r.ok ? (r.json() as Promise<{ self_serve: boolean }>) : { self_serve: false }))
+      .then((p) => live && setSelfServe(p.self_serve))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, []);
+  return selfServe;
+}
 
 /** Adds .in to every .reveal element once it scrolls into view. */
 function useReveal() {
@@ -200,6 +217,8 @@ function Code() {
 
 export function Landing() {
   useReveal();
+  const selfServe = useSelfServe();
+  const start = selfServe ? SIGN_UP : DASHBOARD;
   return (
     <div className="landing min-h-screen overflow-x-clip bg-canvas text-fg">
       <header className="sticky top-0 z-30 border-b border-line/60 bg-canvas/75 backdrop-blur-md">
@@ -218,10 +237,10 @@ export function Landing() {
               Sign in
             </a>
             <a
-              href={DASHBOARD}
+              href={start}
               className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-fg px-3.5 font-medium text-canvas transition-transform hover:-translate-y-px"
             >
-              Get started <ArrowRight className="size-4" />
+              {selfServe ? "Sign up" : "Get started"} <ArrowRight className="size-4" />
             </a>
           </nav>
         </div>
@@ -246,10 +265,10 @@ export function Landing() {
               </p>
               <div className="animate-rise mt-9 flex flex-wrap items-center gap-3 [animation-delay:240ms]">
                 <a
-                  href={DASHBOARD}
+                  href={start}
                   className="inline-flex h-11 items-center gap-2 rounded-xl bg-accent px-5 text-[15px] font-medium text-accent-fg shadow-[0_8px_24px_-8px_var(--accent)] transition-[transform,background-color] hover:-translate-y-0.5 hover:bg-accent-hover"
                 >
-                  Open the dashboard <ArrowRight className="size-4" />
+                  {selfServe ? "Start for free" : "Open the dashboard"} <ArrowRight className="size-4" />
                 </a>
                 <a
                   href="#developers"
@@ -343,10 +362,12 @@ export function Landing() {
               Ship sign-in today. <em className="text-accent">Keep</em> it for good.
             </h2>
             <p className="mx-auto mt-5 max-w-xl text-[16px] leading-relaxed text-side-muted">
-              Run it on your own infrastructure, with your data in your database, or start in the dashboard right now.
+              {selfServe
+                ? "Create a workspace in a minute, with production and development environments from the start. Or run it on your own infrastructure."
+                : "Run it on your own infrastructure, with your data in your database, or start in the dashboard right now."}
             </p>
             <a
-              href={DASHBOARD}
+              href={start}
               className="mt-9 inline-flex h-11 items-center gap-2 rounded-xl bg-accent px-5 text-[15px] font-medium text-accent-fg transition-[transform,background-color] hover:-translate-y-0.5 hover:bg-accent-hover"
             >
               Get started <ArrowRight className="size-4" />
