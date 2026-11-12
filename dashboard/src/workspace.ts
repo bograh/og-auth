@@ -11,6 +11,8 @@ export interface Workspace {
   name: string;
   plan: "free" | "pro" | "enterprise";
   created_at: string;
+  /** Set while the deployment's operators have suspended it. */
+  suspended_at?: string | null;
 }
 export interface MyWorkspace extends Workspace {
   role: WorkspaceRole;

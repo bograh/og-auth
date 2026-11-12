@@ -32,8 +32,10 @@ export function ScopeProvider({ children }: { children: ReactNode }) {
         return await api<Me>("/me");
       } catch (err) {
         // A project remembered from another account, or deleted since: go
-        // back to where this account lands by default.
-        if (project && err instanceof OgAuthError && (err.code === "project_forbidden" || err.code === "project_not_found")) {
+        // back to where this account lands by default. So does a project in
+        // a suspended workspace: members land in an active one if they have
+        // one.
+        if (project && err instanceof OgAuthError && (err.code === "project_forbidden" || err.code === "project_not_found" || err.code === "workspace_suspended")) {
           setProject("");
         }
         throw err;

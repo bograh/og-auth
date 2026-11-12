@@ -7,6 +7,7 @@ import {
   Fingerprint,
   FolderKanban,
   KeyRound,
+  LayoutDashboard,
   Mail,
   Menu,
   Monitor,
@@ -19,6 +20,7 @@ import {
   ShieldCheck,
   Sun,
   UserCog,
+  UserSearch,
   Users,
   UsersRound,
   Webhook,
@@ -38,7 +40,8 @@ import { SsoPage } from "./pages/Sso";
 import { AnalyticsPage } from "./pages/Analytics";
 import { IntegrationsPage } from "./pages/Integrations";
 import { UserDetailPage, UsersPage } from "./pages/Users";
-import { WorkspacePage, WorkspacesPage } from "./pages/Workspace";
+import { AccountsPage, ConsoleWorkspacePage, ConsoleWorkspacesPage, PlatformOverviewPage } from "./pages/Console";
+import { WorkspacePage } from "./pages/Workspace";
 import { href, useRoute } from "./router";
 import { ScopeProvider, useCan, useMe } from "./scopes";
 import { useTheme, type Theme } from "./theme";
@@ -53,6 +56,15 @@ interface NavItem {
 
 // Each page is shown only to operators who can read what it shows.
 const sections: { title: string; items: NavItem[] }[] = [
+  {
+    // The deployment's own console (hosted mode): its customers.
+    title: "Platform",
+    items: [
+      { route: "platform", label: "Overview", scope: "@deployment", icon: LayoutDashboard },
+      { route: "workspaces", label: "Workspaces", scope: "@deployment", icon: Boxes },
+      { route: "accounts", label: "Accounts", scope: "@deployment", icon: UserSearch },
+    ],
+  },
   {
     title: "Users",
     items: [
@@ -92,10 +104,9 @@ const sections: { title: string; items: NavItem[] }[] = [
     items: [
       { route: "settings", label: "Settings", scope: "apps:read", icon: Settings },
       // Not scopes: owners and admins (of the deployment or the workspace)
-      // manage projects; workspaces are for the deployment's own operators.
+      // manage projects.
       { route: "projects", label: "Projects", scope: "@manage-projects", icon: FolderKanban },
       { route: "workspace", label: "Members & plan", scope: "@workspace", icon: UsersRound },
-      { route: "workspaces", label: "Workspaces", scope: "@deployment", icon: Boxes },
     ],
   },
 ];
@@ -136,8 +147,12 @@ function Page({ route }: { route: string[] }) {
       return <ProjectsPage />;
     case "workspace":
       return <WorkspacePage />;
+    case "platform":
+      return <PlatformOverviewPage />;
     case "workspaces":
-      return <WorkspacesPage />;
+      return route[1] ? <ConsoleWorkspacePage key={route[1]} id={route[1]} /> : <ConsoleWorkspacesPage />;
+    case "accounts":
+      return <AccountsPage />;
     default:
       return (
         <p className="text-sm text-muted">
@@ -162,6 +177,8 @@ function Nav({ current, onNavigate }: { current: string; onNavigate: () => void 
       case "@workspace":
         return !!me?.workspace;
       case "@deployment":
+        // Unrestricted owners and admins (can_manage_projects is false for
+        // operators limited to projects); the server checks it too.
         return selfServe && (me?.can_manage_projects ?? false) && !me?.workspace;
       case "@operators":
         return can("users:read") && !me?.workspace;
