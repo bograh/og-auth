@@ -42,7 +42,8 @@ ORDER BY w.created_at;
 
 -- name: ListUserWorkspaceProjects :many
 -- Every project in the user's workspaces, for the admin principal.
-SELECT p.id, p.workspace_id, m.role FROM workspace_members m JOIN projects p ON p.workspace_id = m.workspace_id
+SELECT p.id, p.workspace_id, m.role, (w.suspended_at IS NOT NULL)::bool AS suspended
+FROM workspace_members m JOIN projects p ON p.workspace_id = m.workspace_id JOIN workspaces w ON w.id = m.workspace_id
 WHERE m.user_id = @user_id
 ORDER BY p.created_at, p.environment DESC, p.id;
 

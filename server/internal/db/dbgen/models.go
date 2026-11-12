@@ -466,13 +466,15 @@ type WebhookEndpoint struct {
 }
 
 type Workspace struct {
-	ID        uuid.UUID
-	Slug      string
-	Name      string
-	Plan      string
-	CreatedBy *uuid.UUID
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	ID              uuid.UUID
+	Slug            string
+	Name            string
+	Plan            string
+	CreatedBy       *uuid.UUID
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	SuspendedAt     *time.Time
+	SuspendedReason *string
 }
 
 type WorkspaceInvite struct {

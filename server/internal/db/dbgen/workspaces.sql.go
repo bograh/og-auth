@@ -135,7 +135,7 @@ func (q *Queries) CountWorkspacesCreatedBy(ctx context.Context, userID *uuid.UUI
 const createWorkspace = `-- name: CreateWorkspace :one
 INSERT INTO workspaces (id, slug, name, plan, created_by, created_at, updated_at)
 VALUES ($1, $2, $3, 'free', $4, $5, $5)
-RETURNING id, slug, name, plan, created_by, created_at, updated_at
+RETURNING id, slug, name, plan, created_by, created_at, updated_at, suspended_at, suspended_reason
 `
 
 type CreateWorkspaceParams struct {
@@ -163,6 +163,8 @@ func (q *Queries) CreateWorkspace(ctx context.Context, arg CreateWorkspaceParams
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SuspendedAt,
+		&i.SuspendedReason,
 	)
 	return i, err
 }
@@ -296,7 +298,7 @@ func (q *Queries) GetDevelopmentProject(ctx context.Context, productionID *uuid.
 }
 
 const getWorkspace = `-- name: GetWorkspace :one
-SELECT id, slug, name, plan, created_by, created_at, updated_at FROM workspaces WHERE id = $1
+SELECT id, slug, name, plan, created_by, created_at, updated_at, suspended_at, suspended_reason FROM workspaces WHERE id = $1
 `
 
 func (q *Queries) GetWorkspace(ctx context.Context, id uuid.UUID) (Workspace, error) {
@@ -310,6 +312,8 @@ func (q *Queries) GetWorkspace(ctx context.Context, id uuid.UUID) (Workspace, er
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SuspendedAt,
+		&i.SuspendedReason,
 	)
 	return i, err
 }
@@ -357,7 +361,8 @@ func (q *Queries) GetWorkspaceMemberForUpdate(ctx context.Context, arg GetWorksp
 }
 
 const listUserWorkspaceProjects = `-- name: ListUserWorkspaceProjects :many
-SELECT p.id, p.workspace_id, m.role FROM workspace_members m JOIN projects p ON p.workspace_id = m.workspace_id
+SELECT p.id, p.workspace_id, m.role, (w.suspended_at IS NOT NULL)::bool AS suspended
+FROM workspace_members m JOIN projects p ON p.workspace_id = m.workspace_id JOIN workspaces w ON w.id = m.workspace_id
 WHERE m.user_id = $1
 ORDER BY p.created_at, p.environment DESC, p.id
 `
@@ -366,6 +371,7 @@ type ListUserWorkspaceProjectsRow struct {
 	ID          uuid.UUID
 	WorkspaceID *uuid.UUID
 	Role        string
+	Suspended   bool
 }
 
 // Every project in the user's workspaces, for the admin principal.
@@ -378,7 +384,12 @@ func (q *Queries) ListUserWorkspaceProjects(ctx context.Context, userID uuid.UUI
 	items := []ListUserWorkspaceProjectsRow{}
 	for rows.Next() {
 		var i ListUserWorkspaceProjectsRow
-		if err := rows.Scan(&i.ID, &i.WorkspaceID, &i.Role); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.Role,
+			&i.Suspended,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -390,20 +401,22 @@ func (q *Queries) ListUserWorkspaceProjects(ctx context.Context, userID uuid.UUI
 }
 
 const listUserWorkspaces = `-- name: ListUserWorkspaces :many
-SELECT w.id, w.slug, w.name, w.plan, w.created_by, w.created_at, w.updated_at, m.role FROM workspace_members m JOIN workspaces w ON w.id = m.workspace_id
+SELECT w.id, w.slug, w.name, w.plan, w.created_by, w.created_at, w.updated_at, w.suspended_at, w.suspended_reason, m.role FROM workspace_members m JOIN workspaces w ON w.id = m.workspace_id
 WHERE m.user_id = $1
 ORDER BY w.created_at
 `
 
 type ListUserWorkspacesRow struct {
-	ID        uuid.UUID
-	Slug      string
-	Name      string
-	Plan      string
-	CreatedBy *uuid.UUID
-	CreatedAt time.Time
-	UpdatedAt time.Time
-	Role      string
+	ID              uuid.UUID
+	Slug            string
+	Name            string
+	Plan            string
+	CreatedBy       *uuid.UUID
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	SuspendedAt     *time.Time
+	SuspendedReason *string
+	Role            string
 }
 
 // The workspaces a user belongs to, with their role.
@@ -424,6 +437,8 @@ func (q *Queries) ListUserWorkspaces(ctx context.Context, userID uuid.UUID) ([]L
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.SuspendedAt,
+			&i.SuspendedReason,
 			&i.Role,
 		); err != nil {
 			return nil, err
@@ -562,7 +577,7 @@ func (q *Queries) ListWorkspaceProjects(ctx context.Context, workspaceID *uuid.U
 }
 
 const listWorkspaces = `-- name: ListWorkspaces :many
-SELECT w.id, w.slug, w.name, w.plan, w.created_by, w.created_at, w.updated_at,
+SELECT w.id, w.slug, w.name, w.plan, w.created_by, w.created_at, w.updated_at, w.suspended_at, w.suspended_reason,
        (SELECT count(*) FROM workspace_members m WHERE m.workspace_id = w.id)::int AS members,
        (SELECT count(*) FROM projects p WHERE p.workspace_id = w.id AND p.environment = 'production')::int AS projects
 FROM workspaces w
@@ -571,15 +586,17 @@ LIMIT 500
 `
 
 type ListWorkspacesRow struct {
-	ID        uuid.UUID
-	Slug      string
-	Name      string
-	Plan      string
-	CreatedBy *uuid.UUID
-	CreatedAt time.Time
-	UpdatedAt time.Time
-	Members   int32
-	Projects  int32
+	ID              uuid.UUID
+	Slug            string
+	Name            string
+	Plan            string
+	CreatedBy       *uuid.UUID
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	SuspendedAt     *time.Time
+	SuspendedReason *string
+	Members         int32
+	Projects        int32
 }
 
 func (q *Queries) ListWorkspaces(ctx context.Context) ([]ListWorkspacesRow, error) {
@@ -599,6 +616,8 @@ func (q *Queries) ListWorkspaces(ctx context.Context) ([]ListWorkspacesRow, erro
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.SuspendedAt,
+			&i.SuspendedReason,
 			&i.Members,
 			&i.Projects,
 		); err != nil {
@@ -613,7 +632,7 @@ func (q *Queries) ListWorkspaces(ctx context.Context) ([]ListWorkspacesRow, erro
 }
 
 const lockWorkspace = `-- name: LockWorkspace :one
-SELECT id, slug, name, plan, created_by, created_at, updated_at FROM workspaces WHERE id = $1 FOR UPDATE
+SELECT id, slug, name, plan, created_by, created_at, updated_at, suspended_at, suspended_reason FROM workspaces WHERE id = $1 FOR UPDATE
 `
 
 // Serializes changes that are checked against the plan (projects, seats).
@@ -628,6 +647,8 @@ func (q *Queries) LockWorkspace(ctx context.Context, id uuid.UUID) (Workspace, e
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SuspendedAt,
+		&i.SuspendedReason,
 	)
 	return i, err
 }
@@ -688,7 +709,7 @@ func (q *Queries) RemoveWorkspaceMember(ctx context.Context, arg RemoveWorkspace
 }
 
 const renameWorkspace = `-- name: RenameWorkspace :one
-UPDATE workspaces SET name = $1, updated_at = $2 WHERE id = $3 RETURNING id, slug, name, plan, created_by, created_at, updated_at
+UPDATE workspaces SET name = $1, updated_at = $2 WHERE id = $3 RETURNING id, slug, name, plan, created_by, created_at, updated_at, suspended_at, suspended_reason
 `
 
 type RenameWorkspaceParams struct {
@@ -708,6 +729,8 @@ func (q *Queries) RenameWorkspace(ctx context.Context, arg RenameWorkspaceParams
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SuspendedAt,
+		&i.SuspendedReason,
 	)
 	return i, err
 }
@@ -728,7 +751,7 @@ func (q *Queries) SetWorkspaceMemberRole(ctx context.Context, arg SetWorkspaceMe
 }
 
 const setWorkspacePlan = `-- name: SetWorkspacePlan :one
-UPDATE workspaces SET plan = $1, updated_at = $2 WHERE id = $3 RETURNING id, slug, name, plan, created_by, created_at, updated_at
+UPDATE workspaces SET plan = $1, updated_at = $2 WHERE id = $3 RETURNING id, slug, name, plan, created_by, created_at, updated_at, suspended_at, suspended_reason
 `
 
 type SetWorkspacePlanParams struct {
@@ -748,6 +771,8 @@ func (q *Queries) SetWorkspacePlan(ctx context.Context, arg SetWorkspacePlanPara
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.SuspendedAt,
+		&i.SuspendedReason,
 	)
 	return i, err
 }
