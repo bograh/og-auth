@@ -22,15 +22,6 @@ Severity:
 - **Next steps:** Engage an external tester against a staging deployment
   built from the v1.0 release candidate. Fix and retest findings before GA.
 
-### GAP-016: No documentation site
-
-- **Severity:** Low
-- **PRD:** §5 (Docusaurus or Mintlify-style site).
-- **Status:** The documentation is Markdown in `docs/`, readable on GitHub.
-  The API reference is the OpenAPI file.
-- **Next steps:** Build a Docusaurus site from `docs/`, with the API
-  reference rendered from `api/openapi.yaml`, and deploy it from CI.
-
 ### GAP-018: Performance targets not confirmed
 
 - **Severity:** Medium
@@ -68,6 +59,21 @@ Severity:
      which cost 10x the Linux rate on private repositories.
 
 ## Closed
+
+### GAP-016: No documentation site
+
+Closed. `website/` is a Docusaurus site built straight from `docs/`, with
+the API reference rendered from `api/openapi.yaml` by Redocly (`make docs`
+builds it). Links in the docs that point elsewhere in the repo go to
+GitHub, and the build fails on any broken link or anchor. The `docs`
+workflow builds the site on every change to the docs, the site or the API
+spec, and deploys it to GitHub Pages when the repository variable
+`DOCS_DEPLOY` is `true`.
+
+The site resolves only packages published at least two weeks ago and
+overrides three Docusaurus build dependencies to patched releases. One low
+advisory remains (deepmerge, through the SVG loader, with no fix yet); it
+touches only the build, not the published pages.
 
 ### GAP-028: Milestone 3 follow-ups (hooks, limits, codes, analytics, streaming)
 
