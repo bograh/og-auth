@@ -74,7 +74,6 @@ Severity:
      refusing new users at the limit.
   2. Plans (limits and their Stripe prices) defined in configuration
      rather than in code.
-  3. Deleting a workspace (today an operator deletes its projects).
 
 ### GAP-033: No admin portal for customers' IT admins
 
@@ -96,6 +95,27 @@ Severity:
 - **Next steps:** Shared OAuth credentials for social sign-in in
   development, emails delivered only to workspace members, and relaxed
   origin rules for `localhost`.
+
+### GAP-035: Platform console follow-ups
+
+- **Severity:** Low
+- **PRD:** not in the PRD; the operators' console for hosted mode.
+- **Status:** The console ([platform-console.md](platform-console.md))
+  shows an overview, every workspace with its detail, and account search;
+  operators change plans, suspend and delete workspaces. Some edges remain.
+- **Next steps:**
+  1. A suspension stops sign-ins and refreshes at once, but access tokens
+     already issued stay valid until they expire (10 minutes by default)
+     for SDKs that verify locally; other nodes see it within 5 seconds.
+     Strict-mode SDKs could hear of it through the revocation feed.
+  2. Paging beyond 500 workspaces and 50 accounts, and an index for
+     email-prefix search across dashboard accounts.
+  3. Members of a suspended workspace can neither see the reason nor
+     leave it.
+  4. An end-to-end test for suspension at the OIDC `authorize` and
+     `/oauth2/token` endpoints (the checks are in place).
+  5. Deleting a workspace doesn't cancel its Stripe subscription; cancel it
+     in Stripe first.
 
 ## Closed
 

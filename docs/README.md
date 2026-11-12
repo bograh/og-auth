@@ -25,6 +25,8 @@ publish it to GitHub Pages.
 | [Hooks](hooks.md) | pre_sign_up and pre_token callouts; session limits |
 | [Audit streaming](audit-streaming.md) | The audit log to a SIEM, over HTTP or into S3 |
 | [Hosted mode](saas.md) | Running Og-Auth as a service: sign-up, workspaces, environments, plans |
+| [Billing](billing.md) | Stripe subscriptions for hosted mode |
+| [Platform console](platform-console.md) | The operators' view of every customer workspace |
 | [Kubernetes](kubernetes.md) | The Helm chart |
 | [Operations](operations.md) | Operator roles, account actions, emergencies, metrics, import/export |
 | [Performance](performance.md) | Load tests and what they have shown |
