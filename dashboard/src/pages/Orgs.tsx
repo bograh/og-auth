@@ -45,7 +45,7 @@ function useRoles() {
 function RoleSelect({ value, onChange, id }: { value: string; onChange: (v: string) => void; id: string }) {
   const roles = useRoles();
   return (
-    <select id={id} required value={value} onChange={(e) => onChange(e.target.value)} className="rounded-md border border-line-strong bg-surface px-3 py-2 text-sm">
+    <select id={id} required value={value} onChange={(e) => onChange(e.target.value)}>
       <option value="">Choose a role…</option>
       {roles.data?.data.map((r) => (
         <option key={r.id} value={r.key}>
@@ -217,7 +217,7 @@ export function OrgDetailPage({ id }: { id: string }) {
               </div>
               <div className="flex flex-col gap-1 text-sm">
                 <label htmlFor="invite-app" className="font-medium">Link opens</label>
-                <select id="invite-app" required value={inviteApp} onChange={(e) => setInviteApp(e.target.value)} className="rounded-md border border-line-strong bg-surface px-3 py-2">
+                <select id="invite-app" required value={inviteApp} onChange={(e) => setInviteApp(e.target.value)}>
                   <option value="">Choose an app…</option>
                   {apps.data?.data.filter((a) => a.type !== "m2m").map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
                 </select>

@@ -172,8 +172,7 @@ function SettingsForm({ view }: { view: View }) {
           {flags.map((k) => (
             <div key={k} className="flex flex-col gap-1 text-sm">
               <label htmlFor={`setting-${k}`} className="font-medium text-fg-2">{labels[k]}</label>
-              <select id={`setting-${k}`} disabled={readOnly} value={form[k] ?? ""} onChange={(e) => setForm({ ...form, [k]: e.target.value })}
-                className="rounded-md border border-line-strong bg-surface px-3 py-2">
+              <select id={`setting-${k}`} disabled={readOnly} value={form[k] ?? ""} onChange={(e) => setForm({ ...form, [k]: e.target.value })}>
                 <option value="">Deployment default ({d[k] ? "on" : "off"})</option>
                 <option value="true">On</option>
                 <option value="false">Off</option>
@@ -182,8 +181,7 @@ function SettingsForm({ view }: { view: View }) {
           ))}
           <div className="flex flex-col gap-1 text-sm">
             <label htmlFor="setting-session_limit_policy" className="font-medium text-fg-2">{labels.session_limit_policy}</label>
-            <select id="setting-session_limit_policy" disabled={readOnly} value={form.session_limit_policy ?? ""} onChange={(e) => setForm({ ...form, session_limit_policy: e.target.value })}
-              className="rounded-md border border-line-strong bg-surface px-3 py-2">
+            <select id="setting-session_limit_policy" disabled={readOnly} value={form.session_limit_policy ?? ""} onChange={(e) => setForm({ ...form, session_limit_policy: e.target.value })}>
               <option value="">Deployment default (end the oldest session)</option>
               <option value="evict_oldest">End the oldest session</option>
               <option value="deny">Refuse the new sign-in</option>

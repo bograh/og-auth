@@ -176,14 +176,14 @@ export function AnalyticsPage() {
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <label className="text-sm">
           <span className="sr-only">App</span>
-          <select aria-label="App" value={app} onChange={(e) => setApp(e.target.value)} className="rounded-md border border-line-strong bg-surface px-3 py-1.5 text-sm">
+          <select aria-label="App" value={app} onChange={(e) => setApp(e.target.value)}>
             <option value="">All apps</option>
             {apps.data?.data.filter((a) => a.type !== "m2m").map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
           </select>
         </label>
         <label className="text-sm">
           <span className="sr-only">Time zone</span>
-          <select aria-label="Time zone" value={tz} onChange={(e) => setTz(e.target.value)} className="rounded-md border border-line-strong bg-surface px-3 py-1.5 text-sm">
+          <select aria-label="Time zone" value={tz} onChange={(e) => setTz(e.target.value)}>
             {[...new Set([localZone, "UTC"])].map((z) => <option key={z} value={z}>{z}</option>)}
           </select>
         </label>

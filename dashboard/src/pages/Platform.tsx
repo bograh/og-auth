@@ -337,8 +337,7 @@ export function OperatorsPage() {
               <tr key={o.user_id}>
                 <td className={cell}><a className="hover:underline" href={href("users", o.user_id)}>{o.email}</a></td>
                 <td className={cell}>
-                  <select aria-label={`Role for ${o.email}`} disabled={!can("operators:write")} value={o.role} onChange={(e) => void setRole(o.user_id, e.target.value)}
-                    className="rounded-md border border-line-strong bg-surface px-2 py-1 text-sm">
+                  <select aria-label={`Role for ${o.email}`} disabled={!can("operators:write")} value={o.role} onChange={(e) => void setRole(o.user_id, e.target.value)}>
                     {["owner", "admin", "support", "viewer"].map((r) => <option key={r} value={r}>{r}</option>)}
                   </select>
                 </td>
@@ -493,7 +492,7 @@ export function AuditPage() {
         <TextField label="Target ID" value={target} onChange={(e) => setTarget(e.target.value)} />
         <div className="flex flex-col gap-1 text-sm">
           <label htmlFor="audit-result" className="font-medium">Result</label>
-          <select id="audit-result" value={result} onChange={(e) => setResult(e.target.value)} className="rounded-md border border-line-strong bg-surface px-3 py-2">
+          <select id="audit-result" value={result} onChange={(e) => setResult(e.target.value)}>
             <option value="">Any</option>
             <option value="success">Success</option>
             <option value="failure">Failure</option>

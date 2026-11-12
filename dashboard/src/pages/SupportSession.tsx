@@ -100,7 +100,7 @@ export function SupportSessionButton({ userId, email }: { userId: string; email:
             <p className="text-sm text-muted">You act as this user in one app, for a limited time. The reason is recorded in the audit log.</p>
             <div className="flex flex-col gap-1 text-sm">
               <label htmlFor="support-app" className="font-medium">App</label>
-              <select id="support-app" required value={appId} onChange={(e) => chooseApp(e.target.value)} className="rounded-md border border-line-strong bg-surface px-3 py-2">
+              <select id="support-app" required value={appId} onChange={(e) => chooseApp(e.target.value)}>
                 <option value="">Choose an app…</option>
                 {apps.data?.data.filter((a) => a.type !== "m2m" && a.type !== "oidc").map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
               </select>
@@ -108,7 +108,7 @@ export function SupportSessionButton({ userId, email }: { userId: string; email:
             {app && browserApp(app) && app.redirect_uris.length > 0 && (
               <div className="flex flex-col gap-1 text-sm">
                 <label htmlFor="support-redirect" className="font-medium">Open at</label>
-                <select id="support-redirect" value={redirect} onChange={(e) => setRedirect(e.target.value)} className="rounded-md border border-line-strong bg-surface px-3 py-2">
+                <select id="support-redirect" value={redirect} onChange={(e) => setRedirect(e.target.value)}>
                   {app.redirect_uris.map((u) => <option key={u} value={u}>{u}</option>)}
                 </select>
               </div>

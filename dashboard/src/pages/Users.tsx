@@ -119,7 +119,6 @@ export function UsersPage() {
             id="status-filter"
             value={status}
             onChange={(e) => setStatus(e.target.value)}
-            className="rounded-md border border-line-strong bg-surface px-3 py-2"
           >
             <option value="">All except deleted</option>
             {["active", "unverified", "locked", "disabled", "deleted"].map((s) => (
@@ -191,7 +190,7 @@ function ForceResetButton({ userId, email, onDone }: { userId: string; email: st
           <p className="text-sm text-muted">Their password stops working, they're signed out everywhere, and they get an email with a reset link valid for 24 hours.</p>
           <div className="flex flex-col gap-1 text-sm">
             <label htmlFor="reset-app" className="font-medium">The link opens</label>
-            <select id="reset-app" required value={appId} onChange={(e) => setAppId(e.target.value)} className="rounded-md border border-line-strong bg-surface px-3 py-2">
+            <select id="reset-app" required value={appId} onChange={(e) => setAppId(e.target.value)}>
               <option value="">Choose an app…</option>
               {apps.data?.data.filter((a) => a.type !== "m2m").map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
             </select>
@@ -239,7 +238,7 @@ function AccessCard({ userId, adminRole }: { userId: string; adminRole?: string 
           )}
           {can("roles:write") && (
             <form className="mt-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); void api(`/users/${userId}/roles`, { body: { role: grant } }).then(() => { setGrant(""); return refresh(); }); }}>
-              <select aria-label="Role to grant" value={grant} onChange={(e) => setGrant(e.target.value)} className="rounded-md border border-line-strong bg-surface px-2 py-1">
+              <select aria-label="Role to grant" value={grant} onChange={(e) => setGrant(e.target.value)}>
                 <option value="">Grant a role…</option>
                 {allRoles.data?.data.map((r) => <option key={r.key} value={r.key}>{r.name}</option>)}
               </select>
@@ -250,8 +249,7 @@ function AccessCard({ userId, adminRole }: { userId: string; adminRole?: string 
         {can("operators:write") && (
           <div>
             <label htmlFor="operator-role" className="mb-1 block font-medium">Dashboard access</label>
-            <select id="operator-role" value={adminRole ?? ""} onChange={(e) => void api(`/operators/${userId}`, { method: "PUT", body: { role: e.target.value || null } }).then(refresh)}
-              className="rounded-md border border-line-strong bg-surface px-2 py-1">
+            <select id="operator-role" value={adminRole ?? ""} onChange={(e) => void api(`/operators/${userId}`, { method: "PUT", body: { role: e.target.value || null } }).then(refresh)}>
               <option value="">None</option>
               {["viewer", "support", "admin", "owner"].map((r) => <option key={r} value={r}>{r}</option>)}
             </select>

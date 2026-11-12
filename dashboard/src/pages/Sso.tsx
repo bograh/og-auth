@@ -110,8 +110,7 @@ function ConnectionDialog({ conn, onClose }: { conn: Connection | null; onClose:
         </label>
         <div className="flex flex-col gap-1 text-sm">
           <label htmlFor="sso-idp-app" className="font-medium text-fg-2">Sign-in started at the IdP (IdP-initiated)</label>
-          <select id="sso-idp-app" value={idpApp} onChange={(e) => { setIdpApp(e.target.value); setIdpRedirect(browserApps.find((a) => a.id === e.target.value)?.redirect_uris[0] ?? ""); }}
-            className="rounded-md border border-line-strong bg-surface px-3 py-2">
+          <select id="sso-idp-app" value={idpApp} onChange={(e) => { setIdpApp(e.target.value); setIdpRedirect(browserApps.find((a) => a.id === e.target.value)?.redirect_uris[0] ?? ""); }}>
             <option value="">Refused</option>
             {browserApps.map((a) => <option key={a.id} value={a.id}>Into {a.name}</option>)}
           </select>
@@ -119,7 +118,7 @@ function ConnectionDialog({ conn, onClose }: { conn: Connection | null; onClose:
         {chosenApp && (
           <div className="flex flex-col gap-1 text-sm">
             <label htmlFor="sso-idp-redirect" className="font-medium text-fg-2">Landing page</label>
-            <select id="sso-idp-redirect" value={idpRedirect} onChange={(e) => setIdpRedirect(e.target.value)} className="rounded-md border border-line-strong bg-surface px-3 py-2">
+            <select id="sso-idp-redirect" value={idpRedirect} onChange={(e) => setIdpRedirect(e.target.value)}>
               {chosenApp.redirect_uris.map((u) => <option key={u} value={u}>{u}</option>)}
             </select>
           </div>
@@ -134,7 +133,7 @@ function ConnectionDialog({ conn, onClose }: { conn: Connection | null; onClose:
         </label>
         <div className="flex flex-col gap-1 text-sm">
           <label htmlFor="sso-org" className="font-medium text-fg-2">Organization</label>
-          <select id="sso-org" value={orgId} onChange={(e) => setOrgId(e.target.value)} className="rounded-md border border-line-strong bg-surface px-3 py-2">
+          <select id="sso-org" value={orgId} onChange={(e) => setOrgId(e.target.value)}>
             <option value="">None</option>
             {orgs.data?.data.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
           </select>
@@ -144,7 +143,7 @@ function ConnectionDialog({ conn, onClose }: { conn: Connection | null; onClose:
           <>
             <div className="flex flex-col gap-1 text-sm">
               <label htmlFor="sso-role" className="font-medium text-fg-2">Default role</label>
-              <select id="sso-role" value={defaultRole} onChange={(e) => setDefaultRole(e.target.value)} className="rounded-md border border-line-strong bg-surface px-3 py-2">
+              <select id="sso-role" value={defaultRole} onChange={(e) => setDefaultRole(e.target.value)}>
                 <option value="">None (only mapped groups join)</option>
                 {roles.data?.data.map((r) => <option key={r.key} value={r.key}>{r.name} ({r.key})</option>)}
               </select>
