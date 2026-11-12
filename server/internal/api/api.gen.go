@@ -1632,6 +1632,41 @@ type AuthorizationUrl struct {
 	AuthorizationUrl string `json:"authorization_url"`
 }
 
+// BillingSession defines model for BillingSession.
+type BillingSession struct {
+	// Url The Stripe page to send the browser to.
+	Url string `json:"url"`
+}
+
+// BillingStatus The workspace's subscription. Everything else is empty when billing is off.
+type BillingStatus struct {
+	// CanManage The caller may open the billing portal: an owner, once the workspace has subscribed.
+	CanManage bool `json:"can_manage"`
+
+	// CanUpgrade The caller may start Checkout for Pro: an owner, on the free plan.
+	CanUpgrade        bool `json:"can_upgrade"`
+	CancelAtPeriodEnd bool `json:"cancel_at_period_end"`
+
+	// CurrentPeriodEnd When the current period ends; the subscription renews then, or ends if `cancel_at_period_end`.
+	CurrentPeriodEnd *time.Time `json:"current_period_end"`
+
+	// Enabled The deployment sells plans through Stripe.
+	Enabled bool `json:"enabled"`
+
+	// Status Stripe's subscription status (`active`, `trialing`, `past_due`,
+	// `canceled`, `unpaid`, `incomplete`, ...), or null before the
+	// first subscription.
+	//
+	//
+	// Examples: active
+	Status *string `json:"status"`
+}
+
+// BillingWebhookReceipt defines model for BillingWebhookReceipt.
+type BillingWebhookReceipt struct {
+	Received bool `json:"received"`
+}
+
 // BulkRevokeRequest defines model for BulkRevokeRequest.
 type BulkRevokeRequest struct {
 	// All Emergency kill switch for the current project.
@@ -3166,6 +3201,9 @@ type WorkspaceSummaryList struct {
 
 // WorkspaceUsage defines model for WorkspaceUsage.
 type WorkspaceUsage struct {
+	// Billing The workspace's subscription. Everything else is empty when billing is off.
+	Billing BillingStatus `json:"billing"`
+
 	// Plan What the plan allows; 0 means no limit.
 	Plan  PlanLimits    `json:"plan"`
 	Role  WorkspaceRole `json:"role"`
@@ -3236,6 +3274,9 @@ type WebhookId = openapi_types.UUID
 
 // WorkspaceId defines model for WorkspaceId.
 type WorkspaceId = openapi_types.UUID
+
+// BadGateway RFC 9457 Problem Details.
+type BadGateway = Problem
 
 // BadRequest RFC 9457 Problem Details.
 type BadRequest = Problem
@@ -3533,6 +3574,14 @@ type AdminListUserSessionsParams struct {
 // AdminListWebhookDeliveriesParams defines parameters for AdminListWebhookDeliveries.
 type AdminListWebhookDeliveriesParams struct {
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// ReceiveStripeWebhookJSONBody defines parameters for ReceiveStripeWebhook.
+type ReceiveStripeWebhookJSONBody map[string]interface{}
+
+// ReceiveStripeWebhookParams defines parameters for ReceiveStripeWebhook.
+type ReceiveStripeWebhookParams struct {
+	StripeSignature *string `json:"Stripe-Signature,omitempty"`
 }
 
 // StartPhoneVerificationJSONBody defines parameters for StartPhoneVerification.
@@ -3840,6 +3889,9 @@ type AdminSetWorkspaceMemberRoleJSONRequestBody = WorkspaceRoleInput
 
 // AdminSetWorkspacePlanJSONRequestBody defines body for AdminSetWorkspacePlan for application/json ContentType.
 type AdminSetWorkspacePlanJSONRequestBody = WorkspacePlanInput
+
+// ReceiveStripeWebhookJSONRequestBody defines body for ReceiveStripeWebhook for application/json ContentType.
+type ReceiveStripeWebhookJSONRequestBody ReceiveStripeWebhookJSONBody
 
 // VerifyEmailJSONRequestBody defines body for VerifyEmail for application/json ContentType.
 type VerifyEmailJSONRequestBody = VerifyEmailRequest
@@ -5295,6 +5347,12 @@ type ServerInterface interface {
 	// AdminRenameWorkspace Rename the current workspace
 	// (PATCH /v1/admin/workspace)
 	AdminRenameWorkspace(w http.ResponseWriter, r *http.Request)
+	// AdminStartWorkspaceCheckout Start upgrading to Pro
+	// (POST /v1/admin/workspace/billing/checkout)
+	AdminStartWorkspaceCheckout(w http.ResponseWriter, r *http.Request)
+	// AdminOpenBillingPortal Open the billing portal
+	// (POST /v1/admin/workspace/billing/portal)
+	AdminOpenBillingPortal(w http.ResponseWriter, r *http.Request)
 	// AdminInviteToWorkspace Invite someone to the workspace
 	// (POST /v1/admin/workspace/invites)
 	AdminInviteToWorkspace(w http.ResponseWriter, r *http.Request)
@@ -5319,6 +5377,9 @@ type ServerInterface interface {
 	// GetPublicApp Public app information
 	// (GET /v1/apps/{app_id})
 	GetPublicApp(w http.ResponseWriter, r *http.Request, appId AppId)
+	// ReceiveStripeWebhook Stripe webhook endpoint
+	// (POST /v1/billing/stripe/webhook)
+	ReceiveStripeWebhook(w http.ResponseWriter, r *http.Request, params ReceiveStripeWebhookParams)
 	// GetCsrfToken Get a CSRF token
 	// (GET /v1/csrf)
 	GetCsrfToken(w http.ResponseWriter, r *http.Request)
@@ -6348,6 +6409,18 @@ func (_ Unimplemented) AdminRenameWorkspace(w http.ResponseWriter, r *http.Reque
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// AdminStartWorkspaceCheckout Start upgrading to Pro
+// (POST /v1/admin/workspace/billing/checkout)
+func (_ Unimplemented) AdminStartWorkspaceCheckout(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminOpenBillingPortal Open the billing portal
+// (POST /v1/admin/workspace/billing/portal)
+func (_ Unimplemented) AdminOpenBillingPortal(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // AdminInviteToWorkspace Invite someone to the workspace
 // (POST /v1/admin/workspace/invites)
 func (_ Unimplemented) AdminInviteToWorkspace(w http.ResponseWriter, r *http.Request) {
@@ -6393,6 +6466,12 @@ func (_ Unimplemented) AdminSetWorkspacePlan(w http.ResponseWriter, r *http.Requ
 // GetPublicApp Public app information
 // (GET /v1/apps/{app_id})
 func (_ Unimplemented) GetPublicApp(w http.ResponseWriter, r *http.Request, appId AppId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ReceiveStripeWebhook Stripe webhook endpoint
+// (POST /v1/billing/stripe/webhook)
+func (_ Unimplemented) ReceiveStripeWebhook(w http.ResponseWriter, r *http.Request, params ReceiveStripeWebhookParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -10532,6 +10611,34 @@ func (siw *ServerInterfaceWrapper) AdminRenameWorkspace(w http.ResponseWriter, r
 	handler.ServeHTTP(w, r)
 }
 
+// AdminStartWorkspaceCheckout operation middleware
+func (siw *ServerInterfaceWrapper) AdminStartWorkspaceCheckout(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminStartWorkspaceCheckout(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminOpenBillingPortal operation middleware
+func (siw *ServerInterfaceWrapper) AdminOpenBillingPortal(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminOpenBillingPortal(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // AdminInviteToWorkspace operation middleware
 func (siw *ServerInterfaceWrapper) AdminInviteToWorkspace(w http.ResponseWriter, r *http.Request) {
 
@@ -10695,6 +10802,47 @@ func (siw *ServerInterfaceWrapper) GetPublicApp(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetPublicApp(w, r, appId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReceiveStripeWebhook operation middleware
+func (siw *ServerInterfaceWrapper) ReceiveStripeWebhook(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ReceiveStripeWebhookParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Stripe-Signature" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Stripe-Signature")]; found {
+		var StripeSignature string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Stripe-Signature", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Stripe-Signature", valueList[0], &StripeSignature, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Stripe-Signature", Err: err})
+			return
+		}
+
+		params.StripeSignature = &StripeSignature
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReceiveStripeWebhook(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -12666,6 +12814,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/v1/admin/workspace/invites/{invite_id}", wrapper.AdminRevokeWorkspaceInvite)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/admin/workspace/billing/checkout", wrapper.AdminStartWorkspaceCheckout)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/admin/workspace/billing/portal", wrapper.AdminOpenBillingPortal)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/billing/stripe/webhook", wrapper.ReceiveStripeWebhook)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/admin/workspaces", wrapper.AdminListWorkspaces)

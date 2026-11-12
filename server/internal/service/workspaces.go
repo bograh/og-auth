@@ -49,8 +49,9 @@ type Plan struct {
 	DevelopmentUsers int
 }
 
-// Plans are the built-in plans. A deployment operator sets a workspace's
-// plan through the Admin API; there is no billing yet.
+// Plans are the built-in plans. Workspaces buy Pro through Stripe when
+// billing is on (billing.go); a deployment operator can set any plan
+// through the Admin API.
 var Plans = map[string]Plan{
 	"free":       {Name: "free", Projects: 2, Members: 3, MonthlyActiveUsers: 10_000, DevelopmentUsers: 100},
 	"pro":        {Name: "pro", Projects: 10, Members: 25, MonthlyActiveUsers: 100_000, DevelopmentUsers: 500},
@@ -338,6 +339,7 @@ type WorkspaceUsage struct {
 	MonthlyActiveUsers int
 	// ByProject is each production environment's monthly active users.
 	ByProject map[uuid.UUID]int
+	Billing   Billing
 }
 
 // monthDate is the first day of t's month (UTC), as a SQL date.
@@ -364,7 +366,7 @@ func (s *Service) CurrentWorkspace(ctx context.Context, p *AdminPrincipal) (Work
 	if err != nil {
 		return WorkspaceUsage{}, fmt.Errorf("service: load workspace: %w", err)
 	}
-	out := WorkspaceUsage{Workspace: ws, Role: p.workspaceRole, Plan: PlanOf(ws.Plan), ByProject: map[uuid.UUID]int{}}
+	out := WorkspaceUsage{Workspace: ws, Role: p.workspaceRole, Plan: PlanOf(ws.Plan), ByProject: map[uuid.UUID]int{}, Billing: s.billingOf(ws, p.workspaceRole)}
 	now := s.now()
 	projects, err := s.q.CountWorkspaceProjects(ctx, &id)
 	if err != nil {

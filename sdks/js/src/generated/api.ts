@@ -3088,6 +3088,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/workspace/billing/checkout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start upgrading to Pro
+         * @description Workspace owners, on the free plan, when billing is on. Creates the
+         *     workspace's Stripe customer the first time, then a Checkout Session
+         *     for the Pro subscription. Send the browser to `url`; Stripe returns
+         *     it to `/dashboard/#/workspace?billing=success`, and the plan changes
+         *     when Stripe's webhook arrives.
+         */
+        post: operations["adminStartWorkspaceCheckout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/workspace/billing/portal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open the billing portal
+         * @description Workspace owners, once the workspace has subscribed. Returns a link
+         *     to Stripe's customer portal, where they change the payment method,
+         *     download invoices or cancel.
+         */
+        post: operations["adminOpenBillingPortal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/billing/stripe/webhook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stripe webhook endpoint
+         * @description Called by Stripe, not by people. The `Stripe-Signature` header must
+         *     carry a valid signature of the raw body made with the endpoint's
+         *     signing secret, less than 5 minutes old. Each event is applied once.
+         *     Handles `checkout.session.completed` and
+         *     `customer.subscription.created`, `.updated` and `.deleted`; other
+         *     types are acknowledged and ignored.
+         */
+        post: operations["receiveStripeWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/workspaces": {
         parameters: {
             query?: never;
@@ -4782,6 +4853,7 @@ export interface components {
             workspace: components["schemas"]["Workspace"];
             role: components["schemas"]["WorkspaceRole"];
             plan: components["schemas"]["PlanLimits"];
+            billing: components["schemas"]["BillingStatus"];
             usage: {
                 projects: number;
                 members: number;
@@ -4789,6 +4861,38 @@ export interface components {
                 monthly_active_users: number;
                 by_project: components["schemas"]["ProjectUsage"][];
             };
+        };
+        /** @description The workspace's subscription. Everything else is empty when billing is off. */
+        BillingStatus: {
+            /** @description The deployment sells plans through Stripe. */
+            enabled: boolean;
+            /**
+             * @description Stripe's subscription status (`active`, `trialing`, `past_due`,
+             *     `canceled`, `unpaid`, `incomplete`, ...), or null before the
+             *     first subscription.
+             * @example active
+             */
+            status: string | null;
+            /**
+             * Format: date-time
+             * @description When the current period ends; the subscription renews then, or ends if `cancel_at_period_end`.
+             */
+            current_period_end: string | null;
+            cancel_at_period_end: boolean;
+            /** @description The caller may start Checkout for Pro: an owner, on the free plan. */
+            can_upgrade: boolean;
+            /** @description The caller may open the billing portal: an owner, once the workspace has subscribed. */
+            can_manage: boolean;
+        };
+        BillingSession: {
+            /**
+             * Format: uri
+             * @description The Stripe page to send the browser to.
+             */
+            url: string;
+        };
+        BillingWebhookReceipt: {
+            received: boolean;
         };
         ProjectUsage: {
             /** Format: uuid */
@@ -5068,6 +5172,15 @@ export interface components {
         };
         /** @description Conflicts with the current state of the resource. */
         Conflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description An upstream service (such as Stripe) failed; try again shortly. */
+        BadGateway: {
             headers: {
                 [name: string]: unknown;
             };
@@ -10097,6 +10210,86 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    adminStartWorkspaceCheckout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Checkout page. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillingSession"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            502: components["responses"]["BadGateway"];
+        };
+    };
+    adminOpenBillingPortal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The portal page. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillingSession"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            502: components["responses"]["BadGateway"];
+        };
+    };
+    receiveStripeWebhook: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Stripe-Signature"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Received (applied, ignored, or seen before). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillingWebhookReceipt"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
             404: components["responses"]["NotFound"];
         };
     };

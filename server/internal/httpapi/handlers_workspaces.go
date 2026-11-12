@@ -90,6 +90,8 @@ func (s *Server) AdminGetWorkspace(w http.ResponseWriter, r *http.Request) {
 		Plan: api.PlanLimits{Name: u.Plan.Name, Projects: u.Plan.Projects, Members: u.Plan.Members,
 			MonthlyActiveUsers: u.Plan.MonthlyActiveUsers, DevelopmentUsers: u.Plan.DevelopmentUsers}}
 	out.Usage.Projects, out.Usage.Members, out.Usage.MonthlyActiveUsers = u.Projects, u.Members, u.MonthlyActiveUsers
+	out.Billing = api.BillingStatus{Enabled: u.Billing.Enabled, Status: u.Billing.Status, CurrentPeriodEnd: u.Billing.CurrentPeriodEnd,
+		CancelAtPeriodEnd: u.Billing.CancelAtPeriodEnd, CanUpgrade: u.Billing.CanUpgrade, CanManage: u.Billing.CanManage}
 	out.Usage.ByProject = make([]api.ProjectUsage, 0, len(u.ByProject))
 	for id, n := range u.ByProject {
 		out.Usage.ByProject = append(out.Usage.ByProject, api.ProjectUsage{MonthlyActiveUsers: n, ProjectId: id})

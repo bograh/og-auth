@@ -75,6 +75,12 @@ tags:
     description: Admin API — projects (multi-project tenancy).
   - name: admin-workspaces
     description: Admin API — workspaces (hosted mode), their members and plans.
+  - name: admin-billing
+    description: |
+      Billing (hosted mode with Stripe configured): workspace owners buy the
+      Pro plan through Stripe Checkout and manage it in Stripe's customer
+      portal. The workspace's plan follows the subscription through Stripe's
+      webhooks.
   - name: admin-audit
     description: Admin API — audit log.
   - name: admin-orgs
@@ -4048,6 +4054,84 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /v1/admin/workspace/billing/checkout:
+    post:
+      tags: [admin-billing]
+      operationId: adminStartWorkspaceCheckout
+      summary: Start upgrading to Pro
+      description: |
+        Workspace owners, on the free plan, when billing is on. Creates the
+        workspace's Stripe customer the first time, then a Checkout Session
+        for the Pro subscription. Send the browser to `url`; Stripe returns
+        it to `/dashboard/#/workspace?billing=success`, and the plan changes
+        when Stripe's webhook arrives.
+      security: *adminSecurity
+      responses:
+        "200":
+          description: The Checkout page.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BillingSession" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+
+  /v1/admin/workspace/billing/portal:
+    post:
+      tags: [admin-billing]
+      operationId: adminOpenBillingPortal
+      summary: Open the billing portal
+      description: |
+        Workspace owners, once the workspace has subscribed. Returns a link
+        to Stripe's customer portal, where they change the payment method,
+        download invoices or cancel.
+      security: *adminSecurity
+      responses:
+        "200":
+          description: The portal page.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BillingSession" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "502": { $ref: "#/components/responses/BadGateway" }
+
+  /v1/billing/stripe/webhook:
+    post:
+      tags: [admin-billing]
+      operationId: receiveStripeWebhook
+      summary: Stripe webhook endpoint
+      description: |
+        Called by Stripe, not by people. The `Stripe-Signature` header must
+        carry a valid signature of the raw body made with the endpoint's
+        signing secret, less than 5 minutes old. Each event is applied once.
+        Handles `checkout.session.completed` and
+        `customer.subscription.created`, `.updated` and `.deleted`; other
+        types are acknowledged and ignored.
+      security: []
+      parameters:
+        - name: Stripe-Signature
+          in: header
+          required: false
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true, description: A Stripe event. }
+      responses:
+        "200":
+          description: Received (applied, ignored, or seen before).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BillingWebhookReceipt" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /v1/admin/workspaces:
     get:
       tags: [admin-workspaces]
@@ -4610,6 +4694,11 @@ components:
           schema: { $ref: "#/components/schemas/Problem" }
     Conflict:
       description: Conflicts with the current state of the resource.
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/Problem" }
+    BadGateway:
+      description: An upstream service (such as Stripe) failed; try again shortly.
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
@@ -6389,11 +6478,12 @@ components:
         development_users: { type: integer, description: Users per development environment. }
     WorkspaceUsage:
       type: object
-      required: [workspace, role, plan, usage]
+      required: [workspace, role, plan, usage, billing]
       properties:
         workspace: { $ref: "#/components/schemas/Workspace" }
         role: { $ref: "#/components/schemas/WorkspaceRole" }
         plan: { $ref: "#/components/schemas/PlanLimits" }
+        billing: { $ref: "#/components/schemas/BillingStatus" }
         usage:
           type: object
           required: [projects, members, monthly_active_users, by_project]
@@ -6406,6 +6496,36 @@ components:
             by_project:
               type: array
               items: { $ref: "#/components/schemas/ProjectUsage" }
+    BillingStatus:
+      type: object
+      description: The workspace's subscription. Everything else is empty when billing is off.
+      required: [enabled, status, current_period_end, cancel_at_period_end, can_upgrade, can_manage]
+      properties:
+        enabled: { type: boolean, description: The deployment sells plans through Stripe. }
+        status:
+          type: [string, "null"]
+          description: |
+            Stripe's subscription status (`active`, `trialing`, `past_due`,
+            `canceled`, `unpaid`, `incomplete`, ...), or null before the
+            first subscription.
+          examples: [active]
+        current_period_end:
+          type: [string, "null"]
+          format: date-time
+          description: When the current period ends; the subscription renews then, or ends if `cancel_at_period_end`.
+        cancel_at_period_end: { type: boolean }
+        can_upgrade: { type: boolean, description: "The caller may start Checkout for Pro: an owner, on the free plan." }
+        can_manage: { type: boolean, description: "The caller may open the billing portal: an owner, once the workspace has subscribed." }
+    BillingSession:
+      type: object
+      required: [url]
+      properties:
+        url: { type: string, format: uri, description: The Stripe page to send the browser to. }
+    BillingWebhookReceipt:
+      type: object
+      required: [received]
+      properties:
+        received: { type: boolean }
     ProjectUsage:
       type: object
       required: [project_id, monthly_active_users]

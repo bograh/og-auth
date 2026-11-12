@@ -36,6 +36,7 @@ import (
 	"github.com/og-auth/og-auth/server/internal/ratelimit"
 	"github.com/og-auth/og-auth/server/internal/revocation"
 	"github.com/og-auth/og-auth/server/internal/sms"
+	"github.com/og-auth/og-auth/server/internal/stripe"
 )
 
 // DashboardAppID is the built-in app the admin dashboard signs in to.
@@ -88,6 +89,9 @@ type Service struct {
 
 	hookOnce   sync.Once
 	hookClient *http.Client
+
+	// stripe sells plans in hosted mode; nil when billing is off.
+	stripe *stripe.Client
 }
 
 // New returns a Service.
@@ -95,7 +99,11 @@ func New(deps Deps) *Service {
 	if deps.Now == nil {
 		deps.Now = time.Now
 	}
-	return &Service{Deps: deps, q: dbgen.New(deps.Pool)}
+	s := &Service{Deps: deps, q: dbgen.New(deps.Pool)}
+	if deps.Config != nil && deps.Config.SaaS.BillingEnabled() {
+		s.stripe = stripe.New(deps.Config.SaaS.Stripe.SecretKey.Reveal(), deps.Config.SaaS.Stripe.APIBase)
+	}
+	return s
 }
 
 // Wait blocks until background work started by requests has finished.
