@@ -62,7 +62,7 @@ build: dashboard ## Build the server binary, dashboard included, into ./bin
 
 .PHONY: up
 up: ## Start the local stack (needs .env; see .env.example)
-	docker compose up --build
+	docker compose up --build -d
 
 .PHONY: down
 down: ## Stop the local stack
