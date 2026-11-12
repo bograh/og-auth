@@ -5,7 +5,7 @@ import tseslint from "typescript-eslint";
 
 export default tseslint.config(
   {
-    ignores: ["**/dist/**", "**/.next/**", "**/next-env.d.ts", "**/node_modules/**", "**/generated/**", "**/test-results/**", "server/**", "sdks/go/**", "sdks/python/**"],
+    ignores: ["**/dist/**", "**/.next/**", "**/next-env.d.ts", "**/node_modules/**", "**/generated/**", "**/test-results/**", "server/**", "sdks/go/**", "sdks/python/**", "website/**"],
   },
   js.configs.recommended,
   tseslint.configs.strict,
