@@ -33,6 +33,12 @@ in with a passkey" when the browser supports passkeys. It handles a passkey
 as the second step, too. Turn these off with `magicLink={false}` and
 `passkeys={false}`.
 
+For one-time codes, pass `codes="email"`, `codes="phone"` or
+`codes="both"`. That adds "Email me a code", which sends a code to the
+address typed in (and signs up an address that has no account), and "Text
+me a code", which asks for a phone number the user has already verified.
+Codes are off by default.
+
 ### Translation
 
 Pass `localization` to the provider to replace any of the components'

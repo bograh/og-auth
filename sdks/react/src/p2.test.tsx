@@ -233,3 +233,51 @@ test("SignIn hides single sign-on by default", async () => {
   await screen.findByRole("button", { name: "Sign in" });
   expect(screen.queryByRole("button", { name: "Use single sign-on" })).toBeNull();
 });
+
+test("SignIn with codes: an emailed code signs the user in", async () => {
+  server.cookie = false;
+  const onSignedIn = vi.fn();
+  const { container } = render(app(<SignIn codes="email" onSignedIn={onSignedIn} />));
+  const user = userEvent.setup();
+  await screen.findByRole("heading", { name: "Sign in" });
+  expect(screen.queryByRole("button", { name: "Text me a code" })).toBeNull();
+  await user.type(screen.getByLabelText("Email"), "dana@example.com");
+  await user.click(screen.getByRole("button", { name: "Email me a code" }));
+  await screen.findByRole("heading", { name: "Enter your code" });
+  expect(server.codeSentTo).toBe("dana@example.com");
+  expect(screen.getByText("We sent a 6-digit code to dana@example.com. It expires in 10 minutes.")).toBeInTheDocument();
+  await expectAccessible(container);
+  await user.type(screen.getByLabelText("Code"), "000000");
+  await user.click(screen.getByRole("button", { name: "Sign in" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("That code is incorrect or has expired.");
+  await user.click(screen.getByRole("button", { name: "Send a new code" }));
+  expect(await screen.findByRole("status")).toHaveTextContent("A new code is on its way.");
+  await user.clear(screen.getByLabelText("Code"));
+  await user.type(screen.getByLabelText("Code"), " 246810 ");
+  await user.click(screen.getByRole("button", { name: "Sign in" }));
+  await waitFor(() => expect(onSignedIn).toHaveBeenCalled());
+  expect(client.getState().status).toBe("signedIn");
+});
+
+test("SignIn with codes: a texted code, from the phone number form", async () => {
+  server.cookie = false;
+  render(app(<SignIn codes="both" />));
+  const user = userEvent.setup();
+  await screen.findByRole("heading", { name: "Sign in" });
+  expect(screen.getByRole("button", { name: "Email me a code" })).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Text me a code" }));
+  await user.type(await screen.findByLabelText("Phone number"), "+233201234567");
+  await user.click(screen.getByRole("button", { name: "Send code" }));
+  await screen.findByText("We sent a 6-digit code to +233201234567. It expires in 10 minutes.");
+  expect(server.codeSentTo).toBe("+233201234567");
+  await user.click(screen.getByRole("button", { name: "Back to sign in" }));
+  await screen.findByLabelText("Password");
+});
+
+test("SignIn offers no codes by default", async () => {
+  server.cookie = false;
+  render(app(<SignIn />));
+  await screen.findByRole("button", { name: "Sign in" });
+  expect(screen.queryByRole("button", { name: "Email me a code" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Text me a code" })).toBeNull();
+});

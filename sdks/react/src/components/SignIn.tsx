@@ -19,17 +19,24 @@ export interface SignInProps {
   passkeys?: boolean;
   /** Offer "Use single sign-on" for work emails (SAML). Default false. */
   sso?: boolean;
+  /**
+   * Offer one-time sign-in codes: "email" (a code to the address typed in,
+   * which also signs up a new address), "phone" (by SMS, to a verified
+   * number) or "both". Off by default.
+   */
+  codes?: "email" | "phone" | "both";
   appearance?: Appearance;
 }
 
-type View = "password" | "forgot" | "forgotSent" | "resetDone" | "magicSent";
+type View = "password" | "forgot" | "forgotSent" | "resetDone" | "magicSent" | "phone" | "code";
+type CodeTo = { email: string } | { phone: string };
 
 /**
  * A complete sign-in form: password, magic link, passkeys, two-step
  * verification (code, recovery code or passkey), social providers, "forgot
  * password", and the reset form that opens from the emailed link.
  */
-export function SignIn({ onSignedIn, signUpUrl, redirectUri, magicLink = true, passkeys = true, sso = false, appearance }: SignInProps) {
+export function SignIn({ onSignedIn, signUpUrl, redirectUri, magicLink = true, passkeys = true, sso = false, codes, appearance }: SignInProps) {
   const { client, pendingAction, clearPendingAction, appearance: inherited } = useOgAuthContext();
   const t = useStrings();
   const signIn = useSignIn();
@@ -44,6 +51,13 @@ export function SignIn({ onSignedIn, signUpUrl, redirectUri, magicLink = true, p
   const [flowError, setFlowError] = useState<OgAuthError | null>(null);
   const [resent, setResent] = useState(false);
   const [canPasskey] = useState(() => passkeys && passkeysSupported());
+  const [phone, setPhone] = useState("");
+  const [codeTo, setCodeTo] = useState<CodeTo | null>(null);
+  const [codeToken, setCodeToken] = useState("");
+  const [signInCode, setSignInCode] = useState("");
+  const [codeResent, setCodeResent] = useState(false);
+  const emailCodes = codes === "email" || codes === "both";
+  const phoneCodes = codes === "phone" || codes === "both";
 
   useEffect(() => {
     let cancelled = false;
@@ -98,6 +112,29 @@ export function SignIn({ onSignedIn, signUpUrl, redirectUri, magicLink = true, p
       setCode("");
       onSignedIn?.();
     }
+  }
+
+  /** Sends a sign-in code and opens the form to type it in. */
+  function sendCode(to: CodeTo, again = false) {
+    void run(() => client.requestSignInCode(to)).then((token) => {
+      if (!token) return;
+      setCodeTo(to);
+      setCodeToken(token);
+      setSignInCode("");
+      setCodeResent(again);
+      setView("code");
+    });
+  }
+
+  function submitSignInCode(e: FormEvent) {
+    e.preventDefault();
+    void run(() => client.verifySignInCode(codeToken, signInCode.trim())).then((res) => {
+      if (!res) return;
+      setSignInCode("");
+      if (res.status === "signedIn") onSignedIn?.();
+      else if (res.status === "mfaRequired") signIn.continueWithMfa(res.mfaToken);
+      else if (res.status === "mfaEnrollmentRequired") signIn.continueWithEnrollment(res.mfaToken);
+    });
   }
 
   const root = rootProps(inherited, appearance);
@@ -247,6 +284,74 @@ export function SignIn({ onSignedIn, signUpUrl, redirectUri, magicLink = true, p
     );
   }
 
+  // --- sign-in codes ---
+  if (view === "phone" || (view === "code" && codeTo)) {
+    const back = (
+      <p className="ogauth-footer">
+        <button
+          type="button"
+          className="ogauth-link"
+          onClick={() => {
+            setFlowError(null);
+            setView("password");
+          }}
+        >
+          {t.backToSignIn}
+        </button>
+      </p>
+    );
+    if (view === "phone") {
+      return (
+        <div {...root}>
+          <div className="ogauth-card">
+            <h2 className="ogauth-title">{t.signInTitle}</h2>
+            <ErrorAlert error={error} />
+            <form
+              className="ogauth-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                sendCode({ phone: phone.trim() });
+              }}
+            >
+              <Field label={t.phone} type="tel" autoComplete="tel" required autoFocus value={phone} onChange={(e) => setPhone(e.target.value)} hint={t.phoneHint} error={error?.fields["phone"]} />
+              <SubmitButton loading={busy}>{t.sendCode}</SubmitButton>
+            </form>
+            {back}
+          </div>
+        </div>
+      );
+    }
+    const to = codeTo && "email" in codeTo ? codeTo.email : (codeTo?.phone ?? "");
+    return (
+      <div {...root}>
+        <div className="ogauth-card">
+          <h2 className="ogauth-title">{t.codeTitle}</h2>
+          <p className="ogauth-subtitle">{t.codeSent(to)}</p>
+          {codeResent && !error && <Notice>{t.newCodeSent}</Notice>}
+          <ErrorAlert error={error} />
+          <form className="ogauth-form" onSubmit={submitSignInCode}>
+            <Field
+              label={t.code}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              autoFocus
+              required
+              value={signInCode}
+              onChange={(e) => setSignInCode(e.target.value)}
+            />
+            <SubmitButton loading={busy}>{t.signIn}</SubmitButton>
+          </form>
+          <p className="ogauth-footer ogauth-row">
+            <button type="button" className="ogauth-link" disabled={busy} onClick={() => codeTo && sendCode(codeTo, true)}>
+              {t.sendNewCode}
+            </button>
+          </p>
+          {back}
+        </div>
+      </div>
+    );
+  }
+
   // --- forgot password ---
   if (view === "forgot" || view === "forgotSent") {
     return (
@@ -358,6 +463,33 @@ export function SignIn({ onSignedIn, signUpUrl, redirectUri, magicLink = true, p
               }}
             >
               {t.emailMeALink}
+            </button>
+          )}
+          {emailCodes && (
+            <button
+              type="button"
+              className="ogauth-link"
+              onClick={() => {
+                if (!email) {
+                  setFlowError(new OgAuthError(0, "email_required", "Enter your email address first."));
+                  return;
+                }
+                sendCode({ email });
+              }}
+            >
+              {t.emailMeACode}
+            </button>
+          )}
+          {phoneCodes && (
+            <button
+              type="button"
+              className="ogauth-link"
+              onClick={() => {
+                setFlowError(null);
+                setView("phone");
+              }}
+            >
+              {t.textMeACode}
             </button>
           )}
           {sso && (
