@@ -114,6 +114,7 @@ func (s *Service) ScopeAdmin(ctx context.Context, p *AdminPrincipal, ref string)
 		home = p.projects[0]
 	}
 	if ref == "" {
+		p.enterWorkspaceOf(home)
 		return WithProject(ctx, home), nil
 	}
 	proj, err := s.ResolveProject(ctx, ref)
@@ -126,6 +127,7 @@ func (s *Service) ScopeAdmin(ctx context.Context, p *AdminPrincipal, ref string)
 	if !p.mayEnter(proj.ID) {
 		return ctx, errProjectAccess
 	}
+	p.enterWorkspaceOf(proj.ID)
 	return WithProject(ctx, proj.ID), nil
 }
 
@@ -184,6 +186,18 @@ func (s *Service) AdminListProjects(ctx context.Context, p *AdminPrincipal) ([]d
 // AdminCreateProject creates an empty project. Without a slug, a unique
 // one is made from the name.
 func (s *Service) AdminCreateProject(ctx context.Context, meta RequestMeta, p *AdminPrincipal, in ProjectInput) (dbgen.Project, error) {
+	if p.workspaces != nil {
+		// A workspace member adds a project (both environments) to the
+		// current workspace; its slugs are always made from the name.
+		name := ""
+		if in.Name != nil {
+			name = strings.TrimSpace(*in.Name)
+		}
+		if name == "" || len(name) > 200 {
+			return dbgen.Project{}, validationError(FieldError{Field: "name", Message: "Enter a name of up to 200 characters."})
+		}
+		return s.createWorkspaceProject(ctx, meta, p, name)
+	}
 	if !p.canManageProjects() {
 		return dbgen.Project{}, ErrForbidden
 	}
@@ -243,7 +257,7 @@ func (s *Service) AdminCreateProject(ctx context.Context, meta RequestMeta, p *A
 // AdminUpdateProject renames a project. Slugs are permanent: they appear in
 // configuration and client code.
 func (s *Service) AdminUpdateProject(ctx context.Context, meta RequestMeta, p *AdminPrincipal, id uuid.UUID, in ProjectInput) (dbgen.Project, error) {
-	if !p.canManageProjects() {
+	if !p.canManageProjects() && p.workspaces == nil {
 		return dbgen.Project{}, ErrForbidden
 	}
 	if in.Name != nil {
@@ -252,6 +266,9 @@ func (s *Service) AdminUpdateProject(ctx context.Context, meta RequestMeta, p *A
 		}
 		trimmed := strings.TrimSpace(*in.Name)
 		in.Name = &trimmed
+	}
+	if p.workspaces != nil {
+		return s.renameWorkspaceProject(ctx, meta, p, id, in.Name)
 	}
 	proj, err := s.q.UpdateProject(ctx, dbgen.UpdateProjectParams{ID: id, Name: in.Name, Now: s.now()})
 	if notFound(err) {
@@ -267,23 +284,51 @@ func (s *Service) AdminUpdateProject(ctx context.Context, meta RequestMeta, p *A
 // sessions, keys, webhooks. Live access tokens stop working at once, because
 // their sessions are gone. The default project cannot be deleted.
 func (s *Service) AdminDeleteProject(ctx context.Context, meta RequestMeta, p *AdminPrincipal, id uuid.UUID) error {
-	if !p.canManageProjects() {
+	var workspace *uuid.UUID
+	if p.workspaces != nil {
+		// Workspace projects go as a whole, from their production
+		// environment, and a workspace keeps at least one.
+		prod, err := s.workspaceProject(ctx, p, id)
+		if err != nil {
+			return err
+		}
+		if prod.ID != id {
+			return newError(http.StatusConflict, "development_environment", "A development environment goes with its project. Delete the project instead.")
+		}
+		workspace = prod.WorkspaceID
+	} else if !p.canManageProjects() {
 		return ErrForbidden
 	}
 	if id == DefaultProjectID {
 		return newError(http.StatusConflict, "default_project", "The default project holds the operators and cannot be deleted.")
 	}
-	var revoked []uuid.UUID
+	revoked := map[uuid.UUID][]uuid.UUID{}
 	now := s.now()
 	err := s.inTx(ctx, func(t *txScope) error {
-		// Revoke first so strict-mode SDKs hear about it; the cascade then
-		// removes the rows.
-		rows, err := t.q.RevokeAllSessions(ctx, dbgen.RevokeAllSessionsParams{ProjectID: &id, Now: &now, Reason: strPtr(ReasonAdmin)})
-		if err != nil {
-			return fmt.Errorf("service: revoke project sessions: %w", err)
+		if workspace != nil {
+			if _, err := t.q.LockWorkspace(ctx, *workspace); err != nil {
+				return err
+			}
+			if n, err := t.q.CountWorkspaceProjects(ctx, workspace); err != nil {
+				return err
+			} else if n <= 1 {
+				return errLastProject
+			}
 		}
-		for _, r := range rows {
-			revoked = append(revoked, r.ID)
+		// Revoke first so strict-mode SDKs hear about it; the cascade then
+		// removes the rows (a development twin goes with its project).
+		ids, err := pairIDs(ctx, t.q, id)
+		if err != nil {
+			return err
+		}
+		for _, pid := range ids {
+			rows, err := t.q.RevokeAllSessions(ctx, dbgen.RevokeAllSessionsParams{ProjectID: &pid, Now: &now, Reason: strPtr(ReasonAdmin)})
+			if err != nil {
+				return fmt.Errorf("service: revoke project sessions: %w", err)
+			}
+			for _, r := range rows {
+				revoked[pid] = append(revoked[pid], r.ID)
+			}
 		}
 		n, err := t.q.DeleteProject(ctx, id)
 		if err != nil {
@@ -292,13 +337,28 @@ func (s *Service) AdminDeleteProject(ctx context.Context, meta RequestMeta, p *A
 		if n == 0 {
 			return errProjectNotFound
 		}
-		t.onCommit(func(ctx context.Context) { s.publishSessionRevocations(ctx, id, revoked, ReasonAdmin) })
+		t.onCommit(func(ctx context.Context) {
+			for pid, ids := range revoked {
+				s.publishSessionRevocations(ctx, pid, ids, ReasonAdmin)
+			}
+		})
 		return nil
 	})
 	if err != nil {
 		return err
 	}
-	s.audit(instanceScope(ctx), meta, auditEntry{Actor: p.Actor, Action: "project.deleted", TargetType: "project", TargetID: id.String(),
-		Details: map[string]any{"sessions_revoked": len(revoked)}})
+	count := 0
+	for _, ids := range revoked {
+		count += len(ids)
+	}
+	s.hot.quota.clear()
+	// A workspace's project leaves its record in the workspace's audit log
+	// (its other projects); the deployment's go to the instance log.
+	auditCtx := instanceScope(ctx)
+	if workspace != nil {
+		auditCtx = ctx
+	}
+	s.audit(auditCtx, meta, auditEntry{Actor: p.Actor, Action: "project.deleted", TargetType: "project", TargetID: id.String(),
+		Details: map[string]any{"sessions_revoked": count}})
 	return nil
 }

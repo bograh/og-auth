@@ -270,7 +270,7 @@ func (s *Service) signInByEmailProof(ctx context.Context, t *txScope, meta Reque
 			if err != nil {
 				return dbgen.User{}, err
 			}
-			user, err = t.q.CreateUser(ctx, dbgen.CreateUserParams{ProjectID: mustProject(ctx),
+			user, err = s.createUser(ctx, t.q, dbgen.CreateUserParams{ProjectID: mustProject(ctx),
 				ID: newID(), Email: email, EmailVerifiedAt: &now, Status: statusActive,
 				PublicMetadata: md, PrivateMetadata: []byte("{}"), ServerMetadata: []byte("{}"), Now: now,
 			})

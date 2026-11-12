@@ -73,6 +73,8 @@ tags:
     description: Admin API — apps, providers, API keys and signing keys.
   - name: admin-projects
     description: Admin API — projects (multi-project tenancy).
+  - name: admin-workspaces
+    description: Admin API — workspaces (hosted mode), their members and plans.
   - name: admin-audit
     description: Admin API — audit log.
   - name: admin-orgs
@@ -1620,6 +1622,83 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/platform:
+    get:
+      tags: [me]
+      operationId: getPlatform
+      summary: What this deployment offers
+      description: Public. Tells the dashboard whether people can sign up and create their own workspaces (hosted mode).
+      security: []
+      responses:
+        "200":
+          description: The deployment's capabilities.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Platform" }
+
+  /v1/me/workspaces:
+    get:
+      tags: [me]
+      operationId: listMyWorkspaces
+      summary: List my workspaces
+      description: The hosted-mode workspaces a dashboard account belongs to, with its role in each.
+      security: [{ accessToken: [] }]
+      responses:
+        "200":
+          description: Workspaces, oldest first.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MyWorkspaceList" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    post:
+      tags: [me]
+      operationId: createMyWorkspace
+      summary: Create a workspace
+      description: |
+        Hosted mode only. Creates a workspace owned by the caller (a verified
+        dashboard account) on the free plan, with a first project of the same
+        name in two environments, production and development. Each account
+        can create up to `saas.max_workspaces_per_user` workspaces.
+      security: [{ accessToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WorkspaceInput" }
+      responses:
+        "201":
+          description: Workspace created.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MyWorkspace" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /v1/me/workspace-invites/accept:
+    post:
+      tags: [me]
+      operationId: acceptWorkspaceInvite
+      summary: Accept a workspace invitation
+      description: The invitation only works for the dashboard account whose verified email it was sent to.
+      security: [{ accessToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TokenRequest" }
+      responses:
+        "200":
+          description: Joined.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/MyWorkspace" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
 
   /v1/me/organizations:
     get:
@@ -3845,6 +3924,171 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /v1/admin/workspace:
+    get:
+      tags: [admin-workspaces]
+      operationId: adminGetWorkspace
+      summary: The current workspace
+      description: For workspace members, the workspace that owns the project the request acts in, with its plan and usage.
+      security: *adminSecurity
+      responses:
+        "200":
+          description: The workspace.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkspaceUsage" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    patch:
+      tags: [admin-workspaces]
+      operationId: adminRenameWorkspace
+      summary: Rename the current workspace
+      description: Owners and admins.
+      security: *adminSecurity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WorkspaceInput" }
+      responses:
+        "200":
+          description: Renamed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Workspace" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /v1/admin/workspace/members:
+    get:
+      tags: [admin-workspaces]
+      operationId: adminListWorkspaceMembers
+      summary: List members and open invitations
+      security: *adminSecurity
+      responses:
+        "200":
+          description: Members, and invitations not yet accepted.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkspaceMemberList" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/admin/workspace/members/{user_id}:
+    parameters:
+      - $ref: "#/components/parameters/UserId"
+    patch:
+      tags: [admin-workspaces]
+      operationId: adminSetWorkspaceMemberRole
+      summary: Change a member's role
+      description: Owners and admins; only owners make or unmake owners, and the last owner stays one.
+      security: *adminSecurity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WorkspaceRoleInput" }
+      responses:
+        "204": { description: Role changed. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+    delete:
+      tags: [admin-workspaces]
+      operationId: adminRemoveWorkspaceMember
+      summary: Remove a member
+      description: Owners and admins, or members removing themselves. Admins can't remove owners; the last owner stays.
+      security: *adminSecurity
+      responses:
+        "204": { description: Removed. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+
+  /v1/admin/workspace/invites:
+    post:
+      tags: [admin-workspaces]
+      operationId: adminInviteToWorkspace
+      summary: Invite someone to the workspace
+      description: |
+        Owners and admins. Emails a link to the dashboard that is valid for
+        7 days. Open invitations count towards the plan's members.
+      security: *adminSecurity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WorkspaceInviteInput" }
+      responses:
+        "201":
+          description: Invitation sent.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkspaceInvite" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /v1/admin/workspace/invites/{invite_id}:
+    parameters:
+      - $ref: "#/components/parameters/InviteId"
+    delete:
+      tags: [admin-workspaces]
+      operationId: adminRevokeWorkspaceInvite
+      summary: Withdraw an invitation
+      security: *adminSecurity
+      responses:
+        "204": { description: Withdrawn. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/admin/workspaces:
+    get:
+      tags: [admin-workspaces]
+      operationId: adminListWorkspaces
+      summary: List every workspace
+      description: For the deployment's owners and admins (not workspace members). Newest first, up to 500.
+      security: *adminSecurity
+      responses:
+        "200":
+          description: Workspaces.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/WorkspaceSummaryList" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/admin/workspaces/{workspace_id}:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+    patch:
+      tags: [admin-workspaces]
+      operationId: adminSetWorkspacePlan
+      summary: Change a workspace's plan
+      description: For the deployment's owners and admins.
+      security: *adminSecurity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WorkspacePlanInput" }
+      responses:
+        "200":
+          description: Plan changed.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Workspace" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
   /v1/admin/projects:
     get:
       tags: [admin-projects]
@@ -4228,6 +4472,16 @@ components:
       schema: { type: string, format: uuid }
     ProjectId:
       name: project_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    WorkspaceId:
+      name: workspace_id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    InviteId:
+      name: invite_id
       in: path
       required: true
       schema: { type: string, format: uuid }
@@ -5701,6 +5955,9 @@ components:
         scopes: { type: array, items: { type: string } }
         project: { $ref: "#/components/schemas/Project" }
         can_manage_projects: { type: boolean }
+        workspace:
+          description: For workspace members (hosted mode), the workspace of the current project and their role in it.
+          allOf: [{ $ref: "#/components/schemas/MyWorkspace" }]
     SSOStartRequest:
       type: object
       required: [app_id, redirect_uri]
@@ -6070,13 +6327,144 @@ components:
         discovery_url: { type: string }
     Project:
       type: object
-      required: [id, slug, name, created_at, updated_at]
+      required: [id, slug, name, environment, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         slug: { type: string, pattern: "^[a-z0-9][a-z0-9-]{0,62}$", examples: [acme] }
         name: { type: string }
+        workspace_id:
+          type: [string, "null"]
+          format: uuid
+          description: The workspace that owns the project (hosted mode); null for the deployment's own projects.
+        environment:
+          type: string
+          enum: [production, development]
+          description: Workspace projects come in pairs; the development environment names its production project.
+        production_id: { type: [string, "null"], format: uuid }
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
+    Platform:
+      type: object
+      required: [self_serve]
+      properties:
+        self_serve: { type: boolean, description: People can sign up on the dashboard and create workspaces. }
+    WorkspaceRole:
+      type: string
+      enum: [owner, admin, member]
+    Workspace:
+      type: object
+      required: [id, slug, name, plan, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string }
+        name: { type: string }
+        plan: { type: string, enum: [free, pro, enterprise] }
+        created_at: { type: string, format: date-time }
+    MyWorkspace:
+      allOf:
+        - $ref: "#/components/schemas/Workspace"
+        - type: object
+          required: [role]
+          properties:
+            role: { $ref: "#/components/schemas/WorkspaceRole" }
+    MyWorkspaceList:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/MyWorkspace" } }
+    WorkspaceInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+    PlanLimits:
+      type: object
+      description: What the plan allows; 0 means no limit.
+      required: [name, projects, members, monthly_active_users, development_users]
+      properties:
+        name: { type: string }
+        projects: { type: integer }
+        members: { type: integer }
+        monthly_active_users: { type: integer }
+        development_users: { type: integer, description: Users per development environment. }
+    WorkspaceUsage:
+      type: object
+      required: [workspace, role, plan, usage]
+      properties:
+        workspace: { $ref: "#/components/schemas/Workspace" }
+        role: { $ref: "#/components/schemas/WorkspaceRole" }
+        plan: { $ref: "#/components/schemas/PlanLimits" }
+        usage:
+          type: object
+          required: [projects, members, monthly_active_users, by_project]
+          properties:
+            projects: { type: integer }
+            members: { type: integer }
+            monthly_active_users:
+              type: integer
+              description: Distinct users active this calendar month (UTC) in the production environments.
+            by_project:
+              type: array
+              items: { $ref: "#/components/schemas/ProjectUsage" }
+    ProjectUsage:
+      type: object
+      required: [project_id, monthly_active_users]
+      properties:
+        project_id: { type: string, format: uuid }
+        monthly_active_users: { type: integer }
+    WorkspaceMember:
+      type: object
+      required: [user_id, email, role, joined_at]
+      properties:
+        user_id: { type: string, format: uuid }
+        email: { type: string }
+        display_name: { type: [string, "null"] }
+        role: { $ref: "#/components/schemas/WorkspaceRole" }
+        joined_at: { type: string, format: date-time }
+    WorkspaceInvite:
+      type: object
+      required: [id, email, role, created_at, expires_at]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        role: { type: string, enum: [admin, member] }
+        created_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+    WorkspaceMemberList:
+      type: object
+      required: [data, invites]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/WorkspaceMember" } }
+        invites: { type: array, items: { $ref: "#/components/schemas/WorkspaceInvite" } }
+    WorkspaceInviteInput:
+      type: object
+      required: [email, role]
+      properties:
+        email: { type: string, maxLength: 320 }
+        role: { type: string, enum: [admin, member] }
+    WorkspaceRoleInput:
+      type: object
+      required: [role]
+      properties:
+        role: { $ref: "#/components/schemas/WorkspaceRole" }
+    WorkspacePlanInput:
+      type: object
+      required: [plan]
+      properties:
+        plan: { type: string, enum: [free, pro, enterprise] }
+    WorkspaceSummary:
+      allOf:
+        - $ref: "#/components/schemas/Workspace"
+        - type: object
+          required: [members, projects]
+          properties:
+            members: { type: integer }
+            projects: { type: integer }
+    WorkspaceSummaryList:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/WorkspaceSummary" } }
     ProjectList:
       type: object
       required: [data]

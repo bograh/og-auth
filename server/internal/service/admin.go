@@ -94,6 +94,14 @@ type AdminPrincipal struct {
 	project    uuid.UUID
 	restricted bool
 	projects   []uuid.UUID
+	// Workspace members (SaaS mode) are restricted to their workspaces'
+	// projects, with scopes from their role in the workspace that owns the
+	// project the request acts in. role stays empty for them, so no check
+	// for an operator role can ever match one.
+	workspaces       map[uuid.UUID]string    // workspace -> role
+	projectWorkspace map[uuid.UUID]uuid.UUID // project -> workspace
+	workspace        uuid.UUID               // of the current project
+	workspaceRole    string
 }
 
 // Restricted reports whether the caller is an operator limited to some
@@ -145,9 +153,13 @@ func (s *Service) AuthenticateAdmin(ctx context.Context, bearer string) (*AdminP
 		return nil, err
 	}
 	// Operators are users of the default project; an admin_role anywhere
-	// else grants nothing.
-	if p.User.AdminRole == nil || p.User.ProjectID != DefaultProjectID {
+	// else grants nothing. Without one, workspace members (SaaS) still get
+	// in, to their own workspaces' projects.
+	if p.User.ProjectID != DefaultProjectID {
 		return nil, ErrForbidden
+	}
+	if p.User.AdminRole == nil {
+		return s.authenticateWorkspaceMember(ctx, p)
 	}
 	if !p.HasMFA() {
 		return nil, ErrMFARequired
@@ -377,7 +389,7 @@ func (s *Service) AdminCreateUser(ctx context.Context, meta RequestMeta, actor A
 	var user dbgen.User
 	err := s.inTx(ctx, func(t *txScope) error {
 		var err error
-		if user, err = t.q.CreateUser(ctx, params); err != nil {
+		if user, err = s.createUser(ctx, t.q, params); err != nil {
 			return err
 		}
 		if hash != "" {
@@ -1175,7 +1187,7 @@ func (s *Service) CreateAdmin(ctx context.Context, rawEmail, pw string) (dbgen.U
 		now := s.now()
 		user, err = t.q.GetLiveUserByEmail(ctx, dbgen.GetLiveUserByEmailParams{Email: email, ProjectID: mustProject(ctx)})
 		if notFound(err) {
-			user, err = t.q.CreateUser(ctx, dbgen.CreateUserParams{ProjectID: mustProject(ctx),
+			user, err = s.createUser(ctx, t.q, dbgen.CreateUserParams{ProjectID: mustProject(ctx),
 				ID: newID(), Email: email, Status: statusActive, EmailVerifiedAt: &now,
 				PublicMetadata: []byte("{}"), PrivateMetadata: []byte("{}"), ServerMetadata: []byte("{}"), Now: now,
 			})

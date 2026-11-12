@@ -163,7 +163,7 @@ func (s *Service) SignUp(ctx context.Context, meta RequestMeta, in SignUpInput) 
 			return fmt.Errorf("service: look up user: %w", err)
 		}
 
-		user, err := t.q.CreateUser(ctx, dbgen.CreateUserParams{ProjectID: mustProject(ctx),
+		user, err := s.createUser(ctx, t.q, dbgen.CreateUserParams{ProjectID: mustProject(ctx),
 			ID: newID(), Email: email, Status: "unverified",
 			DisplayName: strPtr(in.DisplayName), Locale: strPtr(in.Locale),
 			PublicMetadata: publicMetadata, PrivateMetadata: []byte("{}"), ServerMetadata: []byte("{}"), Now: s.now(),

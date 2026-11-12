@@ -64,6 +64,10 @@ type hotCaches struct {
 	apps   hotCache[uuid.UUID, dbgen.App]
 	epochs hotCache[uuid.UUID, time.Time]
 	hooks  hotCache[hookKey, *dbgen.ProjectHook]
+	// SaaS plan checks on user creation: a project's workspace and plan,
+	// and a workspace's monthly active users.
+	quota hotCache[uuid.UUID, dbgen.ProjectQuotaInfoRow]
+	mau   hotCache[uuid.UUID, int]
 }
 
 // cachedApp returns an app, from the cache when it's fresh.

@@ -431,7 +431,7 @@ func (s *Service) resolveSocialUser(ctx context.Context, meta RequestMeta, app d
 			}
 			return err
 		}
-		user, err = t.q.CreateUser(ctx, dbgen.CreateUserParams{ProjectID: mustProject(ctx),
+		user, err = s.createUser(ctx, t.q, dbgen.CreateUserParams{ProjectID: mustProject(ctx),
 			ID: newID(), Email: email, EmailVerifiedAt: &now, Status: statusActive,
 			DisplayName: strPtr(truncate(profile.Name, 200)), AvatarUrl: strPtr(truncate(profile.AvatarURL, 2048)),
 			PublicMetadata: md, PrivateMetadata: []byte("{}"), ServerMetadata: []byte("{}"), Now: now,

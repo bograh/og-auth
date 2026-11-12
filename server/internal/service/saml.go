@@ -443,7 +443,7 @@ func (s *Service) resolveSAMLUser(ctx context.Context, meta RequestMeta, app dbg
 					}
 					return err
 				}
-				user, err = t.q.CreateUser(ctx, dbgen.CreateUserParams{ProjectID: project,
+				user, err = s.createUser(ctx, t.q, dbgen.CreateUserParams{ProjectID: project,
 					ID: newID(), Email: email, EmailVerifiedAt: &now, Status: statusActive, DisplayName: strPtr(name),
 					PublicMetadata: md, PrivateMetadata: []byte("{}"), ServerMetadata: []byte("{}"), Now: now,
 				})

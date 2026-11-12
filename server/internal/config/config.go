@@ -51,6 +51,16 @@ type Config struct {
 	Log       Log      `yaml:"log"`
 	OTel      OTel     `yaml:"otel"`
 	Geo       Geo      `yaml:"geo"`
+	SaaS      SaaS     `yaml:"saas"`
+}
+
+// SaaS turns on hosted mode: anyone can sign up on the dashboard, create a
+// workspace, and run their own projects in it, within their plan.
+type SaaS struct {
+	Enabled bool `yaml:"enabled"`
+	// MaxWorkspacesPerUser caps how many workspaces one account can create,
+	// against sign-up abuse. Invitations to others' workspaces don't count.
+	MaxWorkspacesPerUser int `yaml:"max_workspaces_per_user"`
 }
 
 // Geo configures approximate session locations (SES-1, §9.5.2).
@@ -315,6 +325,7 @@ func Default() Config {
 			ShutdownTimeout: 20 * time.Second,
 		},
 		Database: Database{MaxConns: 20, MigrateOnBoot: true},
+		SaaS:     SaaS{MaxWorkspacesPerUser: 3},
 		Tokens: Tokens{
 			AccessTTL:           10 * time.Minute,
 			RefreshTTL:          30 * 24 * time.Hour,
@@ -402,6 +413,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Geo.IPRetention < 0 {
 		fail("geo.ip_retention", "must not be negative")
+	}
+	if c.SaaS.MaxWorkspacesPerUser < 1 {
+		fail("saas.max_workspaces_per_user", "must be at least 1")
 	}
 	if c.OTel.SamplePercent < 0 || c.OTel.SamplePercent > 100 {
 		fail("otel.sample_percent", "must be between 0 and 100")

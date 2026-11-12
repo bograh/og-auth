@@ -56,6 +56,7 @@ func TestOperatorsLimitedToProjects(t *testing.T) {
 		"listing operators":    agency.do("GET", "/v1/admin/operators", nil),
 		"lifting their limit":  agency.do("PUT", "/v1/admin/operators/"+agencyID+"/projects", map[string]any{"projects": nil}),
 		"deployment audit log": agency.do("GET", "/v1/admin/audit-events?instance=true", nil),
+		"instance kill switch": agency.do("POST", "/v1/admin/sessions/revoke", map[string]any{"instance": true}),
 	} {
 		if res.status != 403 {
 			t.Errorf("%s: %d %s", name, res.status, res.body)

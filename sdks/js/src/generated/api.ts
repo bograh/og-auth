@@ -1278,6 +1278,73 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/platform": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What this deployment offers
+         * @description Public. Tells the dashboard whether people can sign up and create their own workspaces (hosted mode).
+         */
+        get: operations["getPlatform"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/workspaces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List my workspaces
+         * @description The hosted-mode workspaces a dashboard account belongs to, with its role in each.
+         */
+        get: operations["listMyWorkspaces"];
+        put?: never;
+        /**
+         * Create a workspace
+         * @description Hosted mode only. Creates a workspace owned by the caller (a verified
+         *     dashboard account) on the free plan, with a first project of the same
+         *     name in two environments, production and development. Each account
+         *     can create up to `saas.max_workspaces_per_user` workspaces.
+         */
+        post: operations["createMyWorkspace"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/workspace-invites/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept a workspace invitation
+         * @description The invitation only works for the dashboard account whose verified email it was sent to.
+         */
+        post: operations["acceptWorkspaceInvite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/organizations": {
         parameters: {
             query?: never;
@@ -2914,6 +2981,155 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/workspace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The current workspace
+         * @description For workspace members, the workspace that owns the project the request acts in, with its plan and usage.
+         */
+        get: operations["adminGetWorkspace"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Rename the current workspace
+         * @description Owners and admins.
+         */
+        patch: operations["adminRenameWorkspace"];
+        trace?: never;
+    };
+    "/v1/admin/workspace/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List members and open invitations */
+        get: operations["adminListWorkspaceMembers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/workspace/members/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: components["parameters"]["UserId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a member
+         * @description Owners and admins, or members removing themselves. Admins can't remove owners; the last owner stays.
+         */
+        delete: operations["adminRemoveWorkspaceMember"];
+        options?: never;
+        head?: never;
+        /**
+         * Change a member's role
+         * @description Owners and admins; only owners make or unmake owners, and the last owner stays one.
+         */
+        patch: operations["adminSetWorkspaceMemberRole"];
+        trace?: never;
+    };
+    "/v1/admin/workspace/invites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Invite someone to the workspace
+         * @description Owners and admins. Emails a link to the dashboard that is valid for
+         *     7 days. Open invitations count towards the plan's members.
+         */
+        post: operations["adminInviteToWorkspace"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/workspace/invites/{invite_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invite_id: components["parameters"]["InviteId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Withdraw an invitation */
+        delete: operations["adminRevokeWorkspaceInvite"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/workspaces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List every workspace
+         * @description For the deployment's owners and admins (not workspace members). Newest first, up to 500.
+         */
+        get: operations["adminListWorkspaces"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/workspaces/{workspace_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: components["parameters"]["WorkspaceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change a workspace's plan
+         * @description For the deployment's owners and admins.
+         */
+        patch: operations["adminSetWorkspacePlan"];
+        trace?: never;
+    };
     "/v1/admin/projects": {
         parameters: {
             query?: never;
@@ -4150,6 +4366,8 @@ export interface components {
             scopes: string[];
             project?: components["schemas"]["Project"];
             can_manage_projects?: boolean;
+            /** @description For workspace members (hosted mode), the workspace of the current project and their role in it. */
+            workspace?: components["schemas"]["MyWorkspace"];
         };
         SSOStartRequest: {
             /** Format: uuid */
@@ -4509,10 +4727,116 @@ export interface components {
             /** @example acme */
             slug: string;
             name: string;
+            /**
+             * Format: uuid
+             * @description The workspace that owns the project (hosted mode); null for the deployment's own projects.
+             */
+            workspace_id?: string | null;
+            /**
+             * @description Workspace projects come in pairs; the development environment names its production project.
+             * @enum {string}
+             */
+            environment: "production" | "development";
+            /** Format: uuid */
+            production_id?: string | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        Platform: {
+            /** @description People can sign up on the dashboard and create workspaces. */
+            self_serve: boolean;
+        };
+        /** @enum {string} */
+        WorkspaceRole: "owner" | "admin" | "member";
+        Workspace: {
+            /** Format: uuid */
+            id: string;
+            slug: string;
+            name: string;
+            /** @enum {string} */
+            plan: "free" | "pro" | "enterprise";
+            /** Format: date-time */
+            created_at: string;
+        };
+        MyWorkspace: components["schemas"]["Workspace"] & {
+            role: components["schemas"]["WorkspaceRole"];
+        };
+        MyWorkspaceList: {
+            data: components["schemas"]["MyWorkspace"][];
+        };
+        WorkspaceInput: {
+            name: string;
+        };
+        /** @description What the plan allows; 0 means no limit. */
+        PlanLimits: {
+            name: string;
+            projects: number;
+            members: number;
+            monthly_active_users: number;
+            /** @description Users per development environment. */
+            development_users: number;
+        };
+        WorkspaceUsage: {
+            workspace: components["schemas"]["Workspace"];
+            role: components["schemas"]["WorkspaceRole"];
+            plan: components["schemas"]["PlanLimits"];
+            usage: {
+                projects: number;
+                members: number;
+                /** @description Distinct users active this calendar month (UTC) in the production environments. */
+                monthly_active_users: number;
+                by_project: components["schemas"]["ProjectUsage"][];
+            };
+        };
+        ProjectUsage: {
+            /** Format: uuid */
+            project_id: string;
+            monthly_active_users: number;
+        };
+        WorkspaceMember: {
+            /** Format: uuid */
+            user_id: string;
+            email: string;
+            display_name?: string | null;
+            role: components["schemas"]["WorkspaceRole"];
+            /** Format: date-time */
+            joined_at: string;
+        };
+        WorkspaceInvite: {
+            /** Format: uuid */
+            id: string;
+            email: string;
+            /** @enum {string} */
+            role: "admin" | "member";
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at: string;
+        };
+        WorkspaceMemberList: {
+            data: components["schemas"]["WorkspaceMember"][];
+            invites: components["schemas"]["WorkspaceInvite"][];
+        };
+        WorkspaceInviteInput: {
+            email: string;
+            /** @enum {string} */
+            role: "admin" | "member";
+        };
+        WorkspaceRoleInput: {
+            role: components["schemas"]["WorkspaceRole"];
+        };
+        WorkspacePlanInput: {
+            /** @enum {string} */
+            plan: "free" | "pro" | "enterprise";
+        };
+        WorkspaceSummary: components["schemas"]["Workspace"] & {
+            members: number;
+            projects: number;
+        };
+        WorkspaceSummaryList: {
+            data: components["schemas"]["WorkspaceSummary"][];
         };
         ProjectList: {
             data: components["schemas"]["Project"][];
@@ -4797,6 +5121,8 @@ export interface components {
         OrgId: string;
         ConnectionId: string;
         ProjectId: string;
+        WorkspaceId: string;
+        InviteId: string;
         WebhookId: string;
         IdentityId: string;
         TemplateKind: string;
@@ -6666,6 +6992,103 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    getPlatform: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The deployment's capabilities. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Platform"];
+                };
+            };
+        };
+    };
+    listMyWorkspaces: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Workspaces, oldest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyWorkspaceList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    createMyWorkspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspaceInput"];
+            };
+        };
+        responses: {
+            /** @description Workspace created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyWorkspace"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    acceptWorkspaceInvite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TokenRequest"];
+            };
+        };
+        responses: {
+            /** @description Joined. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyWorkspace"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     listMyOrganizations: {
@@ -9500,6 +9923,233 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    adminGetWorkspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The workspace. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceUsage"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    adminRenameWorkspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspaceInput"];
+            };
+        };
+        responses: {
+            /** @description Renamed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workspace"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    adminListWorkspaceMembers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Members, and invitations not yet accepted. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceMemberList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    adminRemoveWorkspaceMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: components["parameters"]["UserId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    adminSetWorkspaceMemberRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: components["parameters"]["UserId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspaceRoleInput"];
+            };
+        };
+        responses: {
+            /** @description Role changed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    adminInviteToWorkspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspaceInviteInput"];
+            };
+        };
+        responses: {
+            /** @description Invitation sent. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceInvite"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    adminRevokeWorkspaceInvite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invite_id: components["parameters"]["InviteId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Withdrawn. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    adminListWorkspaces: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Workspaces. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceSummaryList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    adminSetWorkspacePlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: components["parameters"]["WorkspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspacePlanInput"];
+            };
+        };
+        responses: {
+            /** @description Plan changed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workspace"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Unprocessable"];
         };
     };
     adminListProjects: {

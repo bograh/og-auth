@@ -43,6 +43,15 @@ func (s *Server) AdminWhoAmI(w http.ResponseWriter, r *http.Request) {
 		proj := toProject(p)
 		out.Project = &proj
 	}
+	ws, err := s.deps.Service.MyCurrentWorkspace(r.Context(), a)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if ws != nil {
+		mine := toMyWorkspace(*ws)
+		out.Workspace = &mine
+	}
 	writeJSON(w, http.StatusOK, out)
 }
 

@@ -62,8 +62,14 @@ func OperatorScopes(role string) []string {
 // Scopes returns what the caller may do.
 func (a *AdminPrincipal) Scopes() []string { return slices.Clone(a.scopes) }
 
-// Role returns the operator role, or "" for an API key.
-func (a *AdminPrincipal) Role() string { return a.role }
+// Role returns the operator role, the workspace role for a workspace
+// member, or "" for an API key.
+func (a *AdminPrincipal) Role() string {
+	if a.workspaceRole != "" {
+		return a.workspaceRole
+	}
+	return a.role
+}
 
 // errImpersonating blocks sensitive self-service while an operator is
 // acting as the user: those changes must come from the user.
@@ -303,7 +309,9 @@ type BulkRevokeInput struct {
 func (s *Service) AdminBulkRevoke(ctx context.Context, meta RequestMeta, a *AdminPrincipal, in BulkRevokeInput) (int, error) {
 	actor := a.Actor
 	project := mustProject(ctx)
-	if in.Instance && (a.apiKey || a.role != adminRoleOwner) {
+	// The instance-wide switch is for unrestricted owners: an operator held
+	// to some projects, or a workspace member, must not reach the rest.
+	if in.Instance && (a.apiKey || a.role != adminRoleOwner || a.restricted) {
 		return 0, newError(http.StatusForbidden, "owner_required", "Only an owner can sign out every project at once.")
 	}
 	chosen := 0

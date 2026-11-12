@@ -119,7 +119,7 @@ func (s *Service) importRow(ctx context.Context, i int, row ImportUser, res *Imp
 		if row.EmailVerified {
 			params.Status, params.EmailVerifiedAt = statusActive, &now
 		}
-		user, err := t.q.CreateUser(ctx, params)
+		user, err := s.createUser(ctx, t.q, params)
 		if err != nil {
 			return err
 		}

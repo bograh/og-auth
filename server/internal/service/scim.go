@@ -196,7 +196,7 @@ func (s *Service) SCIMCreateUser(ctx context.Context, meta RequestMeta, c *SCIMC
 			status = statusDisabled
 		}
 		var err error
-		user, err = t.q.CreateUser(ctx, dbgen.CreateUserParams{ProjectID: c.Conn.ProjectID,
+		user, err = s.createUser(ctx, t.q, dbgen.CreateUserParams{ProjectID: c.Conn.ProjectID,
 			ID: newID(), Email: email, EmailVerifiedAt: &now, Status: status, DisplayName: strPtr(displayName(in)),
 			PublicMetadata: []byte("{}"), PrivateMetadata: []byte("{}"), ServerMetadata: []byte("{}"), Now: now,
 		})

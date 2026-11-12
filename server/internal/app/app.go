@@ -288,7 +288,7 @@ func (a *App) Service() *service.Service { return a.service }
 func (a *App) Handler() http.Handler {
 	proxies, _ := a.cfg.TrustedProxyPrefixes() // validated at startup
 	var landing http.Handler
-	if a.cfg.Server.LandingPage {
+	if a.cfg.Server.LandingPage || a.cfg.SaaS.Enabled {
 		landing = dashboardui.LandingHandler()
 	}
 	return a.tracing.Handler(httpapi.NewHandler(httpapi.Deps{

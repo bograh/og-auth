@@ -9,7 +9,8 @@ import (
 )
 
 func toProject(p dbgen.Project) api.Project {
-	return api.Project{Id: p.ID, Slug: p.Slug, Name: p.Name, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt}
+	return api.Project{Id: p.ID, Slug: p.Slug, Name: p.Name, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt,
+		WorkspaceId: p.WorkspaceID, Environment: api.ProjectEnvironment(p.Environment), ProductionId: p.ProductionID}
 }
 
 // adminAny returns the Admin API caller without requiring a scope; project

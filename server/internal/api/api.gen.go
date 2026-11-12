@@ -618,6 +618,27 @@ func (e MfaVerifyRequestMethod) Valid() bool {
 	}
 }
 
+// Defines values for MyWorkspacePlan.
+const (
+	MyWorkspacePlanEnterprise MyWorkspacePlan = "enterprise"
+	MyWorkspacePlanFree       MyWorkspacePlan = "free"
+	MyWorkspacePlanPro        MyWorkspacePlan = "pro"
+)
+
+// Valid indicates whether the value is a known member of the MyWorkspacePlan enum.
+func (e MyWorkspacePlan) Valid() bool {
+	switch e {
+	case MyWorkspacePlanEnterprise:
+		return true
+	case MyWorkspacePlanFree:
+		return true
+	case MyWorkspacePlanPro:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for OAuthRevokeRequestTokenTypeHint.
 const (
 	OAuthRevokeRequestTokenTypeHintAccessToken  OAuthRevokeRequestTokenTypeHint = "access_token"
@@ -708,6 +729,24 @@ func (e OperatorRole) Valid() bool {
 	case OperatorRoleSupport:
 		return true
 	case OperatorRoleViewer:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ProjectEnvironment.
+const (
+	Development ProjectEnvironment = "development"
+	Production  ProjectEnvironment = "production"
+)
+
+// Valid indicates whether the value is a known member of the ProjectEnvironment enum.
+func (e ProjectEnvironment) Valid() bool {
+	switch e {
+	case Development:
+		return true
+	case Production:
 		return true
 	default:
 		return false
@@ -921,6 +960,126 @@ func (e UserStatus) Valid() bool {
 	}
 }
 
+// Defines values for WorkspacePlan.
+const (
+	WorkspacePlanEnterprise WorkspacePlan = "enterprise"
+	WorkspacePlanFree       WorkspacePlan = "free"
+	WorkspacePlanPro        WorkspacePlan = "pro"
+)
+
+// Valid indicates whether the value is a known member of the WorkspacePlan enum.
+func (e WorkspacePlan) Valid() bool {
+	switch e {
+	case WorkspacePlanEnterprise:
+		return true
+	case WorkspacePlanFree:
+		return true
+	case WorkspacePlanPro:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkspaceInviteRole.
+const (
+	WorkspaceInviteRoleAdmin  WorkspaceInviteRole = "admin"
+	WorkspaceInviteRoleMember WorkspaceInviteRole = "member"
+)
+
+// Valid indicates whether the value is a known member of the WorkspaceInviteRole enum.
+func (e WorkspaceInviteRole) Valid() bool {
+	switch e {
+	case WorkspaceInviteRoleAdmin:
+		return true
+	case WorkspaceInviteRoleMember:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkspaceInviteInputRole.
+const (
+	WorkspaceInviteInputRoleAdmin  WorkspaceInviteInputRole = "admin"
+	WorkspaceInviteInputRoleMember WorkspaceInviteInputRole = "member"
+)
+
+// Valid indicates whether the value is a known member of the WorkspaceInviteInputRole enum.
+func (e WorkspaceInviteInputRole) Valid() bool {
+	switch e {
+	case WorkspaceInviteInputRoleAdmin:
+		return true
+	case WorkspaceInviteInputRoleMember:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkspacePlanInputPlan.
+const (
+	WorkspacePlanInputPlanEnterprise WorkspacePlanInputPlan = "enterprise"
+	WorkspacePlanInputPlanFree       WorkspacePlanInputPlan = "free"
+	WorkspacePlanInputPlanPro        WorkspacePlanInputPlan = "pro"
+)
+
+// Valid indicates whether the value is a known member of the WorkspacePlanInputPlan enum.
+func (e WorkspacePlanInputPlan) Valid() bool {
+	switch e {
+	case WorkspacePlanInputPlanEnterprise:
+		return true
+	case WorkspacePlanInputPlanFree:
+		return true
+	case WorkspacePlanInputPlanPro:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkspaceRole.
+const (
+	WorkspaceRoleAdmin  WorkspaceRole = "admin"
+	WorkspaceRoleMember WorkspaceRole = "member"
+	WorkspaceRoleOwner  WorkspaceRole = "owner"
+)
+
+// Valid indicates whether the value is a known member of the WorkspaceRole enum.
+func (e WorkspaceRole) Valid() bool {
+	switch e {
+	case WorkspaceRoleAdmin:
+		return true
+	case WorkspaceRoleMember:
+		return true
+	case WorkspaceRoleOwner:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkspaceSummaryPlan.
+const (
+	WorkspaceSummaryPlanEnterprise WorkspaceSummaryPlan = "enterprise"
+	WorkspaceSummaryPlanFree       WorkspaceSummaryPlan = "free"
+	WorkspaceSummaryPlanPro        WorkspaceSummaryPlan = "pro"
+)
+
+// Valid indicates whether the value is a known member of the WorkspaceSummaryPlan enum.
+func (e WorkspaceSummaryPlan) Valid() bool {
+	switch e {
+	case WorkspaceSummaryPlanEnterprise:
+		return true
+	case WorkspaceSummaryPlanFree:
+		return true
+	case WorkspaceSummaryPlanPro:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for Oauth2RegisterClientJSONBodySubjectType.
 const (
 	Oauth2RegisterClientJSONBodySubjectTypePairwise Oauth2RegisterClientJSONBodySubjectType = "pairwise"
@@ -1076,6 +1235,9 @@ type AdminIdentity struct {
 	Project           *Project               `json:"project,omitempty"`
 	Role              *string                `json:"role,omitempty"`
 	Scopes            []string               `json:"scopes"`
+
+	// Workspace For workspace members (hosted mode), the workspace of the current project and their role in it.
+	Workspace *MyWorkspace `json:"workspace,omitempty"`
 }
 
 // AdminIdentityActorType defines model for AdminIdentity.ActorType.
@@ -1963,6 +2125,24 @@ type MyOrganizationList struct {
 	Data []MyOrganization `json:"data"`
 }
 
+// MyWorkspace defines model for MyWorkspace.
+type MyWorkspace struct {
+	CreatedAt time.Time          `json:"created_at"`
+	Id        openapi_types.UUID `json:"id"`
+	Name      string             `json:"name"`
+	Plan      MyWorkspacePlan    `json:"plan"`
+	Role      WorkspaceRole      `json:"role"`
+	Slug      string             `json:"slug"`
+}
+
+// MyWorkspacePlan defines model for MyWorkspace.Plan.
+type MyWorkspacePlan string
+
+// MyWorkspaceList defines model for MyWorkspaceList.
+type MyWorkspaceList struct {
+	Data []MyWorkspace `json:"data"`
+}
+
 // OAuthCodeExchange defines model for OAuthCodeExchange.
 type OAuthCodeExchange struct {
 	AppId        openapi_types.UUID `json:"app_id"`
@@ -2186,6 +2366,22 @@ type PasswordSignInRequest struct {
 // PersonalData Profile, sign-in methods, sessions, second factors (no secrets), organizations and audit events.
 type PersonalData map[string]interface{}
 
+// PlanLimits What the plan allows; 0 means no limit.
+type PlanLimits struct {
+	// DevelopmentUsers Users per development environment.
+	DevelopmentUsers   int    `json:"development_users"`
+	Members            int    `json:"members"`
+	MonthlyActiveUsers int    `json:"monthly_active_users"`
+	Name               string `json:"name"`
+	Projects           int    `json:"projects"`
+}
+
+// Platform defines model for Platform.
+type Platform struct {
+	// SelfServe People can sign up on the dashboard and create workspaces.
+	SelfServe bool `json:"self_serve"`
+}
+
 // Problem RFC 9457 Problem Details.
 type Problem struct {
 	// Code Stable machine-readable error code.
@@ -2209,14 +2405,24 @@ type Problem struct {
 
 // Project defines model for Project.
 type Project struct {
-	CreatedAt time.Time          `json:"created_at"`
-	Id        openapi_types.UUID `json:"id"`
-	Name      string             `json:"name"`
+	CreatedAt time.Time `json:"created_at"`
+
+	// Environment Workspace projects come in pairs; the development environment names its production project.
+	Environment  ProjectEnvironment  `json:"environment"`
+	Id           openapi_types.UUID  `json:"id"`
+	Name         string              `json:"name"`
+	ProductionId *openapi_types.UUID `json:"production_id,omitempty"`
 
 	// Slug Examples: acme
 	Slug      string    `json:"slug"`
 	UpdatedAt time.Time `json:"updated_at"`
+
+	// WorkspaceId The workspace that owns the project (hosted mode); null for the deployment's own projects.
+	WorkspaceId *openapi_types.UUID `json:"workspace_id,omitempty"`
 }
+
+// ProjectEnvironment Workspace projects come in pairs; the development environment names its production project.
+type ProjectEnvironment string
 
 // ProjectInput defines model for ProjectInput.
 type ProjectInput struct {
@@ -2277,6 +2483,12 @@ type ProjectSettingsView struct {
 // ProjectUpdate defines model for ProjectUpdate.
 type ProjectUpdate struct {
 	Name *string `json:"name,omitempty"`
+}
+
+// ProjectUsage defines model for ProjectUsage.
+type ProjectUsage struct {
+	MonthlyActiveUsers int                `json:"monthly_active_users"`
+	ProjectId          openapi_types.UUID `json:"project_id"`
 }
 
 // ProviderInput defines model for ProviderInput.
@@ -2864,6 +3076,110 @@ type WebhookUpdate struct {
 	Url          *string   `json:"url,omitempty"`
 }
 
+// Workspace defines model for Workspace.
+type Workspace struct {
+	CreatedAt time.Time          `json:"created_at"`
+	Id        openapi_types.UUID `json:"id"`
+	Name      string             `json:"name"`
+	Plan      WorkspacePlan      `json:"plan"`
+	Slug      string             `json:"slug"`
+}
+
+// WorkspacePlan defines model for Workspace.Plan.
+type WorkspacePlan string
+
+// WorkspaceInput defines model for WorkspaceInput.
+type WorkspaceInput struct {
+	Name string `json:"name"`
+}
+
+// WorkspaceInvite defines model for WorkspaceInvite.
+type WorkspaceInvite struct {
+	CreatedAt time.Time           `json:"created_at"`
+	Email     string              `json:"email"`
+	ExpiresAt time.Time           `json:"expires_at"`
+	Id        openapi_types.UUID  `json:"id"`
+	Role      WorkspaceInviteRole `json:"role"`
+}
+
+// WorkspaceInviteRole defines model for WorkspaceInvite.Role.
+type WorkspaceInviteRole string
+
+// WorkspaceInviteInput defines model for WorkspaceInviteInput.
+type WorkspaceInviteInput struct {
+	Email string                   `json:"email"`
+	Role  WorkspaceInviteInputRole `json:"role"`
+}
+
+// WorkspaceInviteInputRole defines model for WorkspaceInviteInput.Role.
+type WorkspaceInviteInputRole string
+
+// WorkspaceMember defines model for WorkspaceMember.
+type WorkspaceMember struct {
+	DisplayName *string            `json:"display_name,omitempty"`
+	Email       string             `json:"email"`
+	JoinedAt    time.Time          `json:"joined_at"`
+	Role        WorkspaceRole      `json:"role"`
+	UserId      openapi_types.UUID `json:"user_id"`
+}
+
+// WorkspaceMemberList defines model for WorkspaceMemberList.
+type WorkspaceMemberList struct {
+	Data    []WorkspaceMember `json:"data"`
+	Invites []WorkspaceInvite `json:"invites"`
+}
+
+// WorkspacePlanInput defines model for WorkspacePlanInput.
+type WorkspacePlanInput struct {
+	Plan WorkspacePlanInputPlan `json:"plan"`
+}
+
+// WorkspacePlanInputPlan defines model for WorkspacePlanInput.Plan.
+type WorkspacePlanInputPlan string
+
+// WorkspaceRole defines model for WorkspaceRole.
+type WorkspaceRole string
+
+// WorkspaceRoleInput defines model for WorkspaceRoleInput.
+type WorkspaceRoleInput struct {
+	Role WorkspaceRole `json:"role"`
+}
+
+// WorkspaceSummary defines model for WorkspaceSummary.
+type WorkspaceSummary struct {
+	CreatedAt time.Time            `json:"created_at"`
+	Id        openapi_types.UUID   `json:"id"`
+	Members   int                  `json:"members"`
+	Name      string               `json:"name"`
+	Plan      WorkspaceSummaryPlan `json:"plan"`
+	Projects  int                  `json:"projects"`
+	Slug      string               `json:"slug"`
+}
+
+// WorkspaceSummaryPlan defines model for WorkspaceSummary.Plan.
+type WorkspaceSummaryPlan string
+
+// WorkspaceSummaryList defines model for WorkspaceSummaryList.
+type WorkspaceSummaryList struct {
+	Data []WorkspaceSummary `json:"data"`
+}
+
+// WorkspaceUsage defines model for WorkspaceUsage.
+type WorkspaceUsage struct {
+	// Plan What the plan allows; 0 means no limit.
+	Plan  PlanLimits    `json:"plan"`
+	Role  WorkspaceRole `json:"role"`
+	Usage struct {
+		ByProject []ProjectUsage `json:"by_project"`
+		Members   int            `json:"members"`
+
+		// MonthlyActiveUsers Distinct users active this calendar month (UTC) in the production environments.
+		MonthlyActiveUsers int `json:"monthly_active_users"`
+		Projects           int `json:"projects"`
+	} `json:"usage"`
+	Workspace Workspace `json:"workspace"`
+}
+
 // ApiKeyId defines model for ApiKeyId.
 type ApiKeyId = openapi_types.UUID
 
@@ -2887,6 +3203,9 @@ type IdempotencyKey = string
 
 // IdentityId defines model for IdentityId.
 type IdentityId = openapi_types.UUID
+
+// InviteId defines model for InviteId.
+type InviteId = openapi_types.UUID
 
 // Limit defines model for Limit.
 type Limit = int
@@ -2914,6 +3233,9 @@ type UserId = openapi_types.UUID
 
 // WebhookId defines model for WebhookId.
 type WebhookId = openapi_types.UUID
+
+// WorkspaceId defines model for WorkspaceId.
+type WorkspaceId = openapi_types.UUID
 
 // BadRequest RFC 9457 Problem Details.
 type BadRequest = Problem
@@ -3507,6 +3829,18 @@ type AdminCreateWebhookJSONRequestBody = WebhookInput
 // AdminUpdateWebhookJSONRequestBody defines body for AdminUpdateWebhook for application/json ContentType.
 type AdminUpdateWebhookJSONRequestBody = WebhookUpdate
 
+// AdminRenameWorkspaceJSONRequestBody defines body for AdminRenameWorkspace for application/json ContentType.
+type AdminRenameWorkspaceJSONRequestBody = WorkspaceInput
+
+// AdminInviteToWorkspaceJSONRequestBody defines body for AdminInviteToWorkspace for application/json ContentType.
+type AdminInviteToWorkspaceJSONRequestBody = WorkspaceInviteInput
+
+// AdminSetWorkspaceMemberRoleJSONRequestBody defines body for AdminSetWorkspaceMemberRole for application/json ContentType.
+type AdminSetWorkspaceMemberRoleJSONRequestBody = WorkspaceRoleInput
+
+// AdminSetWorkspacePlanJSONRequestBody defines body for AdminSetWorkspacePlan for application/json ContentType.
+type AdminSetWorkspacePlanJSONRequestBody = WorkspacePlanInput
+
 // VerifyEmailJSONRequestBody defines body for VerifyEmail for application/json ContentType.
 type VerifyEmailJSONRequestBody = VerifyEmailRequest
 
@@ -3545,6 +3879,12 @@ type ConfirmPhoneVerificationJSONRequestBody ConfirmPhoneVerificationJSONBody
 
 // ReauthenticateJSONRequestBody defines body for Reauthenticate for application/json ContentType.
 type ReauthenticateJSONRequestBody = ReauthenticateRequest
+
+// AcceptWorkspaceInviteJSONRequestBody defines body for AcceptWorkspaceInvite for application/json ContentType.
+type AcceptWorkspaceInviteJSONRequestBody = TokenRequest
+
+// CreateMyWorkspaceJSONRequestBody defines body for CreateMyWorkspace for application/json ContentType.
+type CreateMyWorkspaceJSONRequestBody = WorkspaceInput
 
 // VerifyMfaChallengeJSONRequestBody defines body for VerifyMfaChallenge for application/json ContentType.
 type VerifyMfaChallengeJSONRequestBody = MfaVerifyRequest
@@ -4949,6 +5289,33 @@ type ServerInterface interface {
 	// AdminTestWebhook Send a test event
 	// (POST /v1/admin/webhooks/{webhook_id}/test)
 	AdminTestWebhook(w http.ResponseWriter, r *http.Request, webhookId WebhookId)
+	// AdminGetWorkspace The current workspace
+	// (GET /v1/admin/workspace)
+	AdminGetWorkspace(w http.ResponseWriter, r *http.Request)
+	// AdminRenameWorkspace Rename the current workspace
+	// (PATCH /v1/admin/workspace)
+	AdminRenameWorkspace(w http.ResponseWriter, r *http.Request)
+	// AdminInviteToWorkspace Invite someone to the workspace
+	// (POST /v1/admin/workspace/invites)
+	AdminInviteToWorkspace(w http.ResponseWriter, r *http.Request)
+	// AdminRevokeWorkspaceInvite Withdraw an invitation
+	// (DELETE /v1/admin/workspace/invites/{invite_id})
+	AdminRevokeWorkspaceInvite(w http.ResponseWriter, r *http.Request, inviteId InviteId)
+	// AdminListWorkspaceMembers List members and open invitations
+	// (GET /v1/admin/workspace/members)
+	AdminListWorkspaceMembers(w http.ResponseWriter, r *http.Request)
+	// AdminRemoveWorkspaceMember Remove a member
+	// (DELETE /v1/admin/workspace/members/{user_id})
+	AdminRemoveWorkspaceMember(w http.ResponseWriter, r *http.Request, userId UserId)
+	// AdminSetWorkspaceMemberRole Change a member's role
+	// (PATCH /v1/admin/workspace/members/{user_id})
+	AdminSetWorkspaceMemberRole(w http.ResponseWriter, r *http.Request, userId UserId)
+	// AdminListWorkspaces List every workspace
+	// (GET /v1/admin/workspaces)
+	AdminListWorkspaces(w http.ResponseWriter, r *http.Request)
+	// AdminSetWorkspacePlan Change a workspace's plan
+	// (PATCH /v1/admin/workspaces/{workspace_id})
+	AdminSetWorkspacePlan(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId)
 	// GetPublicApp Public app information
 	// (GET /v1/apps/{app_id})
 	GetPublicApp(w http.ResponseWriter, r *http.Request, appId AppId)
@@ -5036,6 +5403,15 @@ type ServerInterface interface {
 	// RevokeMySession Revoke one of my sessions
 	// (DELETE /v1/me/sessions/{sid})
 	RevokeMySession(w http.ResponseWriter, r *http.Request, sid SessionId)
+	// AcceptWorkspaceInvite Accept a workspace invitation
+	// (POST /v1/me/workspace-invites/accept)
+	AcceptWorkspaceInvite(w http.ResponseWriter, r *http.Request)
+	// ListMyWorkspaces List my workspaces
+	// (GET /v1/me/workspaces)
+	ListMyWorkspaces(w http.ResponseWriter, r *http.Request)
+	// CreateMyWorkspace Create a workspace
+	// (POST /v1/me/workspaces)
+	CreateMyWorkspace(w http.ResponseWriter, r *http.Request)
 	// VerifyMfaChallenge Complete an MFA challenge
 	// (POST /v1/mfa/challenge/verify)
 	VerifyMfaChallenge(w http.ResponseWriter, r *http.Request)
@@ -5081,6 +5457,9 @@ type ServerInterface interface {
 	// ResetPassword Set a new password with a reset token
 	// (POST /v1/password/reset)
 	ResetPassword(w http.ResponseWriter, r *http.Request)
+	// GetPlatform What this deployment offers
+	// (GET /v1/platform)
+	GetPlatform(w http.ResponseWriter, r *http.Request)
 	// GetRevocations Revocation snapshot
 	// (GET /v1/revocations)
 	GetRevocations(w http.ResponseWriter, r *http.Request, params GetRevocationsParams)
@@ -5957,6 +6336,60 @@ func (_ Unimplemented) AdminTestWebhook(w http.ResponseWriter, r *http.Request, 
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// AdminGetWorkspace The current workspace
+// (GET /v1/admin/workspace)
+func (_ Unimplemented) AdminGetWorkspace(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminRenameWorkspace Rename the current workspace
+// (PATCH /v1/admin/workspace)
+func (_ Unimplemented) AdminRenameWorkspace(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminInviteToWorkspace Invite someone to the workspace
+// (POST /v1/admin/workspace/invites)
+func (_ Unimplemented) AdminInviteToWorkspace(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminRevokeWorkspaceInvite Withdraw an invitation
+// (DELETE /v1/admin/workspace/invites/{invite_id})
+func (_ Unimplemented) AdminRevokeWorkspaceInvite(w http.ResponseWriter, r *http.Request, inviteId InviteId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminListWorkspaceMembers List members and open invitations
+// (GET /v1/admin/workspace/members)
+func (_ Unimplemented) AdminListWorkspaceMembers(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminRemoveWorkspaceMember Remove a member
+// (DELETE /v1/admin/workspace/members/{user_id})
+func (_ Unimplemented) AdminRemoveWorkspaceMember(w http.ResponseWriter, r *http.Request, userId UserId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminSetWorkspaceMemberRole Change a member's role
+// (PATCH /v1/admin/workspace/members/{user_id})
+func (_ Unimplemented) AdminSetWorkspaceMemberRole(w http.ResponseWriter, r *http.Request, userId UserId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminListWorkspaces List every workspace
+// (GET /v1/admin/workspaces)
+func (_ Unimplemented) AdminListWorkspaces(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminSetWorkspacePlan Change a workspace's plan
+// (PATCH /v1/admin/workspaces/{workspace_id})
+func (_ Unimplemented) AdminSetWorkspacePlan(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // GetPublicApp Public app information
 // (GET /v1/apps/{app_id})
 func (_ Unimplemented) GetPublicApp(w http.ResponseWriter, r *http.Request, appId AppId) {
@@ -6131,6 +6564,24 @@ func (_ Unimplemented) RevokeMySession(w http.ResponseWriter, r *http.Request, s
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// AcceptWorkspaceInvite Accept a workspace invitation
+// (POST /v1/me/workspace-invites/accept)
+func (_ Unimplemented) AcceptWorkspaceInvite(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListMyWorkspaces List my workspaces
+// (GET /v1/me/workspaces)
+func (_ Unimplemented) ListMyWorkspaces(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateMyWorkspace Create a workspace
+// (POST /v1/me/workspaces)
+func (_ Unimplemented) CreateMyWorkspace(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // VerifyMfaChallenge Complete an MFA challenge
 // (POST /v1/mfa/challenge/verify)
 func (_ Unimplemented) VerifyMfaChallenge(w http.ResponseWriter, r *http.Request) {
@@ -6218,6 +6669,12 @@ func (_ Unimplemented) ForgotPassword(w http.ResponseWriter, r *http.Request) {
 // ResetPassword Set a new password with a reset token
 // (POST /v1/password/reset)
 func (_ Unimplemented) ResetPassword(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetPlatform What this deployment offers
+// (GET /v1/platform)
+func (_ Unimplemented) GetPlatform(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -10047,6 +10504,180 @@ func (siw *ServerInterfaceWrapper) AdminTestWebhook(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// AdminGetWorkspace operation middleware
+func (siw *ServerInterfaceWrapper) AdminGetWorkspace(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminGetWorkspace(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminRenameWorkspace operation middleware
+func (siw *ServerInterfaceWrapper) AdminRenameWorkspace(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminRenameWorkspace(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminInviteToWorkspace operation middleware
+func (siw *ServerInterfaceWrapper) AdminInviteToWorkspace(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminInviteToWorkspace(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminRevokeWorkspaceInvite operation middleware
+func (siw *ServerInterfaceWrapper) AdminRevokeWorkspaceInvite(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "invite_id" -------------
+	var inviteId InviteId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "invite_id", chi.URLParam(r, "invite_id"), &inviteId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "invite_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminRevokeWorkspaceInvite(w, r, inviteId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminListWorkspaceMembers operation middleware
+func (siw *ServerInterfaceWrapper) AdminListWorkspaceMembers(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminListWorkspaceMembers(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminRemoveWorkspaceMember operation middleware
+func (siw *ServerInterfaceWrapper) AdminRemoveWorkspaceMember(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "user_id" -------------
+	var userId UserId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "user_id", chi.URLParam(r, "user_id"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminRemoveWorkspaceMember(w, r, userId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminSetWorkspaceMemberRole operation middleware
+func (siw *ServerInterfaceWrapper) AdminSetWorkspaceMemberRole(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "user_id" -------------
+	var userId UserId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "user_id", chi.URLParam(r, "user_id"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminSetWorkspaceMemberRole(w, r, userId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminListWorkspaces operation middleware
+func (siw *ServerInterfaceWrapper) AdminListWorkspaces(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminListWorkspaces(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminSetWorkspacePlan operation middleware
+func (siw *ServerInterfaceWrapper) AdminSetWorkspacePlan(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workspace_id" -------------
+	var workspaceId WorkspaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspace_id", chi.URLParam(r, "workspace_id"), &workspaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspace_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminSetWorkspacePlan(w, r, workspaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetPublicApp operation middleware
 func (siw *ServerInterfaceWrapper) GetPublicApp(w http.ResponseWriter, r *http.Request) {
 
@@ -10556,6 +11187,48 @@ func (siw *ServerInterfaceWrapper) RevokeMySession(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// AcceptWorkspaceInvite operation middleware
+func (siw *ServerInterfaceWrapper) AcceptWorkspaceInvite(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AcceptWorkspaceInvite(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListMyWorkspaces operation middleware
+func (siw *ServerInterfaceWrapper) ListMyWorkspaces(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListMyWorkspaces(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateMyWorkspace operation middleware
+func (siw *ServerInterfaceWrapper) CreateMyWorkspace(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateMyWorkspace(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // VerifyMfaChallenge operation middleware
 func (siw *ServerInterfaceWrapper) VerifyMfaChallenge(w http.ResponseWriter, r *http.Request) {
 
@@ -10939,6 +11612,20 @@ func (siw *ServerInterfaceWrapper) ResetPassword(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ResetPassword(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetPlatform operation middleware
+func (siw *ServerInterfaceWrapper) GetPlatform(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPlatform(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -11636,6 +12323,18 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/v1/me/identities/{provider}/link", wrapper.LinkMyIdentity)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/platform", wrapper.GetPlatform)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/me/workspaces", wrapper.ListMyWorkspaces)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/me/workspaces", wrapper.CreateMyWorkspace)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/me/workspace-invites/accept", wrapper.AcceptWorkspaceInvite)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/me/organizations", wrapper.ListMyOrganizations)
 	})
 	r.Group(func(r chi.Router) {
@@ -11946,6 +12645,33 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/v1/admin/hooks/{kind}", wrapper.AdminSetHook)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/admin/workspace", wrapper.AdminGetWorkspace)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/v1/admin/workspace", wrapper.AdminRenameWorkspace)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/admin/workspace/members", wrapper.AdminListWorkspaceMembers)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/v1/admin/workspace/members/{user_id}", wrapper.AdminRemoveWorkspaceMember)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/v1/admin/workspace/members/{user_id}", wrapper.AdminSetWorkspaceMemberRole)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/admin/workspace/invites", wrapper.AdminInviteToWorkspace)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/v1/admin/workspace/invites/{invite_id}", wrapper.AdminRevokeWorkspaceInvite)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/admin/workspaces", wrapper.AdminListWorkspaces)
+	})
+	r.Group(func(r chi.Router) {
+		r.Patch(options.BaseURL+"/v1/admin/workspaces/{workspace_id}", wrapper.AdminSetWorkspacePlan)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/admin/projects", wrapper.AdminListProjects)
