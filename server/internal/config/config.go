@@ -61,7 +61,24 @@ type SaaS struct {
 	// MaxWorkspacesPerUser caps how many workspaces one account can create,
 	// against sign-up abuse. Invitations to others' workspaces don't count.
 	MaxWorkspacesPerUser int `yaml:"max_workspaces_per_user"`
+	// Stripe sells the Pro plan. Billing is on when SecretKey is set.
+	Stripe Stripe `yaml:"stripe"`
 }
+
+// Stripe configures billing for hosted mode (docs/billing.md).
+type Stripe struct {
+	// SecretKey is the Stripe secret (or restricted) API key.
+	SecretKey Secret `yaml:"secret_key"`
+	// WebhookSecret is the webhook endpoint's signing secret (whsec_...).
+	WebhookSecret Secret `yaml:"webhook_secret"`
+	// ProPriceID is the recurring price that Checkout sells for Pro.
+	ProPriceID string `yaml:"pro_price_id"`
+	// APIBase overrides https://api.stripe.com (tests).
+	APIBase string `yaml:"api_base"`
+}
+
+// BillingEnabled reports whether workspaces can buy plans through Stripe.
+func (s SaaS) BillingEnabled() bool { return !s.Stripe.SecretKey.IsZero() }
 
 // Geo configures approximate session locations (SES-1, §9.5.2).
 type Geo struct {
@@ -325,7 +342,7 @@ func Default() Config {
 			ShutdownTimeout: 20 * time.Second,
 		},
 		Database: Database{MaxConns: 20, MigrateOnBoot: true},
-		SaaS:     SaaS{MaxWorkspacesPerUser: 3},
+		SaaS:     SaaS{MaxWorkspacesPerUser: 3, Stripe: Stripe{APIBase: "https://api.stripe.com"}},
 		Tokens: Tokens{
 			AccessTTL:           10 * time.Minute,
 			RefreshTTL:          30 * 24 * time.Hour,
@@ -416,6 +433,23 @@ func (c *Config) Validate() error {
 	}
 	if c.SaaS.MaxWorkspacesPerUser < 1 {
 		fail("saas.max_workspaces_per_user", "must be at least 1")
+	}
+	if c.SaaS.BillingEnabled() {
+		if !c.SaaS.Enabled {
+			fail("saas.stripe.secret_key", "billing needs hosted mode: set saas.enabled too")
+		}
+		if c.SaaS.Stripe.WebhookSecret.IsZero() {
+			fail("saas.stripe.webhook_secret", "is required when saas.stripe.secret_key is set")
+		}
+		if c.SaaS.Stripe.ProPriceID == "" {
+			fail("saas.stripe.pro_price_id", "is required when saas.stripe.secret_key is set")
+		}
+		switch u, err := url.Parse(c.SaaS.Stripe.APIBase); {
+		case err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "":
+			fail("saas.stripe.api_base", "must be an absolute http(s) URL")
+		case c.Env == EnvProduction && u.Scheme != "https":
+			fail("saas.stripe.api_base", "must use https in production")
+		}
 	}
 	if c.OTel.SamplePercent < 0 || c.OTel.SamplePercent > 100 {
 		fail("otel.sample_percent", "must be between 0 and 100")
