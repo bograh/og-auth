@@ -38,8 +38,10 @@ and revocation.
 
 ## What the pages look like
 
-The pages use the React components from `@og-auth/react`, with the
-project's name at the top, and follow the browser's light or dark setting.
+The pages use the React components from `@og-auth/react`, with the app's
+logo (or its initial) and name at the top, and follow the browser's light or
+dark setting. An app that sets its own background colour gets the light
+components on it.
 They are served with a strict Content Security Policy (scripts and API
 calls from Og-Auth's own origin only, no framing) and `no-referrer`.
 

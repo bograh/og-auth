@@ -8,6 +8,8 @@ export default defineConfig({
   // The Go server serves the built pages under /hosted/.
   base: "/hosted/",
   plugins: [react()],
+  // Fonts are files, never data: URIs: the CSP allows fonts from the server only.
+  build: { assetsInlineLimit: (file) => (/\.(woff2?|ttf|otf)$/.test(file) ? false : undefined) },
   server: { proxy: { "/v1": apiTarget } },
   test: {
     environment: "jsdom",

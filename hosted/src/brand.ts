@@ -35,8 +35,11 @@ export function toBrand(a: PublicAppearance | undefined): Brand {
       localization[key] = (...args: unknown[]) => template.replace(/\{(\d+)\}/g, (_, n: string) => String(args[Number(n) - 1] ?? ""));
     }
   }
+  variables.fontFamily = '"Instrument Sans Variable", system-ui, -apple-system, "Segoe UI", sans-serif';
   return {
-    appearance: { variables },
+    // Follow the visitor's light or dark setting, unless the app chose its
+    // own background, which the defaults must then sit on.
+    appearance: { variables, theme: a?.color_background ? "light" : "auto" },
     localization: localization as Localization,
     ...(a?.logo_url ? { logo: a.logo_url } : {}),
     ...(a?.color_background ? { background: a.color_background } : {}),
