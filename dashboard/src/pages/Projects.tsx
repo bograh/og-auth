@@ -6,6 +6,7 @@ import { adminApi, errorMessage, formatDate, type Project } from "../api";
 import { setProject, useProject } from "../project";
 import { navigate } from "../router";
 import { useMe } from "../scopes";
+import { useNameAndSlug } from "../slug";
 import { Badge, Button, cell, Dialog, Empty, ErrorNote, PageHeader, Table, TextField } from "../ui";
 
 const DEFAULT_PROJECT_ID = "00000000-0000-0000-0000-000000000001";
@@ -62,20 +63,18 @@ export function ProjectsPage() {
   const projects = useProjects();
   const switchTo = useSwitchProject();
   const [creating, setCreating] = useState(false);
-  const [name, setName] = useState("");
-  const [slug, setSlug] = useState("");
+  const form = useNameAndSlug();
   const [renaming, setRenaming] = useState<Project | null>(null);
   const [newName, setNewName] = useState("");
   const [deleting, setDeleting] = useState<Project | null>(null);
   const [typed, setTyped] = useState("");
 
   const create = useMutation({
-    mutationFn: () => api<Project>("/projects", { body: { name, slug } }),
+    mutationFn: () => api<Project>("/projects", { body: form.body() }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["projects"] });
       setCreating(false);
-      setName("");
-      setSlug("");
+      form.reset();
     },
   });
   const rename = useMutation({
@@ -137,14 +136,14 @@ export function ProjectsPage() {
 
       <Dialog title="New project" open={creating} onClose={() => setCreating(false)}>
         <form className="flex flex-col gap-4" onSubmit={(e: FormEvent) => { e.preventDefault(); create.mutate(); }}>
-          <TextField label="Name" required value={name} onChange={(e) => setName(e.target.value)} />
+          <TextField label="Name" required value={form.name} onChange={(e) => form.setName(e.target.value)} />
           <TextField
             label="Slug"
-            required
             pattern="[a-z0-9][a-z0-9\-]{0,62}"
-            hint="Lower-case letters, digits and hyphens. It can’t be changed later."
-            value={slug}
-            onChange={(e) => setSlug(e.target.value)}
+            placeholder="project"
+            hint={`${form.edited ? "Lower-case letters, digits and hyphens; leave it empty to have one made from the name." : "Made from the name, with a number added if it’s taken."} It can’t be changed later.`}
+            value={form.slug}
+            onChange={(e) => form.setSlug(e.target.value)}
           />
           <ErrorNote>{create.isError && errorMessage(create.error)}</ErrorNote>
           <div className="flex justify-end gap-2">

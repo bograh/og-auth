@@ -5,6 +5,7 @@ import { useState, type FormEvent } from "react";
 import { adminApi, errorMessage, formatDate } from "../api";
 import { href, navigate } from "../router";
 import { useCan } from "../scopes";
+import { useNameAndSlug } from "../slug";
 import { Badge, Button, Card, cell, ConfirmButton, Dialog, Empty, ErrorNote, PageHeader, StatusBadge, Table, TextArea, TextField } from "../ui";
 
 interface Org {
@@ -60,15 +61,15 @@ export function OrgsPage() {
   const can = useCan();
   const [q, setQ] = useState("");
   const [creating, setCreating] = useState(false);
-  const [name, setName] = useState("");
-  const [slug, setSlug] = useState("");
+  const form = useNameAndSlug();
   const qc = useQueryClient();
   const orgs = useQuery({ queryKey: ["orgs", q], queryFn: () => api<{ data: Org[] }>(`/orgs?limit=100${q ? `&q=${encodeURIComponent(q)}` : ""}`) });
   const create = useMutation({
-    mutationFn: () => api<Org>("/orgs", { body: { name, slug } }),
+    mutationFn: () => api<Org>("/orgs", { body: form.body() }),
     onSuccess: (org) => {
       void qc.invalidateQueries({ queryKey: ["orgs"] });
       setCreating(false);
+      form.reset();
       navigate("orgs", org.id);
     },
   });
@@ -103,8 +104,15 @@ export function OrgsPage() {
       </section>
       <Dialog title="New organization" open={creating} onClose={() => setCreating(false)}>
         <form className="flex flex-col gap-4" onSubmit={(e: FormEvent) => { e.preventDefault(); create.mutate(); }}>
-          <TextField label="Name" required value={name} onChange={(e) => setName(e.target.value)} />
-          <TextField label="Slug" required pattern="[a-z0-9][a-z0-9\-]{0,62}" hint="Lower-case letters, digits and hyphens." value={slug} onChange={(e) => setSlug(e.target.value)} />
+          <TextField label="Name" required value={form.name} onChange={(e) => form.setName(e.target.value)} />
+          <TextField
+            label="Slug"
+            pattern="[a-z0-9][a-z0-9\-]{0,62}"
+            placeholder="org"
+            hint={form.edited ? "Lower-case letters, digits and hyphens. Leave it empty to have one made from the name." : "Made from the name. If it’s taken, a number is added (acme-2)."}
+            value={form.slug}
+            onChange={(e) => form.setSlug(e.target.value)}
+          />
           <ErrorNote>{create.isError && errorMessage(create.error)}</ErrorNote>
           <div className="flex justify-end gap-2">
             <Button onClick={() => setCreating(false)}>Cancel</Button>
