@@ -92,6 +92,7 @@ func (s *Service) AdminSetAppAppearance(ctx context.Context, meta RequestMeta, a
 	if err != nil {
 		return nil, fmt.Errorf("service: encode appearance: %w", err)
 	}
+	defer s.forgetApps()
 	if _, err := s.q.SetAppAppearance(ctx, dbgen.SetAppAppearanceParams{ID: id, ProjectID: mustProject(ctx), Appearance: raw, Now: s.now()}); notFound(err) {
 		return nil, ErrNotFound
 	} else if err != nil {

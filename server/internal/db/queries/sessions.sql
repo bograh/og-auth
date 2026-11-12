@@ -118,9 +118,6 @@ VALUES (@id, @session_id, @family_id, @token_hash, @parent_id, @expires_at, @now
 -- name: GetRefreshTokenForUpdate :one
 SELECT * FROM refresh_tokens WHERE id = @id FOR UPDATE;
 
--- name: MarkRefreshTokenRotated :exec
-UPDATE refresh_tokens SET rotated_at = @now WHERE id = @id;
-
 -- name: CreateVerificationToken :exec
 INSERT INTO verification_tokens (id, project_id, user_id, purpose, token_hash, email, expires_at, created_at)
 VALUES (@id, @project_id, @user_id, @purpose, @token_hash, @email, @expires_at, @now);
@@ -190,3 +187,32 @@ WHERE user_id = @user_id AND project_id = @project_id AND revoked_at IS NULL
   AND expires_at > @now AND idle_expires_at > @now AND impersonator_id IS NULL
 ORDER BY created_at, id
 FOR UPDATE;
+
+-- name: GetRefreshBundle :one
+-- Everything a refresh reads, in one round trip (GAP-018): the token and its
+-- session, both locked as before, the user, and whether a role or an
+-- organization requires two-step verification (AUTH-11, as UserRequiresMFA).
+SELECT sqlc.embed(rt), sqlc.embed(s), sqlc.embed(u),
+    (EXISTS (
+        SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+        WHERE ur.project_id = s.project_id AND ur.user_id = s.user_id AND r.requires_mfa
+    ) OR EXISTS (
+        SELECT 1 FROM memberships m
+        JOIN organizations o ON o.id = m.org_id
+        JOIN roles r ON r.id = m.role_id
+        WHERE m.project_id = s.project_id AND m.user_id = s.user_id AND (o.requires_mfa OR r.requires_mfa)
+    ))::boolean AS requires_mfa
+FROM refresh_tokens rt
+JOIN sessions s ON s.id = rt.session_id
+JOIN users u ON u.id = s.user_id AND u.project_id = s.project_id
+WHERE rt.id = @id
+FOR UPDATE OF rt, s;
+
+-- name: RotateRefreshToken :exec
+-- Marks the presented token rotated and stores its successor, in one
+-- round trip.
+WITH rotated AS (
+    UPDATE refresh_tokens SET rotated_at = @now WHERE refresh_tokens.id = @parent_id
+)
+INSERT INTO refresh_tokens (id, session_id, family_id, token_hash, parent_id, expires_at, created_at)
+VALUES (@id, @session_id, @family_id, @token_hash, @parent_id, @expires_at, @now);

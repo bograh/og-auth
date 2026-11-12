@@ -351,6 +351,7 @@ func (s *Service) AdminBulkRevoke(ctx context.Context, meta RequestMeta, a *Admi
 			if err == nil {
 				validAfter := now.Truncate(time.Second).Add(time.Second)
 				err = t.q.InsertRevocationEpoch(ctx, dbgen.InsertRevocationEpochParams{ProjectID: scope, ValidAfter: validAfter, Reason: "kill_switch", Now: now})
+				t.onFinish(func(context.Context) { s.hot.epochs.clear() })
 				ev := revocation.Event{Type: revocation.TypeGlobal, At: validAfter, Reason: reason}
 				if scope != nil {
 					ev.Project = project

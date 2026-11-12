@@ -89,12 +89,18 @@ func (s *Service) callHook(ctx context.Context, q *dbgen.Queries, project, app u
 // effectiveHook is the enabled hook of kind for app: the app's own, else
 // the project's. nil when there is none.
 func (s *Service) effectiveHook(ctx context.Context, q *dbgen.Queries, project, app uuid.UUID, kind string) (*dbgen.ProjectHook, error) {
+	key := hookKey{project: project, app: app, kind: kind}
+	if hook, ok := s.hot.hooks.get(key); ok {
+		return hook, nil
+	}
 	hook, err := q.GetEffectiveHook(ctx, dbgen.GetEffectiveHookParams{ProjectID: project, Kind: kind, AppID: &app})
 	if notFound(err) || (err == nil && !hook.Enabled) {
+		s.hot.hooks.put(key, nil)
 		return nil, nil
 	} else if err != nil {
 		return nil, fmt.Errorf("service: load hook: %w", err)
 	}
+	s.hot.hooks.put(key, &hook)
 	return &hook, nil
 }
 
@@ -350,6 +356,7 @@ func (s *Service) AdminSetHook(ctx context.Context, meta RequestMeta, actor Acto
 			return Hook{}, "", err
 		}
 	}
+	defer s.hot.hooks.clear()
 	hook, err := s.q.UpsertProjectHook(ctx, dbgen.UpsertProjectHookParams{
 		ProjectID: project, Kind: kind, AppID: in.AppID, Url: in.URL, SecretEncrypted: sealed, TimeoutMs: timeout,
 		FailOpen: failOpen, Enabled: enabled, CacheSeconds: cacheSeconds, Now: s.now(),
@@ -378,6 +385,7 @@ func (s *Service) checkHookURL(raw string) *Error {
 
 // AdminDeleteHook removes a hook; sign-ups and tokens then proceed without it.
 func (s *Service) AdminDeleteHook(ctx context.Context, meta RequestMeta, actor Actor, kind string, app *uuid.UUID) error {
+	defer s.hot.hooks.clear()
 	n, err := s.q.DeleteProjectHook(ctx, dbgen.DeleteProjectHookParams{ProjectID: mustProject(ctx), Kind: kind, AppID: app})
 	if err != nil {
 		return fmt.Errorf("service: delete hook: %w", err)

@@ -303,6 +303,91 @@ func (q *Queries) GetProjectSession(ctx context.Context, arg GetProjectSessionPa
 	return i, err
 }
 
+const getRefreshBundle = `-- name: GetRefreshBundle :one
+SELECT rt.id, rt.session_id, rt.family_id, rt.token_hash, rt.parent_id, rt.rotated_at, rt.expires_at, rt.created_at, s.id, s.user_id, s.app_id, s.org_id, s.amr, s.ip, s.user_agent, s.device_label, s.geo, s.created_at, s.last_active_at, s.expires_at, s.idle_expires_at, s.revoked_at, s.revoked_reason, s.auth_time, s.impersonator_id, s.project_id, s.scopes, s.logout_notified_at, s.logout_attempts, u.id, u.email, u.email_verified_at, u.phone, u.display_name, u.avatar_url, u.locale, u.status, u.public_metadata, u.private_metadata, u.server_metadata, u.tokens_valid_after, u.created_at, u.updated_at, u.deleted_at, u.admin_role, u.project_id, u.phone_verified_at, u.operator_restricted,
+    (EXISTS (
+        SELECT 1 FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+        WHERE ur.project_id = s.project_id AND ur.user_id = s.user_id AND r.requires_mfa
+    ) OR EXISTS (
+        SELECT 1 FROM memberships m
+        JOIN organizations o ON o.id = m.org_id
+        JOIN roles r ON r.id = m.role_id
+        WHERE m.project_id = s.project_id AND m.user_id = s.user_id AND (o.requires_mfa OR r.requires_mfa)
+    ))::boolean AS requires_mfa
+FROM refresh_tokens rt
+JOIN sessions s ON s.id = rt.session_id
+JOIN users u ON u.id = s.user_id AND u.project_id = s.project_id
+WHERE rt.id = $1
+FOR UPDATE OF rt, s
+`
+
+type GetRefreshBundleRow struct {
+	RefreshToken RefreshToken
+	Session      Session
+	User         User
+	RequiresMfa  bool
+}
+
+// Everything a refresh reads, in one round trip (GAP-018): the token and its
+// session, both locked as before, the user, and whether a role or an
+// organization requires two-step verification (AUTH-11, as UserRequiresMFA).
+func (q *Queries) GetRefreshBundle(ctx context.Context, id uuid.UUID) (GetRefreshBundleRow, error) {
+	row := q.db.QueryRow(ctx, getRefreshBundle, id)
+	var i GetRefreshBundleRow
+	err := row.Scan(
+		&i.RefreshToken.ID,
+		&i.RefreshToken.SessionID,
+		&i.RefreshToken.FamilyID,
+		&i.RefreshToken.TokenHash,
+		&i.RefreshToken.ParentID,
+		&i.RefreshToken.RotatedAt,
+		&i.RefreshToken.ExpiresAt,
+		&i.RefreshToken.CreatedAt,
+		&i.Session.ID,
+		&i.Session.UserID,
+		&i.Session.AppID,
+		&i.Session.OrgID,
+		&i.Session.Amr,
+		&i.Session.Ip,
+		&i.Session.UserAgent,
+		&i.Session.DeviceLabel,
+		&i.Session.Geo,
+		&i.Session.CreatedAt,
+		&i.Session.LastActiveAt,
+		&i.Session.ExpiresAt,
+		&i.Session.IdleExpiresAt,
+		&i.Session.RevokedAt,
+		&i.Session.RevokedReason,
+		&i.Session.AuthTime,
+		&i.Session.ImpersonatorID,
+		&i.Session.ProjectID,
+		&i.Session.Scopes,
+		&i.Session.LogoutNotifiedAt,
+		&i.Session.LogoutAttempts,
+		&i.User.ID,
+		&i.User.Email,
+		&i.User.EmailVerifiedAt,
+		&i.User.Phone,
+		&i.User.DisplayName,
+		&i.User.AvatarUrl,
+		&i.User.Locale,
+		&i.User.Status,
+		&i.User.PublicMetadata,
+		&i.User.PrivateMetadata,
+		&i.User.ServerMetadata,
+		&i.User.TokensValidAfter,
+		&i.User.CreatedAt,
+		&i.User.UpdatedAt,
+		&i.User.DeletedAt,
+		&i.User.AdminRole,
+		&i.User.ProjectID,
+		&i.User.PhoneVerifiedAt,
+		&i.User.OperatorRestricted,
+		&i.RequiresMfa,
+	)
+	return i, err
+}
+
 const getRefreshToken = `-- name: GetRefreshToken :one
 SELECT id, session_id, family_id, token_hash, parent_id, rotated_at, expires_at, created_at FROM refresh_tokens WHERE id = $1
 `
@@ -831,20 +916,6 @@ func (q *Queries) MarkBackchannelLogout(ctx context.Context, arg MarkBackchannel
 	return err
 }
 
-const markRefreshTokenRotated = `-- name: MarkRefreshTokenRotated :exec
-UPDATE refresh_tokens SET rotated_at = $1 WHERE id = $2
-`
-
-type MarkRefreshTokenRotatedParams struct {
-	Now *time.Time
-	ID  uuid.UUID
-}
-
-func (q *Queries) MarkRefreshTokenRotated(ctx context.Context, arg MarkRefreshTokenRotatedParams) error {
-	_, err := q.db.Exec(ctx, markRefreshTokenRotated, arg.Now, arg.ID)
-	return err
-}
-
 const revokeAllSessions = `-- name: RevokeAllSessions :many
 UPDATE sessions SET revoked_at = $1, revoked_reason = $2
 WHERE revoked_at IS NULL
@@ -1088,6 +1159,39 @@ func (q *Queries) RevokeUserSessions(ctx context.Context, arg RevokeUserSessions
 		return nil, err
 	}
 	return items, nil
+}
+
+const rotateRefreshToken = `-- name: RotateRefreshToken :exec
+WITH rotated AS (
+    UPDATE refresh_tokens SET rotated_at = $7 WHERE refresh_tokens.id = $5
+)
+INSERT INTO refresh_tokens (id, session_id, family_id, token_hash, parent_id, expires_at, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+`
+
+type RotateRefreshTokenParams struct {
+	ID        uuid.UUID
+	SessionID uuid.UUID
+	FamilyID  uuid.UUID
+	TokenHash []byte
+	ParentID  *uuid.UUID
+	ExpiresAt time.Time
+	Now       time.Time
+}
+
+// Marks the presented token rotated and stores its successor, in one
+// round trip.
+func (q *Queries) RotateRefreshToken(ctx context.Context, arg RotateRefreshTokenParams) error {
+	_, err := q.db.Exec(ctx, rotateRefreshToken,
+		arg.ID,
+		arg.SessionID,
+		arg.FamilyID,
+		arg.TokenHash,
+		arg.ParentID,
+		arg.ExpiresAt,
+		arg.Now,
+	)
+	return err
 }
 
 const setSessionAmr = `-- name: SetSessionAmr :exec

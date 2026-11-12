@@ -785,6 +785,7 @@ func (s *Service) AdminUpdateApp(ctx context.Context, meta RequestMeta, actor Ac
 	if in.AllowedScopes != nil {
 		p.AllowedScopes = uniqueSorted(in.AllowedScopes)
 	}
+	defer s.forgetApps()
 	app, err := s.q.UpdateApp(ctx, p)
 	if err != nil {
 		return dbgen.App{}, fmt.Errorf("service: update app: %w", err)
@@ -808,6 +809,7 @@ func (s *Service) AdminDeleteApp(ctx context.Context, meta RequestMeta, actor Ac
 		if err != nil {
 			return fmt.Errorf("service: revoke app sessions: %w", err)
 		}
+		t.onFinish(func(context.Context) { s.forgetApps() })
 		n, err := t.q.DeleteApp(ctx, dbgen.DeleteAppParams{ID: id, ProjectID: mustProject(ctx)})
 		if err != nil {
 			return fmt.Errorf("service: delete app: %w", err)

@@ -136,10 +136,21 @@ func (s *Service) issueTokens(ctx context.Context, t *txScope, user dbgen.User, 
 	refreshID := newID()
 	refresh, hash := secrettoken.NewRefresh(refreshID)
 	refreshExpires := minTime(now.Add(lt.refresh), session.ExpiresAt)
-	if err := t.q.CreateRefreshToken(ctx, dbgen.CreateRefreshTokenParams{
-		ID: refreshID, SessionID: session.ID, FamilyID: family, TokenHash: hash,
-		ParentID: parent, ExpiresAt: refreshExpires, Now: now,
-	}); err != nil {
+	var err error
+	if parent != nil {
+		// A refresh: the presented token is marked rotated in the same
+		// statement.
+		err = t.q.RotateRefreshToken(ctx, dbgen.RotateRefreshTokenParams{
+			ID: refreshID, SessionID: session.ID, FamilyID: family, TokenHash: hash,
+			ParentID: parent, ExpiresAt: refreshExpires, Now: now,
+		})
+	} else {
+		err = t.q.CreateRefreshToken(ctx, dbgen.CreateRefreshTokenParams{
+			ID: refreshID, SessionID: session.ID, FamilyID: family, TokenHash: hash,
+			ExpiresAt: refreshExpires, Now: now,
+		})
+	}
+	if err != nil {
 		return nil, fmt.Errorf("service: store refresh token: %w", err)
 	}
 
@@ -165,10 +176,13 @@ func (s *Service) signAccess(ctx context.Context, t *txScope, user dbgen.User, a
 		issuedAt = *user.TokensValidAfter
 	}
 	// The same applies to the global kill switch (REV-4).
-	if epoch, err := t.q.LatestRevocationEpoch(ctx, app.ProjectID); err == nil && epoch.After(issuedAt) {
-		issuedAt = epoch
-	} else if err != nil && !notFound(err) {
+	// Cached for a few seconds: a node that hasn't seen a new epoch yet
+	// mints tokens SDKs reject (fail closed), and the kill switch revokes
+	// every session anyway.
+	if epoch, err := s.cachedEpoch(ctx, t.q, app.ProjectID); err != nil {
 		return "", 0, fmt.Errorf("service: load revocation epoch: %w", err)
+	} else if epoch.After(issuedAt) {
+		issuedAt = epoch
 	}
 	accessExpires := minTime(now.Add(lt.access), session.ExpiresAt)
 	roles, perms, err := s.tokenAuthorization(ctx, t, user.ID, session.OrgID)
@@ -253,19 +267,17 @@ func (s *Service) refresh(ctx context.Context, meta RequestMeta, raw string) (*T
 
 	var out *Tokens
 	err := s.inTx(ctx, func(t *txScope) error {
-		// Row locks serialise concurrent uses of the same token.
-		rt, err := t.q.GetRefreshTokenForUpdate(ctx, tokenID)
+		// Row locks serialise concurrent uses of the same token. The user
+		// and the MFA-policy check come in the same round trip.
+		bundle, err := t.q.GetRefreshBundle(ctx, tokenID)
 		if notFound(err) {
 			return ErrInvalidRefresh
 		} else if err != nil {
 			return fmt.Errorf("service: load refresh token: %w", err)
 		}
+		rt, session, user := bundle.RefreshToken, bundle.Session, bundle.User
 		if !secrettoken.Equal(rt.TokenHash, secretHash) {
 			return ErrInvalidRefresh
-		}
-		session, err := t.q.GetSessionForUpdate(ctx, rt.SessionID)
-		if err != nil {
-			return fmt.Errorf("service: load session: %w", err)
 		}
 		ctx := t.enter(ctx, session.ProjectID)
 		now := s.now()
@@ -294,14 +306,10 @@ func (s *Service) refresh(ctx context.Context, meta RequestMeta, raw string) (*T
 			return ErrInvalidRefresh
 		}
 
-		user, err := t.q.GetUser(ctx, dbgen.GetUserParams{ID: session.UserID, ProjectID: mustProject(ctx)})
-		if err != nil {
-			return fmt.Errorf("service: load user: %w", err)
-		}
 		if user.Status != "active" {
 			return ErrInvalidRefresh
 		}
-		app, err := t.q.GetApp(ctx, session.AppID)
+		app, err := s.cachedApp(ctx, t.q, session.AppID)
 		if err != nil {
 			return fmt.Errorf("service: load app: %w", err)
 		}
@@ -309,11 +317,7 @@ func (s *Service) refresh(ctx context.Context, meta RequestMeta, raw string) (*T
 		// joined, the app's setting) ends sessions that are not two-step
 		// verified. Support sessions are the operator's, not the user's.
 		if session.ImpersonatorID == nil && !slices.Contains(session.Amr, amrMFA) {
-			required, err := s.mfaRequired(ctx, t.q, user, app)
-			if err != nil {
-				return err
-			}
-			if required {
+			if app.MfaPolicy == MFAPolicyRequired || bundle.RequiresMfa {
 				if err := s.revokeSessionTx(ctx, t, meta, session.ID, ReasonPolicy, systemActor); err != nil {
 					return err
 				}
@@ -321,9 +325,6 @@ func (s *Service) refresh(ctx context.Context, meta RequestMeta, raw string) (*T
 			}
 		}
 
-		if err := t.q.MarkRefreshTokenRotated(ctx, dbgen.MarkRefreshTokenRotatedParams{ID: rt.ID, Now: &now}); err != nil {
-			return fmt.Errorf("service: rotate refresh token: %w", err)
-		}
 		if now.Sub(session.LastActiveAt) >= sessionTouchInterval {
 			idle := minTime(now.Add(s.lifetimesFor(ctx, app).idle), session.ExpiresAt)
 			ip, location := session.Ip, session.Geo

@@ -94,6 +94,7 @@ func (s *Service) AdminSetOIDCClientOptions(ctx context.Context, meta RequestMet
 	if in.PostLogoutRedirectURIs == nil {
 		in.PostLogoutRedirectURIs = []string{}
 	}
+	defer s.forgetApps()
 	app, err := s.q.SetOIDCClientOptions(ctx, dbgen.SetOIDCClientOptionsParams{ID: id, ProjectID: mustProject(ctx), SubjectType: in.SubjectType,
 		PostLogoutRedirectUris: in.PostLogoutRedirectURIs, BackchannelLogoutUri: in.BackchannelLogoutURI, Now: s.now()})
 	if notFound(err) {

@@ -808,6 +808,7 @@ func (s *Service) moveHostedPages(ctx context.Context, t *txScope, project uuid.
 		if o := originOf(s.Config.Issuer()); o != origins[0] {
 			origins = append(origins, o)
 		}
+		t.onFinish(func(context.Context) { s.forgetApps() })
 		if err := t.q.SetAppURLAndOrigins(ctx, dbgen.SetAppURLAndOriginsParams{ID: a.ID, ProjectID: project, AppUrl: &appURL, AllowedOrigins: origins, Now: s.now()}); err != nil {
 			return err
 		}
@@ -905,6 +906,7 @@ func (s *Service) AdminRotateClientSecret(ctx context.Context, meta RequestMeta,
 	}
 	token, _ := secrettoken.NewOpaque()
 	secret := "ogcs_" + token
+	defer s.forgetApps()
 	if err := s.q.SetAppClientSecret(ctx, dbgen.SetAppClientSecretParams{
 		ID: app.ID, ProjectID: app.ProjectID, ClientSecretHash: secrettoken.Hash(secret), Now: s.now(),
 	}); err != nil {

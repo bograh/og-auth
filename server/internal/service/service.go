@@ -84,6 +84,7 @@ type Service struct {
 	oidc oidcCache
 
 	projects projectCache
+	hot      hotCaches
 
 	hookOnce   sync.Once
 	hookClient *http.Client
