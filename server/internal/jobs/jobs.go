@@ -265,6 +265,12 @@ func (w *maintenanceWorker) Work(ctx context.Context, _ *river.Job[MaintenanceAr
 		errs = append(errs, fmt.Errorf("delete old analytics: %w", err))
 	}
 
+	// Stripe redelivers events for up to three days; a month of handled
+	// event IDs is plenty to recognise redeliveries.
+	if _, err := q.DeleteOldStripeEvents(ctx, now.AddDate(0, 0, -30)); err != nil {
+		errs = append(errs, fmt.Errorf("delete old stripe events: %w", err))
+	}
+
 	// Finish hard deletes once the erased users' access tokens have expired.
 	if _, err := q.DeleteErasedUsers(ctx, ptr(now.Add(-2*time.Hour))); err != nil {
 		errs = append(errs, fmt.Errorf("delete erased users: %w", err))

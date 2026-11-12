@@ -374,6 +374,12 @@ type SigningKey struct {
 	ProjectID           *uuid.UUID
 }
 
+type StripeEvent struct {
+	ID         string
+	Type       string
+	ReceivedAt time.Time
+}
+
 type User struct {
 	ID                 uuid.UUID
 	Email              string
@@ -466,13 +472,19 @@ type WebhookEndpoint struct {
 }
 
 type Workspace struct {
-	ID        uuid.UUID
-	Slug      string
-	Name      string
-	Plan      string
-	CreatedBy *uuid.UUID
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	ID                   uuid.UUID
+	Slug                 string
+	Name                 string
+	Plan                 string
+	CreatedBy            *uuid.UUID
+	CreatedAt            time.Time
+	UpdatedAt            time.Time
+	StripeCustomerID     *string
+	StripeSubscriptionID *string
+	SubscriptionStatus   *string
+	CurrentPeriodEnd     *time.Time
+	CancelAtPeriodEnd    bool
+	SubscriptionEventAt  *time.Time
 }
 
 type WorkspaceInvite struct {
