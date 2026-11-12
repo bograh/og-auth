@@ -8,6 +8,9 @@ packages:
   - examples/go-react/web
   - examples/nextjs
 
+# Resolve only versions published at least two weeks ago (in minutes).
+minimumReleaseAge: 20160
+
 # Dependencies allowed to run install scripts. Everything else is blocked,
 # which closes off a common supply-chain attack path.
 allowBuilds:
