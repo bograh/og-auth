@@ -24,6 +24,7 @@ publish it to GitHub Pages.
 | [Webhooks](webhooks.md) | Events, signatures, delivery guarantees |
 | [Hooks](hooks.md) | pre_sign_up and pre_token callouts; session limits |
 | [Audit streaming](audit-streaming.md) | The audit log to a SIEM, over HTTP or into S3 |
+| [Hosted mode](saas.md) | Running Og-Auth as a service: sign-up, workspaces, environments, plans |
 | [Kubernetes](kubernetes.md) | The Helm chart |
 | [Operations](operations.md) | Operator roles, account actions, emergencies, metrics, import/export |
 | [Performance](performance.md) | Load tests and what they have shown |

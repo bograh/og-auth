@@ -58,6 +58,44 @@ Severity:
   2. Swift (ASWebAuthenticationSession, Keychain) needs macOS runners,
      which cost 10x the Linux rate on private repositories.
 
+### GAP-032: Hosted mode has no billing
+
+- **Severity:** Medium
+- **PRD:** not in the PRD; asked for on 2026-11-12 (Clerk/WorkOS-style
+  hosting).
+- **Status:** Hosted mode ([saas.md](saas.md)) has self-serve sign-up,
+  workspaces with members and invitations, production and development
+  environments, and plans whose limits are enforced (projects, seats,
+  monthly active users, development users). Plans are set by the
+  deployment's operators; nobody pays.
+- **Next steps:**
+  1. Stripe Checkout and the customer portal for upgrades, with webhooks
+     moving `workspaces.plan`; metered billing for monthly active users
+     above the plan.
+  2. Plans defined in configuration rather than in code.
+  3. Deleting a workspace (today an operator deletes its projects).
+
+### GAP-033: No admin portal for customers' IT admins
+
+- **Severity:** Low
+- **PRD:** not in the PRD; WorkOS's Admin Portal.
+- **Status:** A workspace's developers configure SSO, SCIM and domains for
+  their customers' organizations themselves, in the dashboard or through
+  the Admin API.
+- **Next steps:** A link a developer can send to a customer's IT admin,
+  opening a page limited to that organization's SAML connection, SCIM
+  token and verified domains.
+
+### GAP-034: Development environments behave like production
+
+- **Severity:** Low
+- **PRD:** not in the PRD; Clerk's development instances.
+- **Status:** A development environment is a separate project with a user
+  cap and a banner in the dashboard. It has no shortcuts of its own.
+- **Next steps:** Shared OAuth credentials for social sign-in in
+  development, emails delivered only to workspace members, and relaxed
+  origin rules for `localhost`.
+
 ## Closed
 
 ### GAP-016: No documentation site

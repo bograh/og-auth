@@ -71,6 +71,13 @@ retired key stays in the JWKS for that long.
 product landing page at `/`, with links into the dashboard. It is off by
 default, so `/` on a self-hosted deployment answers 404 as before.
 
+## Hosted mode
+
+`saas.enabled: true` (`OGAUTH_SAAS_ENABLED=true`) lets anyone sign up on
+the dashboard and create a workspace, and turns the landing page on.
+`saas.max_workspaces_per_user` (default 3) caps how many workspaces one
+account can create. See [saas.md](saas.md).
+
 ## Background jobs
 
 Email delivery, cleanup of expired sessions and tokens, audit-log

@@ -28,7 +28,7 @@ module.exports = {
     {
       type: "category",
       label: "Running Og-Auth",
-      items: ["configuration", "operations", "kubernetes", "performance"],
+      items: ["configuration", "saas", "operations", "kubernetes", "performance"],
     },
     "gaps",
   ],
