@@ -155,9 +155,12 @@ Run Og-Auth with `OGAUTH_SAAS_STRIPE_WEBHOOK_SECRET` set to the secret
 Then upgrade from the dashboard and pay with the card `4242 4242 4242
 4242` (any future date, any CVC). To see the other states:
 
-- `4000 0000 0000 0341` attaches but fails later payments: make it the
-  default card in the portal, then advance the subscription's test clock
-  past the renewal date to get `past_due`.
+- `past_due` needs a failed renewal. Make `4000 0000 0000 0341` (it
+  attaches, then declines) the default card in the portal and wait for the
+  renewal, or pick a daily test price. Stripe's test clocks only work for
+  customers created on a clock, which Og-Auth doesn't do. The end-to-end
+  tests (`server/internal/e2e/billing_test.go`) drive every state with
+  signed events.
 - Cancel in the portal (at the period's end, then immediately) to see the
   renewal note and the return to free.
 - `stripe events resend evt_...` redelivers an event; nothing changes the
