@@ -1,11 +1,14 @@
 import { OgAuthError } from "@og-auth/js";
-import { SignIn, useOgAuth, useSession, useUser } from "@og-auth/react";
+import { SignIn, SignUp, useOgAuth, useSession, useUser } from "@og-auth/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import qrcode from "qrcode-generator";
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 
 import { adminApi, errorMessage } from "../api";
 import { Logo } from "../Logo";
+import { navigate, useRoute } from "../router";
+import { usePlatform } from "../workspace";
+import { CreateWorkspace, useAcceptInvite } from "./Onboarding";
 import { Button, Copyable, ErrorNote, TextField } from "../ui";
 
 const points = [
@@ -39,13 +42,13 @@ function Centered({ children }: { children: ReactNode }) {
           </ul>
         </div>
       </aside>
-      <div className="flex flex-col items-center justify-center gap-8 px-4 py-12">
+      <main className="flex flex-col items-center justify-center gap-8 px-4 py-12">
         <div className="lg:hidden">
           <Logo />
         </div>
         <div className="flex w-full animate-rise justify-center">{children}</div>
         <p className="text-xs text-subtle">Admin dashboard</p>
-      </div>
+      </main>
     </div>
   );
 }
@@ -166,6 +169,12 @@ export function Gate({ children }: { children: ReactNode }) {
   const { isLoaded, isSignedIn, signOut } = useSession();
   const { user } = useUser();
   const queryClient = useQueryClient();
+  const route = useRoute();
+  const selfServe = usePlatform().data?.self_serve ?? false;
+  // #/invite/<token> from an invitation email; #/sign-up/<token> keeps it
+  // while the invitee creates an account.
+  const inviteToken = route[0] === "invite" || route[0] === "sign-up" ? route[1] : undefined;
+  const accept = useAcceptInvite(inviteToken, isSignedIn === true);
 
   // The admin API is the authority on whether this session may use it.
   const access = useQuery({
@@ -194,9 +203,39 @@ export function Gate({ children }: { children: ReactNode }) {
     );
   }
   if (!isSignedIn) {
+    const signUpUrl = inviteToken ? `#/sign-up/${inviteToken}` : "#/sign-up";
+    const signInUrl = inviteToken ? `#/invite/${inviteToken}` : "#/sign-in";
     return (
       <Centered>
-        <SignIn />
+        <div className="flex w-full max-w-[400px] flex-col gap-4">
+          {inviteToken && (
+            <p role="status" className="rounded-lg border border-accent/30 bg-accent-soft px-3.5 py-2.5 text-[13px] text-fg-2">
+              You’ve been invited to a workspace. Sign in, or create an account, with the address the invitation was sent to.
+            </p>
+          )}
+          {selfServe && route[0] === "sign-up" ? <SignUp signInUrl={signInUrl} /> : <SignIn {...(selfServe ? { signUpUrl } : {})} />}
+        </div>
+      </Centered>
+    );
+  }
+  if (inviteToken && (accept.isPending || accept.isFetching)) {
+    return (
+      <Centered>
+        <p role="status" className="text-sm text-muted">
+          Joining the workspace…
+        </p>
+      </Centered>
+    );
+  }
+  if (inviteToken && accept.isError) {
+    return (
+      <Centered>
+        <Panel title="This invitation can’t be used">
+          <p>{errorMessage(accept.error)}</p>
+          <Button variant="primary" onClick={() => navigate("users")}>
+            Continue
+          </Button>
+        </Panel>
       </Centered>
     );
   }
@@ -216,6 +255,16 @@ export function Gate({ children }: { children: ReactNode }) {
     return (
       <Centered>
         <MfaSetup onDone={() => void queryClient.invalidateQueries({ queryKey: ["access"] })} />
+      </Centered>
+    );
+  }
+  if (access.data === "forbidden" && selfServe) {
+    return (
+      <Centered>
+        <CreateWorkspace
+          panel={(title, body) => <Panel title={title}>{body}</Panel>}
+          onSignOut={() => void signOut()}
+        />
       </Centered>
     );
   }

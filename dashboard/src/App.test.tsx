@@ -7,6 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test } from "vitest";
 
 import { App } from "./App";
+import { setProject } from "./project";
 
 /** The fake auth server plus the handful of admin endpoints the dashboard uses. */
 class FakeAdmin extends FakeOgAuth {
@@ -26,11 +27,13 @@ class FakeAdmin extends FakeOgAuth {
     { id: "u-1", email: "ama@example.com", display_name: "Ama", status: "active", mfa_enabled: true, email_verified: true, created_at: "2026-11-01T10:00:00Z", identities: [{ id: "i-1", provider: "password", created_at: "2026-11-01T10:00:00Z" }] },
     { id: "u-2", email: "kofi@example.com", display_name: null, status: "disabled", mfa_enabled: false, email_verified: true, created_at: "2026-11-02T10:00:00Z" },
   ];
-  projects = [
+  projects: { id: string; slug: string; name: string; created_at: string; updated_at: string; environment?: string; workspace_id?: string; production_id?: string }[] = [
     { id: "00000000-0000-0000-0000-000000000001", slug: "default", name: "Default", created_at: "2026-11-01T10:00:00Z", updated_at: "2026-11-01T10:00:00Z" },
   ];
   // Users per project ID; the default project's are `users`.
   projectUsers: Record<string, { id: string; email: string; display_name: null; status: string; mfa_enabled: boolean; email_verified: boolean; created_at: string }[]> = {};
+  selfServe = false;
+  workspace: { id: string; slug: string; name: string; plan: string; role: string; created_at: string } | null = null;
   sessions = [{ id: "s-1", device_label: "Chrome on macOS", ip: "203.0.113.7", amr: ["pwd", "mfa"], last_active_at: new Date().toISOString(), created_at: "2026-11-09T10:00:00Z" }];
 
   constructor() {
@@ -38,6 +41,13 @@ class FakeAdmin extends FakeOgAuth {
     const auth = this.fetch; // the base fake's handler, bound to this instance
     this.fetch = (input, init = {}) => {
       const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+      if (url.pathname === "/v1/platform") return Promise.resolve(new Response(JSON.stringify({ self_serve: this.selfServe }), { status: 200 }));
+      if (url.pathname === "/v1/me/workspaces" && init.method === "POST") {
+        const { name } = JSON.parse(String(init.body)) as { name: string };
+        this.workspace = { id: "ws-1", slug: "acme", name, plan: "free", role: "owner", created_at: "2026-11-12T10:00:00Z" };
+        this.access = "ok";
+        return Promise.resolve(new Response(JSON.stringify(this.workspace), { status: 201 }));
+      }
       return url.pathname.startsWith("/v1/admin/") ? this.admin(url, init) : auth(input, init);
     };
   }
@@ -97,7 +107,10 @@ class FakeAdmin extends FakeOgAuth {
       return new Response(null, { status: 204 });
     }
     if (method === "GET" && path === "/me") {
-      return json(200, { actor_type: "admin", actor_id: "op-1", role: this.role, scopes: this.scopes, project: current, can_manage_projects: this.role === "owner" });
+      return json(200, {
+        actor_type: "admin", actor_id: "op-1", role: this.workspace?.role ?? this.role, scopes: this.scopes, project: current,
+        can_manage_projects: !this.workspace && this.role === "owner", ...(this.workspace ? { workspace: this.workspace } : {}),
+      });
     }
     if (method === "GET" && path === "/users/u-1/roles") return json(200, { data: [] });
     if (method === "GET" && path === "/users") {
@@ -121,6 +134,7 @@ let server: FakeAdmin;
 beforeEach(() => {
   server = new FakeAdmin();
   window.location.hash = "";
+  setProject(""); // tests that switch project must not leak it
 });
 
 function renderApp() {
@@ -156,6 +170,45 @@ test("a signed-in user who is not an operator is told so, with a way out", async
   expect(await screen.findByRole("heading", { name: "This account doesn’t have admin access" })).toBeInTheDocument();
   expect(screen.getByText(/signed in as dana@example.com/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Sign out" })).toBeInTheDocument();
+});
+
+test("in hosted mode, an account without a workspace creates one", async () => {
+  server.cookie = true;
+  server.selfServe = true;
+  server.access = "forbidden";
+  server.scopes = ["users:read", "apps:read"];
+  server.projects = [
+    { id: "p-prod", slug: "acme", name: "Acme", environment: "production", workspace_id: "ws-1", created_at: "2026-11-12T10:00:00Z", updated_at: "2026-11-12T10:00:00Z" },
+    { id: "p-dev", slug: "acme-dev", name: "Acme", environment: "development", workspace_id: "ws-1", production_id: "p-prod", created_at: "2026-11-12T10:00:00Z", updated_at: "2026-11-12T10:00:00Z" },
+  ];
+  renderApp();
+  const user = userEvent.setup();
+  expect(await screen.findByRole("heading", { name: "Create your workspace" })).toBeInTheDocument();
+  await user.type(screen.getByLabelText("Workspace name"), "Acme");
+  await user.click(screen.getByRole("button", { name: "Create workspace" }));
+  // In: the workspace's name over its project, and no deployment-wide pages.
+  const nav = await screen.findByRole("navigation", { name: "Main" });
+  expect(within(nav).queryByRole("link", { name: "Operators" })).not.toBeInTheDocument();
+  expect(within(nav).queryByRole("link", { name: "Workspaces" })).not.toBeInTheDocument();
+  expect(within(nav).getByRole("link", { name: "Members & plan" })).toBeInTheDocument();
+  expect(screen.getAllByText("Acme").length).toBeGreaterThan(0);
+});
+
+test("a workspace member switches between production and development", async () => {
+  server.cookie = true;
+  server.workspace = { id: "ws-1", slug: "acme", name: "Acme Inc.", plan: "free", role: "admin", created_at: "2026-11-12T10:00:00Z" };
+  server.projects = [
+    { id: "p-prod", slug: "shop", name: "Shop", environment: "production", workspace_id: "ws-1", created_at: "2026-11-12T10:00:00Z", updated_at: "2026-11-12T10:00:00Z" },
+    { id: "p-dev", slug: "shop-dev", name: "Shop", environment: "development", workspace_id: "ws-1", production_id: "p-prod", created_at: "2026-11-12T10:00:00Z", updated_at: "2026-11-12T10:00:00Z" },
+  ];
+  renderApp();
+  const user = userEvent.setup();
+  const envs = await screen.findByRole("radiogroup", { name: "Environment" });
+  expect(within(envs).getByRole("radio", { name: "Production" })).toHaveAttribute("aria-checked", "true");
+  expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  await user.click(within(envs).getByRole("radio", { name: "Development" }));
+  expect(await screen.findByRole("note")).toHaveTextContent("Development environment");
+  await expect.poll(() => server.calls.at(-1)?.headers.get("Og-Auth-Project")).toBe("p-dev");
 });
 
 test("operators can find a user and revoke one of their sessions", async () => {

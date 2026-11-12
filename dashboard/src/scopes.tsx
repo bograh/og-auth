@@ -1,9 +1,11 @@
+import { OgAuthError } from "@og-auth/js";
 import { useOgAuth } from "@og-auth/react";
 import { useQuery } from "@tanstack/react-query";
 import { createContext, useContext, type ReactNode } from "react";
 
 import { adminApi, type Project } from "./api";
-import { useProject } from "./project";
+import { setProject, useProject } from "./project";
+import type { MyWorkspace } from "./workspace";
 
 export interface Me {
   actor_type: string;
@@ -12,6 +14,8 @@ export interface Me {
   scopes: string[];
   project?: Project;
   can_manage_projects?: boolean;
+  /** For workspace members (hosted mode): the current project's workspace. */
+  workspace?: MyWorkspace;
 }
 
 const ScopeContext = createContext<Me | null>(null);
@@ -20,7 +24,22 @@ const ScopeContext = createContext<Me | null>(null);
 export function ScopeProvider({ children }: { children: ReactNode }) {
   const api = adminApi(useOgAuth());
   const project = useProject();
-  const me = useQuery({ queryKey: ["admin-me", project], queryFn: () => api<Me>("/me"), staleTime: 60_000 });
+  const me = useQuery({
+    queryKey: ["admin-me", project],
+    staleTime: 60_000,
+    queryFn: async () => {
+      try {
+        return await api<Me>("/me");
+      } catch (err) {
+        // A project remembered from another account, or deleted since: go
+        // back to where this account lands by default.
+        if (project && err instanceof OgAuthError && (err.code === "project_forbidden" || err.code === "project_not_found")) {
+          setProject("");
+        }
+        throw err;
+      }
+    },
+  });
   if (!me.data) return null;
   return <ScopeContext.Provider value={me.data}>{children}</ScopeContext.Provider>;
 }

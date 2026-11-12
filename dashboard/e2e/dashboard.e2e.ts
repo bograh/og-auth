@@ -40,7 +40,7 @@ test("an operator signs in, sets up two-step verification and manages users", as
   await page.getByLabel("6-digit code from the app").fill(totp(secret));
   await page.getByRole("button", { name: "Turn on two-step verification" }).click();
   await expect(page.getByRole("heading", { name: "Save your recovery codes" })).toBeVisible();
-  await expect(page.getByRole("listitem")).toHaveCount(10);
+  await expect(page.getByRole("main").getByRole("listitem")).toHaveCount(10);
   await page.getByRole("button", { name: "I’ve saved them" }).click();
 
   // --- the dashboard proper ---

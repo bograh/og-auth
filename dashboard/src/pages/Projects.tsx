@@ -30,46 +30,87 @@ function useSwitchProject() {
   };
 }
 
-/** The project picker at the top of the sidebar. A label while only one project exists. */
+/** Production or development, for a workspace project. */
+function EnvironmentToggle({ current, production, development, onSwitch }: { current: string; production: Project; development: Project; onSwitch: (id: string) => void }) {
+  const envs = [
+    { project: production, label: "Production" },
+    { project: development, label: "Development" },
+  ];
+  return (
+    <div role="radiogroup" aria-label="Environment" className="mt-2 grid grid-cols-2 gap-0.5 rounded-lg bg-side-2 p-0.5">
+      {envs.map(({ project, label }) => (
+        <button
+          key={project.id}
+          type="button"
+          role="radio"
+          aria-checked={current === project.id}
+          onClick={() => current !== project.id && onSwitch(project.id)}
+          className="flex h-7 items-center justify-center gap-1.5 rounded-md text-[12px] font-medium text-side-muted transition-colors hover:text-side-fg aria-checked:bg-side-3 aria-checked:text-side-fg"
+        >
+          <span aria-hidden className={`size-1.5 rounded-full ${project.environment === "development" ? "bg-warn" : "bg-success"}`} />
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * The project picker at the top of the sidebar. A label while only one
+ * project exists. Workspace projects are picked once, with their
+ * environment below.
+ */
 export function ProjectSwitcher() {
   const projects = useProjects();
   const selected = useProject();
   const me = useMe();
   const switchTo = useSwitchProject();
-  const list = projects.data?.data ?? [];
+  const all = projects.data?.data ?? [];
+  const inWorkspace = !!me?.workspace;
   const value = selected || me?.project?.id || DEFAULT_PROJECT_ID;
-  const current = list.find((p) => p.id === value) ?? me?.project;
-  const initial = (current?.name ?? "P").charAt(0).toUpperCase();
+  const current = all.find((p) => p.id === value) ?? me?.project;
+  const options = inWorkspace ? all.filter((p) => p.environment !== "development") : all;
+  const productionId = current?.production_id ?? current?.id ?? value;
+  const production = all.find((p) => p.id === productionId);
+  const development = all.find((p) => p.production_id === productionId);
+  const initial = ((inWorkspace ? production?.name : current?.name) ?? "P").charAt(0).toUpperCase();
   const badge = (
     <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-md bg-side-3 text-[11px] font-semibold text-side-fg">
       {initial}
     </span>
   );
-  if (list.length < 2) {
-    return (
-      <div className="flex h-10 items-center gap-2.5 rounded-lg border border-side-line px-2.5">
-        {badge}
-        <span className="min-w-0 truncate text-[13px] font-medium text-side-fg">{current?.name ?? "Default"}</span>
-      </div>
-    );
-  }
   return (
-    <label className="relative flex h-10 items-center gap-2.5 rounded-lg border border-side-line px-2.5 transition-colors focus-within:border-accent hover:bg-side-2">
-      <span className="sr-only">Project</span>
-      {badge}
-      <select
-        value={value}
-        onChange={(e) => switchTo(e.target.value)}
-        className="min-w-0 flex-1 cursor-pointer appearance-none truncate bg-transparent pr-5 text-[13px] font-medium text-side-fg outline-none [&>option]:bg-side [&>option]:text-side-fg"
-      >
-        {list.map((p) => (
-          <option key={p.id} value={p.id}>
-            {p.name}
-          </option>
-        ))}
-      </select>
-      <ChevronsUpDown aria-hidden className="pointer-events-none absolute right-2.5 size-3.5 text-side-muted" />
-    </label>
+    <div>
+      {me?.workspace && (
+        <p className="mb-1.5 truncate px-1 text-[11px] font-medium tracking-[0.08em] text-side-muted/70 uppercase">{me.workspace.name}</p>
+      )}
+      {options.length < 2 ? (
+        <div className="flex h-10 items-center gap-2.5 rounded-lg border border-side-line px-2.5">
+          {badge}
+          <span className="min-w-0 truncate text-[13px] font-medium text-side-fg">{(inWorkspace ? production?.name : current?.name) ?? "Default"}</span>
+        </div>
+      ) : (
+        <label className="relative flex h-10 items-center gap-2.5 rounded-lg border border-side-line px-2.5 transition-colors focus-within:border-accent hover:bg-side-2">
+          <span className="sr-only">Project</span>
+          {badge}
+          <select
+            value={inWorkspace ? productionId : value}
+            onChange={(e) => switchTo(e.target.value)}
+            className="min-w-0 flex-1 cursor-pointer appearance-none truncate bg-transparent pr-5 text-[13px] font-medium text-side-fg outline-none [&>option]:bg-side [&>option]:text-side-fg"
+          >
+            {options.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+          <ChevronsUpDown aria-hidden className="pointer-events-none absolute right-2.5 size-3.5 text-side-muted" />
+        </label>
+      )}
+      {inWorkspace && production && development && (
+        <EnvironmentToggle current={value} production={production} development={development} onSwitch={switchTo} />
+      )}
+    </div>
   );
 }
 
@@ -86,8 +127,9 @@ export function ProjectsPage() {
   const [deleting, setDeleting] = useState<Project | null>(null);
   const [typed, setTyped] = useState("");
 
+  const inWorkspace = !!me?.workspace;
   const create = useMutation({
-    mutationFn: () => api<Project>("/projects", { body: form.body() }),
+    mutationFn: () => api<Project>("/projects", { body: inWorkspace ? { name: form.name } : form.body() }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["projects"] });
       setCreating(false);
@@ -106,17 +148,27 @@ export function ProjectsPage() {
     onSuccess: (_, p) => {
       setDeleting(null);
       setTyped("");
-      if (me?.project?.id === p.id) switchTo(DEFAULT_PROJECT_ID);
+      const current = me?.project;
+      if (current && (current.id === p.id || current.production_id === p.id)) switchTo(inWorkspace ? "" : DEFAULT_PROJECT_ID);
       else void qc.invalidateQueries({ queryKey: ["projects"] });
     },
   });
 
-  const canManage = me?.can_manage_projects ?? false;
+  const canManage = (me?.can_manage_projects ?? false) || me?.workspace?.role === "owner" || me?.workspace?.role === "admin";
+  const all = projects.data?.data ?? [];
+  // A workspace's projects are listed once, by their production environment.
+  const rows = inWorkspace ? all.filter((p) => p.environment !== "development") : all;
+  const devOf = (p: Project) => all.find((d) => d.production_id === p.id);
+  const isCurrent = (p: Project) => me?.project?.id === p.id || (inWorkspace && me?.project?.production_id === p.id);
   return (
     <>
       <PageHeader
         title="Projects"
-        description="Each project is a separate user pool with its own apps, users, organizations, roles, webhooks, social sign-in and emails. The same email address can have an account in each."
+        description={
+          inWorkspace
+            ? "Each project has a production and a development environment, each with its own users, apps, keys and settings. Build against development; your customers sign in to production."
+            : "Each project is a separate user pool with its own apps, users, organizations, roles, webhooks, social sign-in and emails. The same email address can have an account in each."
+        }
         actions={canManage && <Button variant="primary" onClick={() => setCreating(true)}>New project</Button>}
       />
       <section className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">
@@ -125,22 +177,31 @@ export function ProjectsPage() {
         ) : !projects.data ? (
           <Empty>Loading…</Empty>
         ) : (
-          <Table label="Projects" head={["Name", "Slug", "Created", ""]}>
-            {projects.data.data.map((p) => (
+          <Table label="Projects" head={["Name", inWorkspace ? "Environments" : "Slug", "Created", ""]}>
+            {rows.map((p) => (
               <tr key={p.id}>
                 <td className={cell}>
                   <span className="font-medium">{p.name}</span>{" "}
-                  {me?.project?.id === p.id && <Badge tone="green">Current</Badge>}
+                  {isCurrent(p) && <Badge tone="green">Current</Badge>}
                 </td>
-                <td className={`${cell} font-mono text-xs`}>{p.slug}</td>
+                <td className={`${cell} font-mono text-xs`}>
+                  {inWorkspace ? (
+                    <span className="inline-flex flex-wrap gap-1.5">
+                      <Badge tone="slate">{p.slug}</Badge>
+                      {devOf(p) && <Badge tone="amber">{devOf(p)?.slug}</Badge>}
+                    </span>
+                  ) : (
+                    p.slug
+                  )}
+                </td>
                 <td className={`${cell} text-muted`}>{formatDate(p.created_at)}</td>
                 <td className={`${cell} text-right whitespace-nowrap`}>
                   <span className="inline-flex gap-2">
-                    {me?.project?.id !== p.id && <Button onClick={() => switchTo(p.id)}>Switch to</Button>}
+                    {!isCurrent(p) && <Button onClick={() => switchTo(p.id)}>Switch to</Button>}
                     {canManage && (
                       <Button onClick={() => { setRenaming(p); setNewName(p.name); }}>Rename</Button>
                     )}
-                    {canManage && p.id !== DEFAULT_PROJECT_ID && (
+                    {canManage && p.id !== DEFAULT_PROJECT_ID && !(inWorkspace && rows.length < 2) && (
                       <Button variant="danger" onClick={() => { setDeleting(p); setTyped(""); }}>Delete</Button>
                     )}
                   </span>
@@ -154,6 +215,12 @@ export function ProjectsPage() {
       <Dialog title="New project" open={creating} onClose={() => setCreating(false)}>
         <form className="flex flex-col gap-4" onSubmit={(e: FormEvent) => { e.preventDefault(); create.mutate(); }}>
           <TextField label="Name" required value={form.name} onChange={(e) => form.setName(e.target.value)} />
+          {inWorkspace ? (
+            <p className="text-[13px] text-subtle">
+              Creates <span className="font-mono">{form.slug || "project"}</span> (production) and{" "}
+              <span className="font-mono">{(form.slug || "project") + "-dev"}</span> (development). A number is added if a slug is taken.
+            </p>
+          ) : (
           <TextField
             label="Slug"
             pattern="[a-z0-9][a-z0-9\-]{0,62}"
@@ -162,6 +229,7 @@ export function ProjectsPage() {
             value={form.slug}
             onChange={(e) => form.setSlug(e.target.value)}
           />
+          )}
           <ErrorNote>{create.isError && errorMessage(create.error)}</ErrorNote>
           <div className="flex justify-end gap-2">
             <Button onClick={() => setCreating(false)}>Cancel</Button>

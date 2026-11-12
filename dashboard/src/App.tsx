@@ -2,6 +2,7 @@ import { UserButton, useUser } from "@og-auth/react";
 import {
   AppWindow,
   BarChart3,
+  Boxes,
   Building2,
   Fingerprint,
   FolderKanban,
@@ -12,6 +13,7 @@ import {
   Moon,
   Plug,
   ScrollText,
+  FlaskConical,
   Settings,
   Shield,
   ShieldCheck,
@@ -36,9 +38,11 @@ import { SsoPage } from "./pages/Sso";
 import { AnalyticsPage } from "./pages/Analytics";
 import { IntegrationsPage } from "./pages/Integrations";
 import { UserDetailPage, UsersPage } from "./pages/Users";
+import { WorkspacePage, WorkspacesPage } from "./pages/Workspace";
 import { href, useRoute } from "./router";
 import { ScopeProvider, useCan, useMe } from "./scopes";
 import { useTheme, type Theme } from "./theme";
+import { usePlatform } from "./workspace";
 
 interface NavItem {
   route: string;
@@ -80,15 +84,18 @@ const sections: { title: string; items: NavItem[] }[] = [
     items: [
       { route: "security", label: "Security", scope: "apps:read", icon: Shield },
       { route: "audit", label: "Audit log", scope: "audit:read", icon: ScrollText },
-      { route: "operators", label: "Operators", scope: "users:read", icon: UserCog },
+      { route: "operators", label: "Operators", scope: "@operators", icon: UserCog },
     ],
   },
   {
     title: "Project",
     items: [
       { route: "settings", label: "Settings", scope: "apps:read", icon: Settings },
-      // Not a scope: owners and admins manage projects.
+      // Not scopes: owners and admins (of the deployment or the workspace)
+      // manage projects; workspaces are for the deployment's own operators.
       { route: "projects", label: "Projects", scope: "@manage-projects", icon: FolderKanban },
+      { route: "workspace", label: "Members & plan", scope: "@workspace", icon: UsersRound },
+      { route: "workspaces", label: "Workspaces", scope: "@deployment", icon: Boxes },
     ],
   },
 ];
@@ -127,6 +134,10 @@ function Page({ route }: { route: string[] }) {
       return <AuditPage />;
     case "projects":
       return <ProjectsPage />;
+    case "workspace":
+      return <WorkspacePage />;
+    case "workspaces":
+      return <WorkspacesPage />;
     default:
       return (
         <p className="text-sm text-muted">
@@ -142,7 +153,22 @@ function Page({ route }: { route: string[] }) {
 function Nav({ current, onNavigate }: { current: string; onNavigate: () => void }) {
   const can = useCan();
   const me = useMe();
-  const allowed = (scope: string) => (scope === "@manage-projects" ? (me?.can_manage_projects ?? false) : can(scope));
+  const selfServe = usePlatform().data?.self_serve ?? false;
+  const workspaceManager = me?.workspace?.role === "owner" || me?.workspace?.role === "admin";
+  const allowed = (scope: string) => {
+    switch (scope) {
+      case "@manage-projects":
+        return (me?.can_manage_projects ?? false) || workspaceManager;
+      case "@workspace":
+        return !!me?.workspace;
+      case "@deployment":
+        return selfServe && (me?.can_manage_projects ?? false) && !me?.workspace;
+      case "@operators":
+        return can("users:read") && !me?.workspace;
+      default:
+        return can(scope);
+    }
+  };
   return (
     <nav aria-label="Main" className="flex flex-col gap-5">
       {sections.map((section) => {
@@ -232,6 +258,18 @@ function Sidebar({ current, onNavigate }: { current: string; onNavigate: () => v
   );
 }
 
+/** A reminder, on every page, that this is a development environment. */
+function DevelopmentBanner() {
+  const me = useMe();
+  if (me?.project?.environment !== "development") return null;
+  return (
+    <div role="note" className="flex items-center justify-center gap-2 border-b border-warn-line bg-warn-soft px-4 py-1.5 text-[12.5px] text-warn">
+      <FlaskConical aria-hidden className="size-3.5" />
+      Development environment: its users, apps and keys are separate from production.
+    </div>
+  );
+}
+
 export function App() {
   const route = useRoute();
   const current = route[0] ?? "users";
@@ -284,6 +322,7 @@ export function App() {
           )}
 
           <main className="lg:pl-60">
+            <DevelopmentBanner />
             <div key={current} className="mx-auto max-w-6xl animate-rise px-4 py-8 sm:px-8 lg:px-10 lg:py-10">
               <Page route={route} />
             </div>
