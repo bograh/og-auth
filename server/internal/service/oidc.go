@@ -183,6 +183,9 @@ func (s *Service) Authorize(ctx context.Context, meta RequestMeta, p AuthorizePa
 		return "", errBadClientRedirect
 	}
 	ctx = WithProject(ctx, client.ProjectID)
+	if err := s.checkProjectActive(ctx, s.q, client.ProjectID); err != nil {
+		return "", err
+	}
 	fail := func(code, desc string) (string, error) {
 		return redirectWithParams(p.RedirectURI, map[string]string{
 			"error": code, "error_description": desc, "state": p.State, "iss": s.issuer(ctx),
@@ -484,6 +487,11 @@ func (s *Service) Token(ctx context.Context, meta RequestMeta, r TokenRequest) (
 		return nil, err
 	}
 	ctx = WithProject(ctx, client.ProjectID)
+	if err := s.checkProjectActive(ctx, s.q, client.ProjectID); errors.Is(err, errProjectSuspended) {
+		return nil, oauthErr(http.StatusForbidden, "project_suspended", errProjectSuspended.Detail)
+	} else if err != nil {
+		return nil, err
+	}
 	if client.Type == appTypeM2M {
 		if r.GrantType != "client_credentials" {
 			return nil, oauthErr(http.StatusBadRequest, "unauthorized_client", "Machine clients use the client_credentials grant only.")

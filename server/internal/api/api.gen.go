@@ -735,6 +735,69 @@ func (e OperatorRole) Valid() bool {
 	}
 }
 
+// Defines values for PlatformAccountWorkspacePlan.
+const (
+	PlatformAccountWorkspacePlanEnterprise PlatformAccountWorkspacePlan = "enterprise"
+	PlatformAccountWorkspacePlanFree       PlatformAccountWorkspacePlan = "free"
+	PlatformAccountWorkspacePlanPro        PlatformAccountWorkspacePlan = "pro"
+)
+
+// Valid indicates whether the value is a known member of the PlatformAccountWorkspacePlan enum.
+func (e PlatformAccountWorkspacePlan) Valid() bool {
+	switch e {
+	case PlatformAccountWorkspacePlanEnterprise:
+		return true
+	case PlatformAccountWorkspacePlanFree:
+		return true
+	case PlatformAccountWorkspacePlanPro:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PlatformTopWorkspacePlan.
+const (
+	PlatformTopWorkspacePlanEnterprise PlatformTopWorkspacePlan = "enterprise"
+	PlatformTopWorkspacePlanFree       PlatformTopWorkspacePlan = "free"
+	PlatformTopWorkspacePlanPro        PlatformTopWorkspacePlan = "pro"
+)
+
+// Valid indicates whether the value is a known member of the PlatformTopWorkspacePlan enum.
+func (e PlatformTopWorkspacePlan) Valid() bool {
+	switch e {
+	case PlatformTopWorkspacePlanEnterprise:
+		return true
+	case PlatformTopWorkspacePlanFree:
+		return true
+	case PlatformTopWorkspacePlanPro:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PlatformWorkspaceDetailWorkspacePlan.
+const (
+	PlatformWorkspaceDetailWorkspacePlanEnterprise PlatformWorkspaceDetailWorkspacePlan = "enterprise"
+	PlatformWorkspaceDetailWorkspacePlanFree       PlatformWorkspaceDetailWorkspacePlan = "free"
+	PlatformWorkspaceDetailWorkspacePlanPro        PlatformWorkspaceDetailWorkspacePlan = "pro"
+)
+
+// Valid indicates whether the value is a known member of the PlatformWorkspaceDetailWorkspacePlan enum.
+func (e PlatformWorkspaceDetailWorkspacePlan) Valid() bool {
+	switch e {
+	case PlatformWorkspaceDetailWorkspacePlanEnterprise:
+		return true
+	case PlatformWorkspaceDetailWorkspacePlanFree:
+		return true
+	case PlatformWorkspaceDetailWorkspacePlanPro:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ProjectEnvironment.
 const (
 	Development ProjectEnvironment = "development"
@@ -2133,6 +2196,9 @@ type MyWorkspace struct {
 	Plan      MyWorkspacePlan    `json:"plan"`
 	Role      WorkspaceRole      `json:"role"`
 	Slug      string             `json:"slug"`
+
+	// SuspendedAt When the deployment's operators suspended it; null while active.
+	SuspendedAt *time.Time `json:"suspended_at,omitempty"`
 }
 
 // MyWorkspacePlan defines model for MyWorkspace.Plan.
@@ -2381,6 +2447,137 @@ type Platform struct {
 	// SelfServe People can sign up on the dashboard and create workspaces.
 	SelfServe bool `json:"self_serve"`
 }
+
+// PlatformAccount defines model for PlatformAccount.
+type PlatformAccount struct {
+	CreatedAt     time.Time          `json:"created_at"`
+	DisplayName   *string            `json:"display_name,omitempty"`
+	Email         string             `json:"email"`
+	EmailVerified bool               `json:"email_verified"`
+	Id            openapi_types.UUID `json:"id"`
+
+	// OperatorRestricted An operator limited to some projects.
+	OperatorRestricted *bool `json:"operator_restricted,omitempty"`
+
+	// OperatorRole The account's operator role (owner, admin, support or viewer), if it's one of the deployment's operators.
+	OperatorRole *string                    `json:"operator_role,omitempty"`
+	Status       string                     `json:"status"`
+	Workspaces   []PlatformAccountWorkspace `json:"workspaces"`
+}
+
+// PlatformAccountList defines model for PlatformAccountList.
+type PlatformAccountList struct {
+	Data []PlatformAccount `json:"data"`
+}
+
+// PlatformAccountWorkspace defines model for PlatformAccountWorkspace.
+type PlatformAccountWorkspace struct {
+	Id          openapi_types.UUID           `json:"id"`
+	Name        string                       `json:"name"`
+	Plan        PlatformAccountWorkspacePlan `json:"plan"`
+	Role        WorkspaceRole                `json:"role"`
+	Slug        string                       `json:"slug"`
+	SuspendedAt *time.Time                   `json:"suspended_at,omitempty"`
+}
+
+// PlatformAccountWorkspacePlan defines model for PlatformAccountWorkspace.Plan.
+type PlatformAccountWorkspacePlan string
+
+// PlatformDayCount defines model for PlatformDayCount.
+type PlatformDayCount struct {
+	Count int                `json:"count"`
+	Day   openapi_types.Date `json:"day"`
+}
+
+// PlatformEnvironment defines model for PlatformEnvironment.
+type PlatformEnvironment struct {
+	Id    openapi_types.UUID `json:"id"`
+	Slug  string             `json:"slug"`
+	Users int                `json:"users"`
+}
+
+// PlatformOverview defines model for PlatformOverview.
+type PlatformOverview struct {
+	// Accounts Dashboard accounts (operators included).
+	Accounts int `json:"accounts"`
+	ByPlan   struct {
+		Enterprise int `json:"enterprise"`
+		Free       int `json:"free"`
+		Pro        int `json:"pro"`
+	} `json:"by_plan"`
+
+	// MonthlyActiveUsers Distinct users active this calendar month (UTC) across every workspace's production environments.
+	MonthlyActiveUsers int `json:"monthly_active_users"`
+
+	// NewWorkspaces The last 30 days (UTC), oldest first, today included.
+	NewWorkspaces []PlatformDayCount `json:"new_workspaces"`
+	Suspended     int                `json:"suspended"`
+
+	// TopWorkspaces Up to ten, most monthly active users first.
+	TopWorkspaces []PlatformTopWorkspace `json:"top_workspaces"`
+	Workspaces    int                    `json:"workspaces"`
+}
+
+// PlatformProject defines model for PlatformProject.
+type PlatformProject struct {
+	CreatedAt   time.Time            `json:"created_at"`
+	Development *PlatformEnvironment `json:"development,omitempty"`
+
+	// Id The production environment's ID.
+	Id                 openapi_types.UUID  `json:"id"`
+	MonthlyActiveUsers int                 `json:"monthly_active_users"`
+	Name               string              `json:"name"`
+	Production         PlatformEnvironment `json:"production"`
+}
+
+// PlatformSuspendInput defines model for PlatformSuspendInput.
+type PlatformSuspendInput struct {
+	// Reason Why; shown to operators only.
+	Reason string `json:"reason"`
+}
+
+// PlatformTopWorkspace defines model for PlatformTopWorkspace.
+type PlatformTopWorkspace struct {
+	Id                 openapi_types.UUID       `json:"id"`
+	MonthlyActiveUsers int                      `json:"monthly_active_users"`
+	Name               string                   `json:"name"`
+	Plan               PlatformTopWorkspacePlan `json:"plan"`
+	Slug               string                   `json:"slug"`
+	SuspendedAt        *time.Time               `json:"suspended_at,omitempty"`
+}
+
+// PlatformTopWorkspacePlan defines model for PlatformTopWorkspace.Plan.
+type PlatformTopWorkspacePlan string
+
+// PlatformWorkspaceDetail defines model for PlatformWorkspaceDetail.
+type PlatformWorkspaceDetail struct {
+	Invites []WorkspaceInvite `json:"invites"`
+	Members []WorkspaceMember `json:"members"`
+
+	// Plan What the plan allows; 0 means no limit.
+	Plan     PlanLimits        `json:"plan"`
+	Projects []PlatformProject `json:"projects"`
+	Usage    struct {
+		// Members Members and open invitations.
+		Members            int `json:"members"`
+		MonthlyActiveUsers int `json:"monthly_active_users"`
+		Projects           int `json:"projects"`
+	} `json:"usage"`
+	Workspace struct {
+		CreatedAt time.Time                            `json:"created_at"`
+		Id        openapi_types.UUID                   `json:"id"`
+		Name      string                               `json:"name"`
+		Plan      PlatformWorkspaceDetailWorkspacePlan `json:"plan"`
+		Slug      string                               `json:"slug"`
+
+		// SuspendedAt When the deployment's operators suspended it; null while active.
+		SuspendedAt     *time.Time `json:"suspended_at,omitempty"`
+		SuspendedReason *string    `json:"suspended_reason,omitempty"`
+	} `json:"workspace"`
+}
+
+// PlatformWorkspaceDetailWorkspacePlan defines model for PlatformWorkspaceDetail.Workspace.Plan.
+type PlatformWorkspaceDetailWorkspacePlan string
 
 // Problem RFC 9457 Problem Details.
 type Problem struct {
@@ -3083,6 +3280,9 @@ type Workspace struct {
 	Name      string             `json:"name"`
 	Plan      WorkspacePlan      `json:"plan"`
 	Slug      string             `json:"slug"`
+
+	// SuspendedAt When the deployment's operators suspended it; null while active.
+	SuspendedAt *time.Time `json:"suspended_at,omitempty"`
 }
 
 // WorkspacePlan defines model for Workspace.Plan.
@@ -3154,6 +3354,9 @@ type WorkspaceSummary struct {
 	Plan      WorkspaceSummaryPlan `json:"plan"`
 	Projects  int                  `json:"projects"`
 	Slug      string               `json:"slug"`
+
+	// SuspendedAt When the deployment's operators suspended it; null while active.
+	SuspendedAt *time.Time `json:"suspended_at,omitempty"`
 }
 
 // WorkspaceSummaryPlan defines model for WorkspaceSummary.Plan.
@@ -3470,6 +3673,12 @@ type AdminListOrgsParams struct {
 	Limit *Limit  `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// AdminPlatformSearchAccountsParams defines parameters for AdminPlatformSearchAccounts.
+type AdminPlatformSearchAccountsParams struct {
+	// Q The start of an email address.
+	Q *string `form:"q,omitempty" json:"q,omitempty"`
+}
+
 // AdminSetProjectIssuerJSONBody defines parameters for AdminSetProjectIssuer.
 type AdminSetProjectIssuerJSONBody struct {
 	// CustomDomain A host name such as auth.acme.com; needs own_issuer.
@@ -3533,6 +3742,21 @@ type AdminListUserSessionsParams struct {
 // AdminListWebhookDeliveriesParams defines parameters for AdminListWebhookDeliveries.
 type AdminListWebhookDeliveriesParams struct {
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// AdminListWorkspacesParams defines parameters for AdminListWorkspaces.
+type AdminListWorkspacesParams struct {
+	// Q Matches part of the name, the slug or a member's email.
+	Q *string `form:"q,omitempty" json:"q,omitempty"`
+
+	// Suspended Only suspended workspaces (`true`) or only active ones (`false`).
+	Suspended *bool `form:"suspended,omitempty" json:"suspended,omitempty"`
+}
+
+// AdminPlatformDeleteWorkspaceParams defines parameters for AdminPlatformDeleteWorkspace.
+type AdminPlatformDeleteWorkspaceParams struct {
+	// Confirm The workspace's slug, typed to confirm.
+	Confirm string `form:"confirm" json:"confirm"`
 }
 
 // StartPhoneVerificationJSONBody defines parameters for StartPhoneVerification.
@@ -3840,6 +4064,9 @@ type AdminSetWorkspaceMemberRoleJSONRequestBody = WorkspaceRoleInput
 
 // AdminSetWorkspacePlanJSONRequestBody defines body for AdminSetWorkspacePlan for application/json ContentType.
 type AdminSetWorkspacePlanJSONRequestBody = WorkspacePlanInput
+
+// AdminPlatformSuspendWorkspaceJSONRequestBody defines body for AdminPlatformSuspendWorkspace for application/json ContentType.
+type AdminPlatformSuspendWorkspaceJSONRequestBody = PlatformSuspendInput
 
 // VerifyEmailJSONRequestBody defines body for VerifyEmail for application/json ContentType.
 type VerifyEmailJSONRequestBody = VerifyEmailRequest
@@ -5115,6 +5342,12 @@ type ServerInterface interface {
 	// AdminSetOrgMember Add a member or change their role
 	// (PUT /v1/admin/orgs/{org_id}/members/{user_id})
 	AdminSetOrgMember(w http.ResponseWriter, r *http.Request, orgId OrgId, userId UserId)
+	// AdminPlatformSearchAccounts Search dashboard accounts
+	// (GET /v1/admin/platform/accounts)
+	AdminPlatformSearchAccounts(w http.ResponseWriter, r *http.Request, params AdminPlatformSearchAccountsParams)
+	// AdminPlatformOverview The business at a glance
+	// (GET /v1/admin/platform/overview)
+	AdminPlatformOverview(w http.ResponseWriter, r *http.Request)
 	// AdminGetProjectIssuer Get the project's issuer
 	// (GET /v1/admin/project-issuer)
 	AdminGetProjectIssuer(w http.ResponseWriter, r *http.Request)
@@ -5312,10 +5545,22 @@ type ServerInterface interface {
 	AdminSetWorkspaceMemberRole(w http.ResponseWriter, r *http.Request, userId UserId)
 	// AdminListWorkspaces List every workspace
 	// (GET /v1/admin/workspaces)
-	AdminListWorkspaces(w http.ResponseWriter, r *http.Request)
+	AdminListWorkspaces(w http.ResponseWriter, r *http.Request, params AdminListWorkspacesParams)
+	// AdminPlatformDeleteWorkspace Delete a workspace
+	// (DELETE /v1/admin/workspaces/{workspace_id})
+	AdminPlatformDeleteWorkspace(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, params AdminPlatformDeleteWorkspaceParams)
+	// AdminPlatformGetWorkspace A workspace in detail
+	// (GET /v1/admin/workspaces/{workspace_id})
+	AdminPlatformGetWorkspace(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId)
 	// AdminSetWorkspacePlan Change a workspace's plan
 	// (PATCH /v1/admin/workspaces/{workspace_id})
 	AdminSetWorkspacePlan(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId)
+	// AdminPlatformSuspendWorkspace Suspend a workspace
+	// (POST /v1/admin/workspaces/{workspace_id}/suspend)
+	AdminPlatformSuspendWorkspace(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId)
+	// AdminPlatformUnsuspendWorkspace Lift a suspension
+	// (POST /v1/admin/workspaces/{workspace_id}/unsuspend)
+	AdminPlatformUnsuspendWorkspace(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId)
 	// GetPublicApp Public app information
 	// (GET /v1/apps/{app_id})
 	GetPublicApp(w http.ResponseWriter, r *http.Request, appId AppId)
@@ -5988,6 +6233,18 @@ func (_ Unimplemented) AdminSetOrgMember(w http.ResponseWriter, r *http.Request,
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// AdminPlatformSearchAccounts Search dashboard accounts
+// (GET /v1/admin/platform/accounts)
+func (_ Unimplemented) AdminPlatformSearchAccounts(w http.ResponseWriter, r *http.Request, params AdminPlatformSearchAccountsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminPlatformOverview The business at a glance
+// (GET /v1/admin/platform/overview)
+func (_ Unimplemented) AdminPlatformOverview(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // AdminGetProjectIssuer Get the project's issuer
 // (GET /v1/admin/project-issuer)
 func (_ Unimplemented) AdminGetProjectIssuer(w http.ResponseWriter, r *http.Request) {
@@ -6380,13 +6637,37 @@ func (_ Unimplemented) AdminSetWorkspaceMemberRole(w http.ResponseWriter, r *htt
 
 // AdminListWorkspaces List every workspace
 // (GET /v1/admin/workspaces)
-func (_ Unimplemented) AdminListWorkspaces(w http.ResponseWriter, r *http.Request) {
+func (_ Unimplemented) AdminListWorkspaces(w http.ResponseWriter, r *http.Request, params AdminListWorkspacesParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminPlatformDeleteWorkspace Delete a workspace
+// (DELETE /v1/admin/workspaces/{workspace_id})
+func (_ Unimplemented) AdminPlatformDeleteWorkspace(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId, params AdminPlatformDeleteWorkspaceParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminPlatformGetWorkspace A workspace in detail
+// (GET /v1/admin/workspaces/{workspace_id})
+func (_ Unimplemented) AdminPlatformGetWorkspace(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
 // AdminSetWorkspacePlan Change a workspace's plan
 // (PATCH /v1/admin/workspaces/{workspace_id})
 func (_ Unimplemented) AdminSetWorkspacePlan(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminPlatformSuspendWorkspace Suspend a workspace
+// (POST /v1/admin/workspaces/{workspace_id}/suspend)
+func (_ Unimplemented) AdminPlatformSuspendWorkspace(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AdminPlatformUnsuspendWorkspace Lift a suspension
+// (POST /v1/admin/workspaces/{workspace_id}/unsuspend)
+func (_ Unimplemented) AdminPlatformUnsuspendWorkspace(w http.ResponseWriter, r *http.Request, workspaceId WorkspaceId) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -9045,6 +9326,53 @@ func (siw *ServerInterfaceWrapper) AdminSetOrgMember(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
+// AdminPlatformSearchAccounts operation middleware
+func (siw *ServerInterfaceWrapper) AdminPlatformSearchAccounts(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AdminPlatformSearchAccountsParams
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminPlatformSearchAccounts(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminPlatformOverview operation middleware
+func (siw *ServerInterfaceWrapper) AdminPlatformOverview(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminPlatformOverview(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // AdminGetProjectIssuer operation middleware
 func (siw *ServerInterfaceWrapper) AdminGetProjectIssuer(w http.ResponseWriter, r *http.Request) {
 
@@ -10641,8 +10969,108 @@ func (siw *ServerInterfaceWrapper) AdminSetWorkspaceMemberRole(w http.ResponseWr
 // AdminListWorkspaces operation middleware
 func (siw *ServerInterfaceWrapper) AdminListWorkspaces(w http.ResponseWriter, r *http.Request) {
 
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AdminListWorkspacesParams
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "suspended" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "suspended", r.URL.Query(), &params.Suspended, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "suspended"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "suspended", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.AdminListWorkspaces(w, r)
+		siw.Handler.AdminListWorkspaces(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminPlatformDeleteWorkspace operation middleware
+func (siw *ServerInterfaceWrapper) AdminPlatformDeleteWorkspace(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workspace_id" -------------
+	var workspaceId WorkspaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspace_id", chi.URLParam(r, "workspace_id"), &workspaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspace_id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AdminPlatformDeleteWorkspaceParams
+
+	// ------------- Required query parameter "confirm" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "confirm", r.URL.Query(), &params.Confirm, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "confirm"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "confirm", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminPlatformDeleteWorkspace(w, r, workspaceId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminPlatformGetWorkspace operation middleware
+func (siw *ServerInterfaceWrapper) AdminPlatformGetWorkspace(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workspace_id" -------------
+	var workspaceId WorkspaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspace_id", chi.URLParam(r, "workspace_id"), &workspaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspace_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminPlatformGetWorkspace(w, r, workspaceId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -10669,6 +11097,58 @@ func (siw *ServerInterfaceWrapper) AdminSetWorkspacePlan(w http.ResponseWriter, 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.AdminSetWorkspacePlan(w, r, workspaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminPlatformSuspendWorkspace operation middleware
+func (siw *ServerInterfaceWrapper) AdminPlatformSuspendWorkspace(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workspace_id" -------------
+	var workspaceId WorkspaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspace_id", chi.URLParam(r, "workspace_id"), &workspaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspace_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminPlatformSuspendWorkspace(w, r, workspaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AdminPlatformUnsuspendWorkspace operation middleware
+func (siw *ServerInterfaceWrapper) AdminPlatformUnsuspendWorkspace(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "workspace_id" -------------
+	var workspaceId WorkspaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workspace_id", chi.URLParam(r, "workspace_id"), &workspaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workspace_id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AdminPlatformUnsuspendWorkspace(w, r, workspaceId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -12671,7 +13151,25 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/v1/admin/workspaces", wrapper.AdminListWorkspaces)
 	})
 	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/v1/admin/workspaces/{workspace_id}", wrapper.AdminPlatformDeleteWorkspace)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/admin/workspaces/{workspace_id}", wrapper.AdminPlatformGetWorkspace)
+	})
+	r.Group(func(r chi.Router) {
 		r.Patch(options.BaseURL+"/v1/admin/workspaces/{workspace_id}", wrapper.AdminSetWorkspacePlan)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/admin/workspaces/{workspace_id}/suspend", wrapper.AdminPlatformSuspendWorkspace)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/v1/admin/workspaces/{workspace_id}/unsuspend", wrapper.AdminPlatformUnsuspendWorkspace)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/admin/platform/overview", wrapper.AdminPlatformOverview)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/v1/admin/platform/accounts", wrapper.AdminPlatformSearchAccounts)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/v1/admin/projects", wrapper.AdminListProjects)

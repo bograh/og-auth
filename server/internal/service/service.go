@@ -428,6 +428,9 @@ func (s *Service) enterApp(ctx context.Context, id uuid.UUID) (context.Context, 
 	if cur, ok := ProjectFrom(ctx); ok && cur != app.ProjectID {
 		return ctx, dbgen.App{}, ErrUnknownApp
 	}
+	if err := s.checkProjectActive(ctx, s.q, app.ProjectID); err != nil {
+		return ctx, dbgen.App{}, err
+	}
 	return withApp(WithProject(ctx, app.ProjectID), app.ID), app, nil
 }
 

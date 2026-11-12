@@ -75,6 +75,12 @@ tags:
     description: Admin API — projects (multi-project tenancy).
   - name: admin-workspaces
     description: Admin API — workspaces (hosted mode), their members and plans.
+  - name: admin-platform
+    description: |
+      Admin API — the platform console (hosted mode): the deployment's
+      unrestricted owners and admins look across every customer workspace,
+      suspend and delete workspaces, and search dashboard accounts. Workspace
+      members and operators limited to projects get 403.
   - name: admin-audit
     description: Admin API — audit log.
   - name: admin-orgs
@@ -4055,6 +4061,15 @@ paths:
       summary: List every workspace
       description: For the deployment's owners and admins (not workspace members). Newest first, up to 500.
       security: *adminSecurity
+      parameters:
+        - name: q
+          in: query
+          description: Matches part of the name, the slug or a member's email.
+          schema: { type: string, maxLength: 200 }
+        - name: suspended
+          in: query
+          description: Only suspended workspaces (`true`) or only active ones (`false`).
+          schema: { type: boolean }
       responses:
         "200":
           description: Workspaces.
@@ -4067,6 +4082,43 @@ paths:
   /v1/admin/workspaces/{workspace_id}:
     parameters:
       - $ref: "#/components/parameters/WorkspaceId"
+    get:
+      tags: [admin-platform]
+      operationId: adminPlatformGetWorkspace
+      summary: A workspace in detail
+      description: Members, open invitations, projects with both environments and their user counts, usage and plan limits.
+      security: *adminSecurity
+      responses:
+        "200":
+          description: The workspace.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PlatformWorkspaceDetail" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      tags: [admin-platform]
+      operationId: adminPlatformDeleteWorkspace
+      summary: Delete a workspace
+      description: |
+        The deployment's owners only. Revokes every session in the
+        workspace's projects (published on the revocation feed), then deletes
+        the projects, both environments, with their users, apps and keys,
+        and the workspace. Cannot be undone.
+      security: *adminSecurity
+      parameters:
+        - name: confirm
+          in: query
+          required: true
+          description: The workspace's slug, typed to confirm.
+          schema: { type: string, maxLength: 63 }
+      responses:
+        "204": { description: Deleted. }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
     patch:
       tags: [admin-workspaces]
       operationId: adminSetWorkspacePlan
@@ -4087,6 +4139,96 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /v1/admin/workspaces/{workspace_id}/suspend:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+    post:
+      tags: [admin-platform]
+      operationId: adminPlatformSuspendWorkspace
+      summary: Suspend a workspace
+      description: |
+        Its members get `403 workspace_suspended` from the Admin API, and its
+        projects' end users can't sign up, sign in or refresh
+        (`403 project_suspended`). Sessions are kept; access tokens already
+        issued stay valid until they expire for SDKs that verify them
+        locally. Suspending again replaces the reason.
+      security: *adminSecurity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PlatformSuspendInput" }
+      responses:
+        "200":
+          description: Suspended.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Workspace" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+
+  /v1/admin/workspaces/{workspace_id}/unsuspend:
+    parameters:
+      - $ref: "#/components/parameters/WorkspaceId"
+    post:
+      tags: [admin-platform]
+      operationId: adminPlatformUnsuspendWorkspace
+      summary: Lift a suspension
+      security: *adminSecurity
+      responses:
+        "200":
+          description: Active again.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Workspace" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
+  /v1/admin/platform/overview:
+    get:
+      tags: [admin-platform]
+      operationId: adminPlatformOverview
+      summary: The business at a glance
+      description: |
+        Workspaces by plan, suspended workspaces, new workspaces per day for
+        the last 30 days (UTC), dashboard accounts, monthly active users
+        across every workspace's production environments, and the ten
+        workspaces with the most of them.
+      security: *adminSecurity
+      responses:
+        "200":
+          description: The overview.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PlatformOverview" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/admin/platform/accounts:
+    get:
+      tags: [admin-platform]
+      operationId: adminPlatformSearchAccounts
+      summary: Search dashboard accounts
+      description: Accounts (users of the default project) whose email starts with `q`, with their workspaces. Up to 50, by email.
+      security: *adminSecurity
+      parameters:
+        - name: q
+          in: query
+          description: The start of an email address.
+          schema: { type: string, maxLength: 200 }
+      responses:
+        "200":
+          description: Matching accounts.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PlatformAccountList" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "422": { $ref: "#/components/responses/Unprocessable" }
 
   /v1/admin/projects:
@@ -6360,6 +6502,10 @@ components:
         name: { type: string }
         plan: { type: string, enum: [free, pro, enterprise] }
         created_at: { type: string, format: date-time }
+        suspended_at:
+          type: [string, "null"]
+          format: date-time
+          description: When the deployment's operators suspended it; null while active.
     MyWorkspace:
       allOf:
         - $ref: "#/components/schemas/Workspace"
@@ -6465,6 +6611,120 @@ components:
       required: [data]
       properties:
         data: { type: array, items: { $ref: "#/components/schemas/WorkspaceSummary" } }
+    PlatformSuspendInput:
+      type: object
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 500, description: Why; shown to operators only. }
+    PlatformDayCount:
+      type: object
+      required: [day, count]
+      properties:
+        day: { type: string, format: date }
+        count: { type: integer }
+    PlatformTopWorkspace:
+      type: object
+      required: [id, slug, name, plan, monthly_active_users]
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string }
+        name: { type: string }
+        plan: { type: string, enum: [free, pro, enterprise] }
+        suspended_at: { type: [string, "null"], format: date-time }
+        monthly_active_users: { type: integer }
+    PlatformOverview:
+      type: object
+      required: [workspaces, suspended, by_plan, new_workspaces, accounts, monthly_active_users, top_workspaces]
+      properties:
+        workspaces: { type: integer }
+        suspended: { type: integer }
+        by_plan:
+          type: object
+          required: [free, pro, enterprise]
+          properties:
+            free: { type: integer }
+            pro: { type: integer }
+            enterprise: { type: integer }
+        new_workspaces:
+          type: array
+          description: The last 30 days (UTC), oldest first, today included.
+          items: { $ref: "#/components/schemas/PlatformDayCount" }
+        accounts: { type: integer, description: Dashboard accounts (operators included). }
+        monthly_active_users:
+          type: integer
+          description: Distinct users active this calendar month (UTC) across every workspace's production environments.
+        top_workspaces:
+          type: array
+          description: Up to ten, most monthly active users first.
+          items: { $ref: "#/components/schemas/PlatformTopWorkspace" }
+    PlatformEnvironment:
+      type: object
+      required: [id, slug, users]
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string }
+        users: { type: integer }
+    PlatformProject:
+      type: object
+      required: [id, name, created_at, production, monthly_active_users]
+      properties:
+        id: { type: string, format: uuid, description: The production environment's ID. }
+        name: { type: string }
+        created_at: { type: string, format: date-time }
+        production: { $ref: "#/components/schemas/PlatformEnvironment" }
+        development: { $ref: "#/components/schemas/PlatformEnvironment" }
+        monthly_active_users: { type: integer }
+    PlatformWorkspaceDetail:
+      type: object
+      required: [workspace, plan, usage, members, invites, projects]
+      properties:
+        workspace:
+          allOf:
+            - $ref: "#/components/schemas/Workspace"
+            - type: object
+              properties:
+                suspended_reason: { type: [string, "null"] }
+        plan: { $ref: "#/components/schemas/PlanLimits" }
+        usage:
+          type: object
+          required: [projects, members, monthly_active_users]
+          properties:
+            projects: { type: integer }
+            members: { type: integer, description: Members and open invitations. }
+            monthly_active_users: { type: integer }
+        members: { type: array, items: { $ref: "#/components/schemas/WorkspaceMember" } }
+        invites: { type: array, items: { $ref: "#/components/schemas/WorkspaceInvite" } }
+        projects: { type: array, items: { $ref: "#/components/schemas/PlatformProject" } }
+    PlatformAccountWorkspace:
+      type: object
+      required: [id, slug, name, plan, role]
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string }
+        name: { type: string }
+        plan: { type: string, enum: [free, pro, enterprise] }
+        role: { $ref: "#/components/schemas/WorkspaceRole" }
+        suspended_at: { type: [string, "null"], format: date-time }
+    PlatformAccount:
+      type: object
+      required: [id, email, status, email_verified, created_at, workspaces]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        display_name: { type: [string, "null"] }
+        status: { type: string }
+        email_verified: { type: boolean }
+        created_at: { type: string, format: date-time }
+        operator_role:
+          type: [string, "null"]
+          description: The account's operator role (owner, admin, support or viewer), if it's one of the deployment's operators.
+        operator_restricted: { type: boolean, description: An operator limited to some projects. }
+        workspaces: { type: array, items: { $ref: "#/components/schemas/PlatformAccountWorkspace" } }
+    PlatformAccountList:
+      type: object
+      required: [data]
+      properties:
+        data: { type: array, items: { $ref: "#/components/schemas/PlatformAccount" } }
     ProjectList:
       type: object
       required: [data]

@@ -122,7 +122,7 @@ func (s *Service) authenticateWorkspaceMember(ctx context.Context, p *Principal)
 	}
 	out := &AdminPrincipal{
 		Actor: Actor{Type: "admin", ID: p.User.ID.String()}, restricted: true,
-		workspaces: map[uuid.UUID]string{}, projectWorkspace: map[uuid.UUID]uuid.UUID{},
+		workspaces: map[uuid.UUID]string{}, projectWorkspace: map[uuid.UUID]uuid.UUID{}, suspended: map[uuid.UUID]bool{},
 	}
 	for _, r := range rows {
 		if r.WorkspaceID == nil {
@@ -131,8 +131,31 @@ func (s *Service) authenticateWorkspaceMember(ctx context.Context, p *Principal)
 		out.projects = append(out.projects, r.ID)
 		out.projectWorkspace[r.ID] = *r.WorkspaceID
 		out.workspaces[*r.WorkspaceID] = r.Role
+		if r.Suspended {
+			out.suspended[*r.WorkspaceID] = true
+		}
 	}
 	return out, nil
+}
+
+// homeProject is where a workspace member lands without naming a project:
+// the first project of a workspace that isn't suspended, if they have one.
+func (a *AdminPrincipal) homeProject() uuid.UUID {
+	for _, id := range a.projects {
+		if !a.suspended[a.projectWorkspace[id]] {
+			return id
+		}
+	}
+	return a.projects[0]
+}
+
+// enterWorkspace enters the workspace of project, refusing a suspended one.
+func (a *AdminPrincipal) enterWorkspace(project uuid.UUID) error {
+	a.enterWorkspaceOf(project)
+	if a.workspaces != nil && a.suspended[a.workspace] {
+		return errWorkspaceSuspended
+	}
+	return nil
 }
 
 // enterWorkspaceOf gives a workspace member the scopes of their role in the
@@ -693,21 +716,9 @@ func pairIDs(ctx context.Context, q *dbgen.Queries, prod uuid.UUID) ([]uuid.UUID
 
 // --- deployment operators --------------------------------------------------
 
-// AdminListWorkspaces lists every workspace, for the deployment's operators.
-func (s *Service) AdminListWorkspaces(ctx context.Context, p *AdminPrincipal) ([]dbgen.ListWorkspacesRow, error) {
-	if !p.canManageProjects() {
-		return nil, ErrForbidden
-	}
-	rows, err := s.q.ListWorkspaces(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("service: list workspaces: %w", err)
-	}
-	return rows, nil
-}
-
 // AdminSetWorkspacePlan changes a workspace's plan.
 func (s *Service) AdminSetWorkspacePlan(ctx context.Context, meta RequestMeta, p *AdminPrincipal, id uuid.UUID, plan string) (dbgen.Workspace, error) {
-	if !p.canManageProjects() {
+	if !p.platformOperator() {
 		return dbgen.Workspace{}, ErrForbidden
 	}
 	if _, ok := Plans[plan]; !ok {

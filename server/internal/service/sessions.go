@@ -98,6 +98,9 @@ func (s *Service) startSession(ctx context.Context, t *txScope, user dbgen.User,
 	now := s.now()
 	lt := s.lifetimesFor(ctx, app)
 	expires := now.Add(lt.absolute)
+	if err := s.checkProjectActive(ctx, t.q, app.ProjectID); err != nil {
+		return nil, err
+	}
 	if err := s.enforceSessionLimit(ctx, t, meta, user, app); err != nil {
 		return nil, err
 	}
@@ -313,6 +316,10 @@ func (s *Service) refresh(ctx context.Context, meta RequestMeta, raw string) (*T
 		if err != nil {
 			return fmt.Errorf("service: load app: %w", err)
 		}
+		// A suspended workspace's users can't refresh (cached: no round trip).
+		if err := s.checkProjectActive(ctx, t.q, session.ProjectID); err != nil {
+			return err
+		}
 		// AUTH-11: a policy that now applies (a new role, an organization
 		// joined, the app's setting) ends sessions that are not two-step
 		// verified. Support sessions are the operator's, not the user's.
@@ -504,6 +511,9 @@ func (s *Service) Authenticate(ctx context.Context, bearer string) (*Principal, 
 	}
 	if claims.ProjectID != uuid.Nil && claims.ProjectID != session.ProjectID {
 		return nil, ErrUnauthenticated
+	}
+	if err := s.checkProjectActive(ctx, s.q, session.ProjectID); err != nil {
+		return nil, err
 	}
 	user, err := s.q.GetUser(ctx, dbgen.GetUserParams{ID: session.UserID, ProjectID: session.ProjectID})
 	if notFound(err) {
