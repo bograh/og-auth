@@ -45,7 +45,7 @@ func (c *collector) dbCalls(t *testing.T, request string) []string {
 	}
 	var out []string
 	for _, s := range all {
-		if trace == nil || !bytes.Equal(s.TraceId, trace) {
+		if trace == nil || !bytes.Equal(s.TraceId, trace) || isPrepare(s) {
 			continue
 		}
 		for _, a := range s.Attributes {
@@ -59,6 +59,23 @@ func (c *collector) dbCalls(t *testing.T, request string) []string {
 		}
 	}
 	return out
+}
+
+// isPrepare reports a statement being prepared: pgx does that the first
+// time a query runs on a new connection (its statement cache), and the
+// tracer records it as a span with the same SQL. It's a one-off per
+// connection, not a round trip of the refresh path, but a loaded test run
+// opens fresh connections and would otherwise count every query twice.
+func isPrepare(s *tracev1.Span) bool {
+	if strings.HasPrefix(s.Name, "prepare") {
+		return true
+	}
+	for _, a := range s.Attributes {
+		if a.Key == "pgx.prepare_stmt.name" {
+			return true
+		}
+	}
+	return false
 }
 
 // TestRefreshRoundTrips keeps the refresh path's database calls in check
