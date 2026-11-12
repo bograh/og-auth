@@ -111,10 +111,12 @@ func (s *Service) ScopeAdmin(ctx context.Context, p *AdminPrincipal, ref string)
 		if len(p.projects) == 0 {
 			return ctx, errProjectAccess
 		}
-		home = p.projects[0]
+		home = p.homeProject()
 	}
 	if ref == "" {
-		p.enterWorkspaceOf(home)
+		if err := p.enterWorkspace(home); err != nil {
+			return ctx, err
+		}
 		return WithProject(ctx, home), nil
 	}
 	proj, err := s.ResolveProject(ctx, ref)
@@ -127,7 +129,9 @@ func (s *Service) ScopeAdmin(ctx context.Context, p *AdminPrincipal, ref string)
 	if !p.mayEnter(proj.ID) {
 		return ctx, errProjectAccess
 	}
-	p.enterWorkspaceOf(proj.ID)
+	if err := p.enterWorkspace(proj.ID); err != nil {
+		return ctx, err
+	}
 	return WithProject(ctx, proj.ID), nil
 }
 

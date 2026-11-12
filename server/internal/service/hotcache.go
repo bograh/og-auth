@@ -68,6 +68,8 @@ type hotCaches struct {
 	// and a workspace's monthly active users.
 	quota hotCache[uuid.UUID, dbgen.ProjectQuotaInfoRow]
 	mau   hotCache[uuid.UUID, int]
+	// Whether a project's workspace is suspended (platform console).
+	suspended hotCache[uuid.UUID, bool]
 }
 
 // cachedApp returns an app, from the cache when it's fresh.

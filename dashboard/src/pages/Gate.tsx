@@ -6,6 +6,7 @@ import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 
 import { adminApi, errorMessage } from "../api";
 import { Logo } from "../Logo";
+import { currentProject, setProject } from "../project";
 import { navigate, useRoute } from "../router";
 import { usePlatform } from "../workspace";
 import { CreateWorkspace, useAcceptInvite } from "./Onboarding";
@@ -182,14 +183,19 @@ export function Gate({ children }: { children: ReactNode }) {
     enabled: isSignedIn,
     retry: false,
     queryFn: async () => {
-      try {
-        await adminApi(client)("/apps");
-        return "ok" as const;
-      } catch (err) {
-        if (err instanceof OgAuthError && err.code === "mfa_required") return "mfa" as const;
-        if (err instanceof OgAuthError && err.status === 403) return "forbidden" as const;
-        throw err;
+      const probe = () => adminApi(client)("/apps").then(() => null, (err: unknown) => err);
+      let err = await probe();
+      if (err instanceof OgAuthError && err.code === "workspace_suspended" && currentProject()) {
+        // A remembered project in a suspended workspace: try where the
+        // account lands by default, which prefers an active workspace.
+        setProject("");
+        err = await probe();
       }
+      if (err === null) return "ok" as const;
+      if (err instanceof OgAuthError && err.code === "workspace_suspended") return "suspended" as const;
+      if (err instanceof OgAuthError && err.code === "mfa_required") return "mfa" as const;
+      if (err instanceof OgAuthError && err.status === 403) return "forbidden" as const;
+      throw err;
     },
   });
 
@@ -255,6 +261,18 @@ export function Gate({ children }: { children: ReactNode }) {
     return (
       <Centered>
         <MfaSetup onDone={() => void queryClient.invalidateQueries({ queryKey: ["access"] })} />
+      </Centered>
+    );
+  }
+  if (access.data === "suspended") {
+    return (
+      <Centered>
+        <Panel title="This workspace is suspended">
+          <p>Its dashboard and its apps’ sign-in are paused. Contact the service’s support to restore it.</p>
+          <Button variant="primary" onClick={() => void signOut()}>
+            Sign out
+          </Button>
+        </Panel>
       </Centered>
     );
   }

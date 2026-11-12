@@ -25,7 +25,7 @@ func (q *Queries) DeleteOldStripeEvents(ctx context.Context, before time.Time) (
 }
 
 const getWorkspaceByStripeCustomerForUpdate = `-- name: GetWorkspaceByStripeCustomerForUpdate :one
-SELECT id, slug, name, plan, created_by, created_at, updated_at, stripe_customer_id, stripe_subscription_id, subscription_status, current_period_end, cancel_at_period_end, subscription_event_at FROM workspaces WHERE stripe_customer_id = $1 FOR UPDATE
+SELECT id, slug, name, plan, created_by, created_at, updated_at, stripe_customer_id, stripe_subscription_id, subscription_status, current_period_end, cancel_at_period_end, subscription_event_at, suspended_at, suspended_reason FROM workspaces WHERE stripe_customer_id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetWorkspaceByStripeCustomerForUpdate(ctx context.Context, customerID *string) (Workspace, error) {
@@ -45,6 +45,8 @@ func (q *Queries) GetWorkspaceByStripeCustomerForUpdate(ctx context.Context, cus
 		&i.CurrentPeriodEnd,
 		&i.CancelAtPeriodEnd,
 		&i.SubscriptionEventAt,
+		&i.SuspendedAt,
+		&i.SuspendedReason,
 	)
 	return i, err
 }
@@ -54,7 +56,7 @@ UPDATE workspaces
 SET stripe_customer_id = $1,
     stripe_subscription_id = coalesce($2::text, stripe_subscription_id), updated_at = $3
 WHERE id = $4
-RETURNING id, slug, name, plan, created_by, created_at, updated_at, stripe_customer_id, stripe_subscription_id, subscription_status, current_period_end, cancel_at_period_end, subscription_event_at
+RETURNING id, slug, name, plan, created_by, created_at, updated_at, stripe_customer_id, stripe_subscription_id, subscription_status, current_period_end, cancel_at_period_end, subscription_event_at, suspended_at, suspended_reason
 `
 
 type LinkWorkspaceCheckoutParams struct {
@@ -86,6 +88,8 @@ func (q *Queries) LinkWorkspaceCheckout(ctx context.Context, arg LinkWorkspaceCh
 		&i.CurrentPeriodEnd,
 		&i.CancelAtPeriodEnd,
 		&i.SubscriptionEventAt,
+		&i.SuspendedAt,
+		&i.SuspendedReason,
 	)
 	return i, err
 }
@@ -113,7 +117,7 @@ func (q *Queries) RecordStripeEvent(ctx context.Context, arg RecordStripeEventPa
 const setWorkspaceStripeCustomer = `-- name: SetWorkspaceStripeCustomer :one
 UPDATE workspaces SET stripe_customer_id = $1, updated_at = $2
 WHERE id = $3 AND stripe_customer_id IS NULL
-RETURNING id, slug, name, plan, created_by, created_at, updated_at, stripe_customer_id, stripe_subscription_id, subscription_status, current_period_end, cancel_at_period_end, subscription_event_at
+RETURNING id, slug, name, plan, created_by, created_at, updated_at, stripe_customer_id, stripe_subscription_id, subscription_status, current_period_end, cancel_at_period_end, subscription_event_at, suspended_at, suspended_reason
 `
 
 type SetWorkspaceStripeCustomerParams struct {
@@ -141,6 +145,8 @@ func (q *Queries) SetWorkspaceStripeCustomer(ctx context.Context, arg SetWorkspa
 		&i.CurrentPeriodEnd,
 		&i.CancelAtPeriodEnd,
 		&i.SubscriptionEventAt,
+		&i.SuspendedAt,
+		&i.SuspendedReason,
 	)
 	return i, err
 }
@@ -151,7 +157,7 @@ SET plan = $1, stripe_subscription_id = $2, subscription_status = $3,
     current_period_end = $4, cancel_at_period_end = $5,
     subscription_event_at = $6, updated_at = $7
 WHERE id = $8
-RETURNING id, slug, name, plan, created_by, created_at, updated_at, stripe_customer_id, stripe_subscription_id, subscription_status, current_period_end, cancel_at_period_end, subscription_event_at
+RETURNING id, slug, name, plan, created_by, created_at, updated_at, stripe_customer_id, stripe_subscription_id, subscription_status, current_period_end, cancel_at_period_end, subscription_event_at, suspended_at, suspended_reason
 `
 
 type SetWorkspaceSubscriptionParams struct {
@@ -191,6 +197,8 @@ func (q *Queries) SetWorkspaceSubscription(ctx context.Context, arg SetWorkspace
 		&i.CurrentPeriodEnd,
 		&i.CancelAtPeriodEnd,
 		&i.SubscriptionEventAt,
+		&i.SuspendedAt,
+		&i.SuspendedReason,
 	)
 	return i, err
 }

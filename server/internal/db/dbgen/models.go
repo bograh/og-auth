@@ -485,6 +485,8 @@ type Workspace struct {
 	CurrentPeriodEnd     *time.Time
 	CancelAtPeriodEnd    bool
 	SubscriptionEventAt  *time.Time
+	SuspendedAt          *time.Time
+	SuspendedReason      *string
 }
 
 type WorkspaceInvite struct {

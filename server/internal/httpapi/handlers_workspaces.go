@@ -9,11 +9,12 @@ import (
 )
 
 func toWorkspace(w dbgen.Workspace) api.Workspace {
-	return api.Workspace{Id: w.ID, Slug: w.Slug, Name: w.Name, Plan: api.WorkspacePlan(w.Plan), CreatedAt: w.CreatedAt}
+	return api.Workspace{Id: w.ID, Slug: w.Slug, Name: w.Name, Plan: api.WorkspacePlan(w.Plan), CreatedAt: w.CreatedAt, SuspendedAt: w.SuspendedAt}
 }
 
 func toMyWorkspace(w service.MyWorkspace) api.MyWorkspace {
-	return api.MyWorkspace{Id: w.ID, Slug: w.Slug, Name: w.Name, Plan: api.MyWorkspacePlan(w.Plan), Role: api.WorkspaceRole(w.Role), CreatedAt: w.CreatedAt}
+	return api.MyWorkspace{Id: w.ID, Slug: w.Slug, Name: w.Name, Plan: api.MyWorkspacePlan(w.Plan), Role: api.WorkspaceRole(w.Role), CreatedAt: w.CreatedAt,
+		SuspendedAt: w.SuspendedAt}
 }
 
 // GetPlatform handles GET /v1/platform.
@@ -200,12 +201,16 @@ func (s *Server) AdminRemoveWorkspaceMember(w http.ResponseWriter, r *http.Reque
 }
 
 // AdminListWorkspaces handles GET /v1/admin/workspaces.
-func (s *Server) AdminListWorkspaces(w http.ResponseWriter, r *http.Request) {
+func (s *Server) AdminListWorkspaces(w http.ResponseWriter, r *http.Request, params api.AdminListWorkspacesParams) {
 	a, ok := s.adminAny(w, r)
 	if !ok {
 		return
 	}
-	rows, err := s.deps.Service.AdminListWorkspaces(r.Context(), a)
+	f := service.WorkspaceFilter{Suspended: params.Suspended}
+	if params.Q != nil {
+		f.Query = *params.Q
+	}
+	rows, err := s.deps.Service.AdminListWorkspaces(r.Context(), a, f)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -213,7 +218,7 @@ func (s *Server) AdminListWorkspaces(w http.ResponseWriter, r *http.Request) {
 	out := api.WorkspaceSummaryList{Data: make([]api.WorkspaceSummary, len(rows))}
 	for i, ws := range rows {
 		out.Data[i] = api.WorkspaceSummary{Id: ws.ID, Slug: ws.Slug, Name: ws.Name, Plan: api.WorkspaceSummaryPlan(ws.Plan), CreatedAt: ws.CreatedAt,
-			Members: int(ws.Members), Projects: int(ws.Projects)}
+			Members: int(ws.Members), Projects: int(ws.Projects), SuspendedAt: ws.SuspendedAt}
 	}
 	writeJSON(w, http.StatusOK, out)
 }

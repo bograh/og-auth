@@ -3188,10 +3188,21 @@ export interface paths {
             };
             cookie?: never;
         };
-        get?: never;
+        /**
+         * A workspace in detail
+         * @description Members, open invitations, projects with both environments and their user counts, usage and plan limits.
+         */
+        get: operations["adminPlatformGetWorkspace"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete a workspace
+         * @description The deployment's owners only. Revokes every session in the
+         *     workspace's projects (published on the revocation feed), then deletes
+         *     the projects, both environments, with their users, apps and keys,
+         *     and the workspace. Cannot be undone.
+         */
+        delete: operations["adminPlatformDeleteWorkspace"];
         options?: never;
         head?: never;
         /**
@@ -3199,6 +3210,94 @@ export interface paths {
          * @description For the deployment's owners and admins.
          */
         patch: operations["adminSetWorkspacePlan"];
+        trace?: never;
+    };
+    "/v1/admin/workspaces/{workspace_id}/suspend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: components["parameters"]["WorkspaceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Suspend a workspace
+         * @description Its members get `403 workspace_suspended` from the Admin API, and its
+         *     projects' end users can't sign up, sign in or refresh
+         *     (`403 project_suspended`). Sessions are kept; access tokens already
+         *     issued stay valid until they expire for SDKs that verify them
+         *     locally. Suspending again replaces the reason.
+         */
+        post: operations["adminPlatformSuspendWorkspace"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/workspaces/{workspace_id}/unsuspend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: components["parameters"]["WorkspaceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Lift a suspension */
+        post: operations["adminPlatformUnsuspendWorkspace"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/platform/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The business at a glance
+         * @description Workspaces by plan, suspended workspaces, new workspaces per day for
+         *     the last 30 days (UTC), dashboard accounts, monthly active users
+         *     across every workspace's production environments, and the ten
+         *     workspaces with the most of them.
+         */
+        get: operations["adminPlatformOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/platform/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search dashboard accounts
+         * @description Accounts (users of the default project) whose email starts with `q`, with their workspaces. Up to 50, by email.
+         */
+        get: operations["adminPlatformSearchAccounts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/admin/projects": {
@@ -4830,6 +4929,11 @@ export interface components {
             plan: "free" | "pro" | "enterprise";
             /** Format: date-time */
             created_at: string;
+            /**
+             * Format: date-time
+             * @description When the deployment's operators suspended it; null while active.
+             */
+            suspended_at?: string | null;
         };
         MyWorkspace: components["schemas"]["Workspace"] & {
             role: components["schemas"]["WorkspaceRole"];
@@ -4941,6 +5045,106 @@ export interface components {
         };
         WorkspaceSummaryList: {
             data: components["schemas"]["WorkspaceSummary"][];
+        };
+        PlatformSuspendInput: {
+            /** @description Why; shown to operators only. */
+            reason: string;
+        };
+        PlatformDayCount: {
+            /** Format: date */
+            day: string;
+            count: number;
+        };
+        PlatformTopWorkspace: {
+            /** Format: uuid */
+            id: string;
+            slug: string;
+            name: string;
+            /** @enum {string} */
+            plan: "free" | "pro" | "enterprise";
+            /** Format: date-time */
+            suspended_at?: string | null;
+            monthly_active_users: number;
+        };
+        PlatformOverview: {
+            workspaces: number;
+            suspended: number;
+            by_plan: {
+                free: number;
+                pro: number;
+                enterprise: number;
+            };
+            /** @description The last 30 days (UTC), oldest first, today included. */
+            new_workspaces: components["schemas"]["PlatformDayCount"][];
+            /** @description Dashboard accounts (operators included). */
+            accounts: number;
+            /** @description Distinct users active this calendar month (UTC) across every workspace's production environments. */
+            monthly_active_users: number;
+            /** @description Up to ten, most monthly active users first. */
+            top_workspaces: components["schemas"]["PlatformTopWorkspace"][];
+        };
+        PlatformEnvironment: {
+            /** Format: uuid */
+            id: string;
+            slug: string;
+            users: number;
+        };
+        PlatformProject: {
+            /**
+             * Format: uuid
+             * @description The production environment's ID.
+             */
+            id: string;
+            name: string;
+            /** Format: date-time */
+            created_at: string;
+            production: components["schemas"]["PlatformEnvironment"];
+            development?: components["schemas"]["PlatformEnvironment"];
+            monthly_active_users: number;
+        };
+        PlatformWorkspaceDetail: {
+            workspace: components["schemas"]["Workspace"] & {
+                suspended_reason?: string | null;
+            };
+            plan: components["schemas"]["PlanLimits"];
+            usage: {
+                projects: number;
+                /** @description Members and open invitations. */
+                members: number;
+                monthly_active_users: number;
+            };
+            members: components["schemas"]["WorkspaceMember"][];
+            invites: components["schemas"]["WorkspaceInvite"][];
+            projects: components["schemas"]["PlatformProject"][];
+        };
+        PlatformAccountWorkspace: {
+            /** Format: uuid */
+            id: string;
+            slug: string;
+            name: string;
+            /** @enum {string} */
+            plan: "free" | "pro" | "enterprise";
+            role: components["schemas"]["WorkspaceRole"];
+            /** Format: date-time */
+            suspended_at?: string | null;
+        };
+        PlatformAccount: {
+            /** Format: uuid */
+            id: string;
+            email: string;
+            display_name?: string | null;
+            status: string;
+            email_verified: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** @description The account's operator role (owner, admin, support or viewer), if it's one of the deployment's operators. */
+            operator_role?: string | null;
+            /** @description An operator limited to some projects. */
+            operator_restricted?: boolean;
+            workspaces: components["schemas"]["PlatformAccountWorkspace"][];
+        };
+        PlatformAccountList: {
+            data: components["schemas"]["PlatformAccount"][];
         };
         ProjectList: {
             data: components["schemas"]["Project"][];
@@ -10295,7 +10499,12 @@ export interface operations {
     };
     adminListWorkspaces: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Matches part of the name, the slug or a member's email. */
+                q?: string;
+                /** @description Only suspended workspaces (`true`) or only active ones (`false`). */
+                suspended?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -10313,6 +10522,58 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    adminPlatformGetWorkspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: components["parameters"]["WorkspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The workspace. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformWorkspaceDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    adminPlatformDeleteWorkspace: {
+        parameters: {
+            query: {
+                /** @description The workspace's slug, typed to confirm. */
+                confirm: string;
+            };
+            header?: never;
+            path: {
+                workspace_id: components["parameters"]["WorkspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Unprocessable"];
         };
     };
     adminSetWorkspacePlan: {
@@ -10342,6 +10603,109 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    adminPlatformSuspendWorkspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: components["parameters"]["WorkspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlatformSuspendInput"];
+            };
+        };
+        responses: {
+            /** @description Suspended. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workspace"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["Unprocessable"];
+        };
+    };
+    adminPlatformUnsuspendWorkspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: components["parameters"]["WorkspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Active again. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workspace"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    adminPlatformOverview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The overview. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformOverview"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    adminPlatformSearchAccounts: {
+        parameters: {
+            query?: {
+                /** @description The start of an email address. */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Matching accounts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformAccountList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             422: components["responses"]["Unprocessable"];
         };
     };

@@ -130,3 +130,5 @@ curl -X PATCH "$OG/v1/admin/workspaces/$WORKSPACE_ID" \
 The workspace that `/v1/admin/workspace*` acts on is the one owning the
 project the request is in (the `Og-Auth-Project` header, or the member's
 first project).
+
+The deployment's own operators manage workspaces from the dashboard's platform console: see [platform-console.md](platform-console.md).

@@ -102,6 +102,7 @@ type AdminPrincipal struct {
 	projectWorkspace map[uuid.UUID]uuid.UUID // project -> workspace
 	workspace        uuid.UUID               // of the current project
 	workspaceRole    string
+	suspended        map[uuid.UUID]bool // workspaces the platform suspended
 }
 
 // Restricted reports whether the caller is an operator limited to some
