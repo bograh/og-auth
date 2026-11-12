@@ -145,7 +145,8 @@ SELECT * FROM projects WHERE id = @id;
 SELECT * FROM projects WHERE slug = @slug;
 
 -- name: ListProjects :many
-SELECT * FROM projects ORDER BY created_at;
+-- A workspace project's environments are created together: production first.
+SELECT * FROM projects ORDER BY created_at, environment DESC, id;
 
 -- name: UpdateProject :one
 UPDATE projects SET name = COALESCE(sqlc.narg('name'), name), updated_at = @now WHERE id = @id

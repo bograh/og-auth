@@ -3,7 +3,10 @@ package e2e
 import (
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
+
+	"github.com/google/uuid"
 
 	"github.com/og-auth/og-auth/server/internal/config"
 	"github.com/og-auth/og-auth/server/internal/service"
@@ -63,12 +66,16 @@ func TestWorkspaceSignUpAndIsolation(t *testing.T) {
 		t.Fatalf("self_serve = %v", got)
 	}
 
+	// Unique per run: the database outlives a test, and slugs are global.
+	tag := strings.ReplaceAll(uuid.NewString()[:8], "-", "")
+	name, slug := "Acme Shop "+tag, "acme-shop-"+tag
+
 	dev, _ := e.developer()
 	if res := dev.do("GET", "/v1/admin/me", nil); res.status != 403 || res.code(t) == "mfa_required" {
 		t.Fatalf("before a workspace: %d %s", res.status, res.body)
 	}
-	ws := dev.expect(201, "POST", "/v1/me/workspaces", map[string]any{"name": "Acme Shop"}).json(t)
-	if ws["role"] != "owner" || ws["plan"] != "free" || ws["slug"] != "acme-shop" {
+	ws := dev.expect(201, "POST", "/v1/me/workspaces", map[string]any{"name": name}).json(t)
+	if ws["role"] != "owner" || ws["plan"] != "free" || ws["slug"] != slug {
 		t.Fatalf("workspace: %v", ws)
 	}
 	if mine := dev.expect(200, "GET", "/v1/me/workspaces", nil).json(t)["data"].([]any); len(mine) != 1 {
@@ -81,10 +88,10 @@ func TestWorkspaceSignUpAndIsolation(t *testing.T) {
 	dev.enrollTOTP()
 
 	me := dev.expect(200, "GET", "/v1/admin/me", nil).json(t)
-	if w := me["workspace"].(map[string]any); w["name"] != "Acme Shop" || w["role"] != "owner" {
+	if w := me["workspace"].(map[string]any); w["name"] != name || w["role"] != "owner" {
 		t.Fatalf("me.workspace: %v", me["workspace"])
 	}
-	if p := me["project"].(map[string]any); p["slug"] != "acme-shop" || p["environment"] != "production" {
+	if p := me["project"].(map[string]any); p["slug"] != slug || p["environment"] != "production" {
 		t.Fatalf("lands in the production environment: %v", p)
 	}
 	scopes := scopesOf(t, me)
@@ -106,7 +113,7 @@ func TestWorkspaceSignUpAndIsolation(t *testing.T) {
 		t.Fatalf("projects: %v", projects)
 	}
 	prod, devEnv := projects[0].(map[string]any), projects[1].(map[string]any)
-	if prod["environment"] != "production" || devEnv["environment"] != "development" || devEnv["production_id"] != prod["id"] || devEnv["slug"] != "acme-shop-dev" {
+	if prod["environment"] != "production" || devEnv["environment"] != "development" || devEnv["production_id"] != prod["id"] || devEnv["slug"] != slug+"-dev" {
 		t.Fatalf("environments: %v / %v", prod, devEnv)
 	}
 
@@ -130,10 +137,10 @@ func TestWorkspaceSignUpAndIsolation(t *testing.T) {
 
 	// Another developer's workspace is invisible.
 	other, _ := e.developer()
-	other.expect(201, "POST", "/v1/me/workspaces", map[string]any{"name": "Acme Shop"})
+	other.expect(201, "POST", "/v1/me/workspaces", map[string]any{"name": name})
 	other.enrollTOTP()
 	theirs := other.expect(200, "GET", "/v1/admin/me", nil).json(t)["project"].(map[string]any)
-	if theirs["slug"] != "acme-shop-2" {
+	if theirs["slug"] != slug+"-2" {
 		t.Fatalf("second workspace's project slug: %v", theirs["slug"])
 	}
 	if res := dev.do("GET", "/v1/admin/users", nil, inProject(theirs["id"].(string))); res.status != 403 {

@@ -1383,9 +1383,10 @@ func (q *Queries) ListOAuthProviders(ctx context.Context, projectID uuid.UUID) (
 }
 
 const listProjects = `-- name: ListProjects :many
-SELECT id, slug, name, created_at, updated_at, portal_app_id, settings, own_issuer, custom_domain, workspace_id, environment, production_id FROM projects ORDER BY created_at
+SELECT id, slug, name, created_at, updated_at, portal_app_id, settings, own_issuer, custom_domain, workspace_id, environment, production_id FROM projects ORDER BY created_at, environment DESC, id
 `
 
+// A workspace project's environments are created together: production first.
 func (q *Queries) ListProjects(ctx context.Context) ([]Project, error) {
 	rows, err := q.db.Query(ctx, listProjects)
 	if err != nil {
