@@ -1,6 +1,7 @@
 /// <reference types="vitest/config" />
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
+import { resolve } from "node:path";
 import { defineConfig } from "vite";
 
 // In development the dashboard talks to a local Og-Auth server through this
@@ -15,6 +16,9 @@ export default defineConfig({
   // fonts from the server itself.
   build: {
     assetsInlineLimit: (file) => (/\.(woff2?|ttf|otf)$/.test(file) ? false : undefined),
+    // The dashboard, and the landing page the server can show at / (its
+    // assets still load from /dashboard/assets/).
+    rollupOptions: { input: { main: resolve(import.meta.dirname, "index.html"), landing: resolve(import.meta.dirname, "landing.html") } },
   },
   server: {
     proxy: {
