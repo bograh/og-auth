@@ -12,7 +12,8 @@ function getHash(): string {
 
 export function useRoute(): string[] {
   const hash = useSyncExternalStore(subscribe, getHash, () => "");
-  return hash.replace(/^#\/?/, "").split("/").filter(Boolean);
+  // A query after the route (#/workspace?billing=success) is the page's own.
+  return (hash.replace(/^#\/?/, "").split("?")[0] ?? "").split("/").filter(Boolean);
 }
 
 export function href(...parts: string[]): string {

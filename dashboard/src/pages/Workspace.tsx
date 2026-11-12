@@ -1,6 +1,6 @@
 import { useOgAuth, useUser } from "@og-auth/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 import { adminApi, errorMessage, formatDate } from "../api";
 import { setProject } from "../project";
@@ -14,6 +14,16 @@ interface Usage {
   role: WorkspaceRole;
   plan: { name: string; projects: number; members: number; monthly_active_users: number; development_users: number };
   usage: { projects: number; members: number; monthly_active_users: number };
+  billing?: Billing;
+}
+/** The workspace's Stripe subscription (BillingStatus in the API). */
+interface Billing {
+  enabled: boolean;
+  status: string | null;
+  current_period_end: string | null;
+  cancel_at_period_end: boolean;
+  can_upgrade: boolean;
+  can_manage: boolean;
 }
 interface Member {
   user_id: string;
@@ -61,6 +71,110 @@ function Meter({ label, used, limit, hint }: { label: string; used: number; limi
   );
 }
 
+const statusLabel: Record<string, string> = {
+  active: "Active",
+  trialing: "Trial",
+  past_due: "Payment overdue",
+  canceled: "Cancelled",
+  unpaid: "Unpaid",
+  incomplete: "Awaiting payment",
+  incomplete_expired: "Expired",
+  paused: "Paused",
+};
+const longDate = new Intl.DateTimeFormat(undefined, { dateStyle: "long" });
+
+/** Stripe sends people back to #/workspace?billing=success after Checkout. */
+function returnedFromCheckout(): boolean {
+  const query = window.location.hash.split("?")[1] ?? "";
+  return new URLSearchParams(query).get("billing") === "success";
+}
+
+/**
+ * The subscription part of "Plan and usage": upgrading, managing billing
+ * in Stripe, and what state the subscription is in. Only owners pay.
+ */
+function BillingPanel({ plan, billing, onRefresh }: { plan: string; billing: Billing; onRefresh: () => void }) {
+  const api = adminApi(useOgAuth());
+  // The webhook that changes the plan may land a moment after Stripe sends
+  // the owner back, so look again a few times.
+  const [returned] = useState(returnedFromCheckout);
+  const [polls, setPolls] = useState(0);
+  const waiting = returned && plan === "free" && polls < 6;
+  useEffect(() => {
+    if (returned) window.history.replaceState(null, "", window.location.pathname + window.location.search + "#/workspace");
+  }, [returned]);
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = window.setTimeout(() => {
+      onRefresh();
+      setPolls((n) => n + 1);
+    }, 2000);
+    return () => window.clearTimeout(timer);
+  }, [waiting, polls, onRefresh]);
+
+  const go = (path: string) => api<{ url: string }>(path, { method: "POST" }).then((r) => window.location.assign(r.url));
+  const upgrade = useMutation({ mutationFn: () => go("/workspace/billing/checkout") });
+  const manage = useMutation({ mutationFn: () => go("/workspace/billing/portal") });
+  const failed = upgrade.error ?? manage.error;
+
+  const end = billing.current_period_end ? longDate.format(new Date(billing.current_period_end)) : null;
+  const paid = plan === "pro" && billing.status;
+  let summary: string;
+  if (plan === "enterprise") summary = "Your Enterprise plan is managed by the deployment’s operators.";
+  else if (paid && billing.cancel_at_period_end && end) summary = `Pro ends on ${end}. After that, the workspace moves to the free plan; nothing is deleted.`;
+  else if (paid && end) summary = `Pro renews on ${end}.`;
+  else if (paid) summary = "You’re on Pro.";
+  else summary = "Upgrade to Pro for more projects, members and monthly active users.";
+
+  return (
+    <div className="mt-6 flex flex-col gap-3 border-t border-line pt-5">
+      {returned && (
+        <p role="status" className="rounded-lg border border-success-line bg-success-soft px-3 py-2 text-[13px] text-success">
+          {plan === "free"
+            ? waiting
+              ? "Payment received. Your plan switches to Pro in a moment…"
+              : "Payment received. Your plan will switch to Pro shortly; refresh the page in a minute."
+            : "Payment received. Welcome to Pro."}
+        </p>
+      )}
+      {billing.status === "past_due" && (
+        <p role="alert" className="rounded-lg border border-warn-line bg-warn-soft px-3 py-2 text-[13px] text-warn">
+          Your last payment didn’t go through. Stripe will try again; update your payment method in Manage billing to keep Pro.
+        </p>
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 flex-col gap-1">
+          <span className="flex items-center gap-2 text-[13px] font-medium text-fg">
+            Billing
+            {billing.status && plan !== "enterprise" && (
+              <Badge tone={billing.status === "active" || billing.status === "trialing" ? "green" : billing.status === "past_due" ? "amber" : "slate"}>
+                {statusLabel[billing.status] ?? billing.status}
+              </Badge>
+            )}
+          </span>
+          <span className="text-[13px] text-muted">{summary}</span>
+          {!billing.can_upgrade && !billing.can_manage && plan !== "enterprise" && (
+            <span className="text-xs text-subtle">Only the workspace’s owners can change its plan.</span>
+          )}
+        </div>
+        <div className="flex gap-2">
+          {billing.can_manage && (
+            <Button onClick={() => manage.mutate()} disabled={manage.isPending || upgrade.isPending}>
+              {manage.isPending ? "Opening…" : "Manage billing"}
+            </Button>
+          )}
+          {billing.can_upgrade && (
+            <Button variant="primary" onClick={() => upgrade.mutate()} disabled={upgrade.isPending || manage.isPending}>
+              {upgrade.isPending ? "Opening checkout…" : "Upgrade to Pro"}
+            </Button>
+          )}
+        </div>
+      </div>
+      <ErrorNote>{failed && errorMessage(failed)}</ErrorNote>
+    </div>
+  );
+}
+
 /** The current workspace: its plan and usage, members and invitations. */
 export function WorkspacePage() {
   const api = adminApi(useOgAuth());
@@ -78,6 +192,8 @@ export function WorkspacePage() {
   const [renaming, setRenaming] = useState(false);
   const [name, setName] = useState("");
   const refresh = () => void qc.invalidateQueries({ queryKey: ["workspace"] });
+  const refetchUsage = usage.refetch;
+  const refreshPlan = useCallback(() => void refetchUsage(), [refetchUsage]);
 
   const invite = useMutation({
     mutationFn: () => api("/workspace/invites", { body: { email, role } }),
@@ -150,6 +266,7 @@ export function WorkspacePage() {
               />
             </div>
           )}
+          {u?.billing?.enabled && <BillingPanel plan={u.workspace.plan} billing={u.billing} onRefresh={refreshPlan} />}
         </Card>
 
         <section className="overflow-hidden rounded-xl border border-line bg-surface shadow-card">

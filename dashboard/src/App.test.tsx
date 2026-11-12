@@ -34,6 +34,10 @@ class FakeAdmin extends FakeOgAuth {
   projectUsers: Record<string, { id: string; email: string; display_name: null; status: string; mfa_enabled: boolean; email_verified: boolean; created_at: string }[]> = {};
   selfServe = false;
   workspace: { id: string; slug: string; name: string; plan: string; role: string; created_at: string } | null = null;
+  billing = { enabled: false, status: null as string | null, current_period_end: null as string | null, cancel_at_period_end: false, can_upgrade: false, can_manage: false };
+  // Plans the fake reports on successive GET /workspace calls; the last repeats.
+  plans: string[] = [];
+  workspaceReads = 0;
   sessions = [{ id: "s-1", device_label: "Chrome on macOS", ip: "203.0.113.7", amr: ["pwd", "mfa"], last_active_at: new Date().toISOString(), created_at: "2026-11-09T10:00:00Z" }];
 
   constructor() {
@@ -111,6 +115,19 @@ class FakeAdmin extends FakeOgAuth {
         actor_type: "admin", actor_id: "op-1", role: this.workspace?.role ?? this.role, scopes: this.scopes, project: current,
         can_manage_projects: !this.workspace && this.role === "owner", ...(this.workspace ? { workspace: this.workspace } : {}),
       });
+    }
+    if (method === "GET" && path === "/workspace" && this.workspace) {
+      const plan = this.plans[Math.min(this.workspaceReads++, this.plans.length - 1)] ?? this.workspace.plan;
+      return json(200, {
+        workspace: { ...this.workspace, plan }, role: this.workspace.role,
+        plan: { name: plan, projects: 2, members: 3, monthly_active_users: 10000, development_users: 100 },
+        usage: { projects: 1, members: 1, monthly_active_users: 0, by_project: [] },
+        billing: plan === "pro" ? { ...this.billing, can_upgrade: false } : this.billing,
+      });
+    }
+    if (method === "GET" && path === "/workspace/members") return json(200, { data: [], invites: [] });
+    if (method === "POST" && (path === "/workspace/billing/checkout" || path === "/workspace/billing/portal")) {
+      return json(200, { url: "https://checkout.stripe.test/c/pay/cs_test" });
     }
     if (method === "GET" && path === "/users/u-1/roles") return json(200, { data: [] });
     if (method === "GET" && path === "/users") {
@@ -371,3 +388,49 @@ test("operators switch projects and see only that project's users", async () => 
   await user.selectOptions(screen.getByRole("combobox", { name: "Project" }), "Default");
   expect(await screen.findByText("ama@example.com")).toBeInTheDocument();
 });
+
+const ownerWorkspace = { id: "ws-1", slug: "acme", name: "Acme Inc.", plan: "free", role: "owner", created_at: "2026-11-12T10:00:00Z" };
+const workspaceProjects = [
+  { id: "p-prod", slug: "shop", name: "Shop", environment: "production", workspace_id: "ws-1", created_at: "2026-11-12T10:00:00Z", updated_at: "2026-11-12T10:00:00Z" },
+];
+
+test("without billing, the workspace page shows no billing at all", async () => {
+  server.cookie = true;
+  server.workspace = ownerWorkspace;
+  server.projects = workspaceProjects;
+  window.location.hash = "#/workspace";
+  renderApp();
+  expect(await screen.findByRole("meter", { name: "Projects" })).toBeInTheDocument();
+  expect(screen.queryByText("Billing")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Upgrade to Pro" })).not.toBeInTheDocument();
+});
+
+test("an owner on the free plan upgrades through Stripe Checkout", async () => {
+  server.cookie = true;
+  server.workspace = ownerWorkspace;
+  server.projects = workspaceProjects;
+  server.billing = { ...server.billing, enabled: true, can_upgrade: true };
+  window.location.hash = "#/workspace";
+  renderApp();
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Upgrade to Pro" }));
+  await expect.poll(() => server.calls.some((c) => c.method === "POST" && c.path === "/v1/admin/workspace/billing/checkout")).toBe(true);
+  expect(screen.queryByRole("button", { name: "Manage billing" })).not.toBeInTheDocument();
+});
+
+test("back from Checkout, the page waits for the plan to change and warns about overdue payments", async () => {
+  server.cookie = true;
+  server.workspace = ownerWorkspace;
+  server.projects = workspaceProjects;
+  server.plans = ["free", "pro"]; // the webhook lands after the first look
+  server.billing = { enabled: true, status: "past_due", current_period_end: "2026-12-12T10:00:00Z", cancel_at_period_end: false, can_upgrade: true, can_manage: true };
+  window.location.hash = "#/workspace?billing=success";
+  renderApp();
+  expect(await screen.findByText(/Your plan switches to Pro in a moment/)).toBeInTheDocument();
+  expect(window.location.hash).toBe("#/workspace");
+  expect(await screen.findByText("Payment received. Welcome to Pro.", {}, { timeout: 5000 })).toBeInTheDocument();
+  expect(screen.getByRole("alert")).toHaveTextContent("Your last payment didn’t go through");
+  expect(screen.getByText(/Pro renews on/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Manage billing" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Upgrade to Pro" })).not.toBeInTheDocument();
+}, 10_000);
