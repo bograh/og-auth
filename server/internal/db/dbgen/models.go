@@ -9,7 +9,15 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+type AnalyticsEvent struct {
+	ProjectID uuid.UUID
+	AppID     *uuid.UUID
+	Kind      string
+	At        time.Time
+}
 
 type ApiKey struct {
 	ID         uuid.UUID
@@ -383,6 +391,12 @@ type User struct {
 	ProjectID          uuid.UUID
 	PhoneVerifiedAt    *time.Time
 	OperatorRestricted bool
+}
+
+type UserActiveDay struct {
+	ProjectID uuid.UUID
+	UserID    uuid.UUID
+	Day       pgtype.Date
 }
 
 type UserImport struct {

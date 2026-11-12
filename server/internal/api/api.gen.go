@@ -1132,6 +1132,17 @@ type AdminUserList struct {
 
 // Analytics defines model for Analytics.
 type Analytics struct {
+	// Cohorts Oldest first. `active[0]` is the sign-up week; weeks still to come are left out.
+	Cohorts []struct {
+		// Active How many of them were active (signed in or refreshed) in each week since.
+		Active []int `json:"active"`
+
+		// Users Users who signed up that week (not since deleted).
+		Users int `json:"users"`
+
+		// Week The Monday the cohort's week starts.
+		Week openapi_types.Date `json:"week"`
+	} `json:"cohorts"`
 	Days []struct {
 		Date          openapi_types.Date `json:"date"`
 		FailedSignIns int                `json:"failed_sign_ins"`
@@ -1149,6 +1160,7 @@ type Analytics struct {
 		MonthlyActiveUsers int `json:"monthly_active_users"`
 		Users              int `json:"users"`
 	} `json:"totals"`
+	Tz string `json:"tz"`
 }
 
 // ApiKey defines model for ApiKey.
@@ -3059,6 +3071,15 @@ type ScimListUsersParamsSortOrder string
 // AdminAnalyticsParams defines parameters for AdminAnalytics.
 type AdminAnalyticsParams struct {
 	Days *int `form:"days,omitempty" json:"days,omitempty"`
+
+	// Tz IANA time zone for days and weeks, such as Europe/Berlin.
+	Tz *string `form:"tz,omitempty" json:"tz,omitempty"`
+
+	// AppId Only this app's sign-ups and sign-ins. Accounts created by admins, SCIM or imports have no app.
+	AppId *openapi_types.UUID `form:"app_id,omitempty" json:"app_id,omitempty"`
+
+	// Weeks Retention cohorts to return.
+	Weeks *int `form:"weeks,omitempty" json:"weeks,omitempty"`
 }
 
 // AdminCreateApiKeyParams defines parameters for AdminCreateApiKey.
@@ -7291,6 +7312,45 @@ func (siw *ServerInterfaceWrapper) AdminAnalytics(w http.ResponseWriter, r *http
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "days"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "days", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "tz" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "tz", r.URL.Query(), &params.Tz, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "tz"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "tz", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "app_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "app_id", r.URL.Query(), &params.AppId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "app_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "app_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "weeks" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "weeks", r.URL.Query(), &params.Weeks, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "weeks"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "weeks", Err: err})
 		}
 		return
 	}

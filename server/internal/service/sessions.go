@@ -333,6 +333,10 @@ func (s *Service) refresh(ctx context.Context, meta RequestMeta, raw string) (*T
 			if err := t.q.TouchSession(ctx, dbgen.TouchSessionParams{ID: session.ID, Now: now, IdleExpiresAt: idle, Ip: ip, Geo: location}); err != nil {
 				return fmt.Errorf("service: touch session: %w", err)
 			}
+			if !dateOnly(session.LastActiveAt.UTC()).Equal(dateOnly(now.UTC())) {
+				// After commit: a failed write must not undo the refresh.
+				t.onCommit(func(ctx context.Context) { s.markActive(ctx, session.ProjectID, user.ID, now) })
+			}
 		}
 		if session.OrgID != nil {
 			// Removed from the organization since: carry on without it.

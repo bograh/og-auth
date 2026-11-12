@@ -260,6 +260,11 @@ func (w *maintenanceWorker) Work(ctx context.Context, _ *river.Job[MaintenanceAr
 		}
 	}
 
+	// Analytics are kept for 400 days (service.AnalyticsRetention).
+	if err := q.DeleteOldAnalytics(ctx, pgtype.Date{Time: now.AddDate(0, 0, -400), Valid: true}); err != nil {
+		errs = append(errs, fmt.Errorf("delete old analytics: %w", err))
+	}
+
 	// Finish hard deletes once the erased users' access tokens have expired.
 	if _, err := q.DeleteErasedUsers(ctx, ptr(now.Add(-2*time.Hour))); err != nil {
 		errs = append(errs, fmt.Errorf("delete erased users: %w", err))

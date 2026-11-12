@@ -339,6 +339,9 @@ func (s *Service) audit(ctx context.Context, meta RequestMeta, e auditEntry) {
 	if err != nil {
 		s.Logger.ErrorContext(ctx, "audit log write failed", slog.String("action", e.Action), slog.Any("err", err))
 	}
+	if project != nil {
+		s.recordAnalytics(context.WithoutCancel(ctx), *project, e, s.now())
+	}
 }
 
 func strPtr(s string) *string {
@@ -424,7 +427,7 @@ func (s *Service) enterApp(ctx context.Context, id uuid.UUID) (context.Context, 
 	if cur, ok := ProjectFrom(ctx); ok && cur != app.ProjectID {
 		return ctx, dbgen.App{}, ErrUnknownApp
 	}
-	return WithProject(ctx, app.ProjectID), app, nil
+	return withApp(WithProject(ctx, app.ProjectID), app.ID), app, nil
 }
 
 // acctKey is the rate-limit key for an email address, per project.

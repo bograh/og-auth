@@ -3667,18 +3667,24 @@ paths:
       operationId: adminAnalytics
       summary: Sign-up, sign-in and MFA figures for the project
       description: |
-        Per UTC day for the last `days` days (today included): sign-ups,
-        successful sign-ins and failed sign-ins. Plus current totals. Sign-ins
-        come from the audit log and follow its retention. Scope `users:read`.
+        Per day in `tz` for the last `days` days (today included): sign-ups,
+        successful sign-ins and failed sign-ins, for the project or one app.
+        Weekly retention cohorts (ISO weeks in `tz`) for the whole project.
+        Plus current totals. Events are kept for 400 days, apart from the
+        audit log. Scope `users:read`.
       security: *adminSecurity
       parameters:
         - { name: days, in: query, schema: { type: integer, minimum: 1, maximum: 90, default: 30 } }
+        - { name: tz, in: query, description: "IANA time zone for days and weeks, such as Europe/Berlin.", schema: { type: string, maxLength: 64, default: UTC } }
+        - { name: app_id, in: query, description: "Only this app's sign-ups and sign-ins. Accounts created by admins, SCIM or imports have no app.", schema: { type: string, format: uuid } }
+        - { name: weeks, in: query, description: Retention cohorts to return., schema: { type: integer, minimum: 1, maximum: 12, default: 8 } }
       responses:
         "200":
           description: Analytics.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Analytics" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
 
@@ -5827,8 +5833,19 @@ components:
         from_beginning: { type: boolean }
     Analytics:
       type: object
-      required: [days, totals]
+      required: [tz, days, cohorts, totals]
       properties:
+        tz: { type: string }
+        cohorts:
+          type: array
+          description: Oldest first. `active[0]` is the sign-up week; weeks still to come are left out.
+          items:
+            type: object
+            required: [week, users, active]
+            properties:
+              week: { type: string, format: date, description: The Monday the cohort's week starts. }
+              users: { type: integer, description: Users who signed up that week (not since deleted). }
+              active: { type: array, items: { type: integer }, description: "How many of them were active (signed in or refreshed) in each week since." }
         days:
           type: array
           items:

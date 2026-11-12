@@ -57,6 +57,15 @@ class FakeAdmin extends FakeOgAuth {
     if (method === "GET" && path === "/projects") return json(200, { data: this.projects });
     const current = this.projects.find((p) => p.id === project) ?? this.projects[0];
     if (method === "GET" && path === "/apps") return json(200, { data: this.apps });
+    if (method === "GET" && path === "/analytics") {
+      const app = url.searchParams.get("app_id");
+      return json(200, {
+        tz: url.searchParams.get("tz"),
+        days: [{ date: "2026-11-10", sign_ups: app ? 1 : 3, sign_ins: app ? 2 : 5, failed_sign_ins: 0 }, { date: "2026-11-11", sign_ups: 1, sign_ins: 4, failed_sign_ins: 1 }],
+        cohorts: [{ week: "2026-11-02", users: 4, active: [4, 1] }, { week: "2026-11-09", users: 0, active: [0] }],
+        totals: { users: 9, mfa_users: 3, mfa_adoption: 1 / 3, active_sessions: 6, monthly_active_users: 7 },
+      });
+    }
     if (path === "/project-settings") {
       if (method === "PUT") this.settings = JSON.parse(String(init.body)) as Record<string, unknown>;
       const defaults = { email_from: "Og-Auth <no-reply@example.com>", password_min_length: 10, access_ttl: 600, refresh_ttl: 2592000, session_absolute_ttl: 7776000, session_idle_ttl: 1209600, new_device_alerts: true, auto_link_verified_email: true, webauthn_rp_id: "auth.example.com", max_sessions: null, session_limit_policy: "evict_oldest" };
@@ -232,6 +241,21 @@ test("project settings: blank fields keep the deployment's value", async () => {
   await user.click(screen.getByRole("button", { name: "Save settings" }));
   await expect.poll(() => server.settings).toEqual({ password_min_length: 14, new_device_alerts: false });
   expect(await screen.findByLabelText("Minimum password length")).toHaveValue(14);
+});
+
+test("analytics: pick an app and a time zone, and read the retention table", async () => {
+  server.cookie = true;
+  window.location.hash = "#/analytics";
+  renderApp();
+  const user = userEvent.setup();
+  expect(await screen.findByText("4 in 2 days")).toBeInTheDocument(); // sign-ups, all apps
+  const table = screen.getByRole("table", { name: "Weekly retention cohorts" });
+  expect(within(table).getByText("25%")).toHaveAttribute("title", "1 of 4");
+  expect(within(table).getByText("–")).toBeInTheDocument(); // an empty cohort
+  await user.selectOptions(screen.getByLabelText("App"), server.apps[0]!.id);
+  expect(await screen.findByText("2 in 2 days")).toBeInTheDocument();
+  await user.selectOptions(screen.getByLabelText("Time zone"), "UTC");
+  await expect.poll(() => server.calls.some((c) => c.path.includes("tz=UTC") && c.path.includes(`app_id=${server.apps[0]!.id}`))).toBe(true);
 });
 
 test("native apps get tokens instead of a link, and operators without the scope see no button", async () => {

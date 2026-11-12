@@ -116,9 +116,20 @@ Prometheus metrics are served at `/metrics` on `server.metrics_addr`
 ## Analytics
 
 The dashboard's Analytics page shows the current project's figures. So does
-`GET /v1/admin/analytics?days=30` (scope `users:read`):
+`GET /v1/admin/analytics?days=30&tz=Europe/Berlin&app_id=…` (scope
+`users:read`):
 
-- **Per UTC day:** sign-ups, sign-ins and failed sign-ins. Sign-ins come
-  from the audit log, so they only go back as far as `audit.retention`.
+- **Per day** in the time zone (UTC by default): sign-ups, sign-ins and
+  failed sign-ins, for the whole project or one app. Accounts created by
+  admins, SCIM or imports belong to no app, so they count only under the
+  whole project.
+- **Retention cohorts:** for each of the last `weeks` (default 8) sign-up
+  weeks, starting on Mondays, how many of those users signed in or
+  refreshed a session in each week after. Activity is recorded per UTC day.
 - **Totals:** users, two-step adoption, live sessions, and users active
   in the last 30 days.
+
+These figures are counted into their own tables as events happen, apart
+from the audit log, so `audit.retention` doesn't limit them. They're kept
+for 400 days. They hold user IDs and counts, nothing else about a user,
+and a user's activity days go when the user is deleted.

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const addOperatorProjects = `-- name: AddOperatorProjects :exec
@@ -28,37 +29,50 @@ func (q *Queries) AddOperatorProjects(ctx context.Context, arg AddOperatorProjec
 
 const analyticsDaily = `-- name: AnalyticsDaily :many
 WITH days AS (
-    SELECT generate_series(date_trunc('day', $2::timestamptz), date_trunc('day', $3::timestamptz), interval '1 day') AS day
+    SELECT generate_series($1::date, $2::date, interval '1 day')::date AS day
+), ev AS (
+    SELECT (e.at AT TIME ZONE $3::text)::date AS day, e.kind FROM analytics_events e
+    WHERE e.project_id = $4 AND e.at >= $5 AND e.at <= $6
+      AND ($7::uuid IS NULL OR e.app_id = $7)
 )
-SELECT d.day::timestamptz AS day,
-    (SELECT count(*) FROM users u
-     WHERE u.project_id = $1 AND u.created_at >= d.day AND u.created_at < d.day + interval '1 day') AS sign_ups,
-    (SELECT count(*) FROM audit_events a
-     WHERE a.project_id = $1 AND a.action = 'session.created'
-       AND a.occurred_at >= d.day AND a.occurred_at < d.day + interval '1 day') AS sign_ins,
-    (SELECT count(*) FROM audit_events a
-     WHERE a.project_id = $1 AND a.action LIKE 'signin.%' AND a.result = 'failure'
-       AND a.occurred_at >= d.day AND a.occurred_at < d.day + interval '1 day') AS failed_sign_ins
-FROM days d
+SELECT d.day::date AS day,
+    count(e.kind) FILTER (WHERE e.kind = 'sign_up') AS sign_ups,
+    count(e.kind) FILTER (WHERE e.kind = 'sign_in') AS sign_ins,
+    count(e.kind) FILTER (WHERE e.kind = 'sign_in_failed') AS failed_sign_ins
+FROM days d LEFT JOIN ev e ON e.day = d.day
+GROUP BY d.day
 ORDER BY d.day
 `
 
 type AnalyticsDailyParams struct {
+	FirstDay  pgtype.Date
+	LastDay   pgtype.Date
+	Tz        string
 	ProjectID uuid.UUID
 	Since     time.Time
 	Until     time.Time
+	AppID     *uuid.UUID
 }
 
 type AnalyticsDailyRow struct {
-	Day           time.Time
+	Day           pgtype.Date
 	SignUps       int64
 	SignIns       int64
 	FailedSignIns int64
 }
 
-// DASH-10, per UTC day (sign-ups, successful and failed sign-ins).
+// DASH-10: sign-ups, successful and failed sign-ins per day in a time zone,
+// optionally for one app (sign-ups by admins, SCIM and imports have none).
 func (q *Queries) AnalyticsDaily(ctx context.Context, arg AnalyticsDailyParams) ([]AnalyticsDailyRow, error) {
-	rows, err := q.db.Query(ctx, analyticsDaily, arg.ProjectID, arg.Since, arg.Until)
+	rows, err := q.db.Query(ctx, analyticsDaily,
+		arg.FirstDay,
+		arg.LastDay,
+		arg.Tz,
+		arg.ProjectID,
+		arg.Since,
+		arg.Until,
+		arg.AppID,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -80,6 +94,80 @@ func (q *Queries) AnalyticsDaily(ctx context.Context, arg AnalyticsDailyParams) 
 		return nil, err
 	}
 	return items, nil
+}
+
+const analyticsRetention = `-- name: AnalyticsRetention :many
+WITH cohort AS (
+    SELECT u.id, date_trunc('week', u.created_at AT TIME ZONE $2::text)::date AS week
+    FROM users u
+    WHERE u.project_id = $3 AND u.deleted_at IS NULL AND u.created_at >= $4
+)
+SELECT c.week::date AS week, o.n::integer AS week_offset,
+    count(DISTINCT c.id) AS users, count(DISTINCT a.user_id) AS active
+FROM cohort c
+CROSS JOIN generate_series(0, $1::integer) AS o (n)
+LEFT JOIN user_active_days a ON a.user_id = c.id
+    AND a.day >= c.week + 7 * o.n AND a.day < c.week + 7 * (o.n + 1)
+GROUP BY c.week, o.n
+ORDER BY c.week, o.n
+`
+
+type AnalyticsRetentionParams struct {
+	LastOffset int32
+	Tz         string
+	ProjectID  uuid.UUID
+	Since      time.Time
+}
+
+type AnalyticsRetentionRow struct {
+	Week       pgtype.Date
+	WeekOffset int32
+	Users      int64
+	Active     int64
+}
+
+// Weekly cohorts by sign-up week (in a time zone): for each, how many of its
+// users were active in each week after.
+func (q *Queries) AnalyticsRetention(ctx context.Context, arg AnalyticsRetentionParams) ([]AnalyticsRetentionRow, error) {
+	rows, err := q.db.Query(ctx, analyticsRetention,
+		arg.LastOffset,
+		arg.Tz,
+		arg.ProjectID,
+		arg.Since,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AnalyticsRetentionRow{}
+	for rows.Next() {
+		var i AnalyticsRetentionRow
+		if err := rows.Scan(
+			&i.Week,
+			&i.WeekOffset,
+			&i.Users,
+			&i.Active,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const checkTimeZone = `-- name: CheckTimeZone :one
+SELECT (now() AT TIME ZONE $1::text)::timestamp AS local_now
+`
+
+// Fails for a zone Postgres doesn't know.
+func (q *Queries) CheckTimeZone(ctx context.Context, name string) (pgtype.Timestamp, error) {
+	row := q.db.QueryRow(ctx, checkTimeZone, name)
+	var local_now pgtype.Timestamp
+	err := row.Scan(&local_now)
+	return local_now, err
 }
 
 const clearOperatorProjects = `-- name: ClearOperatorProjects :exec
@@ -297,6 +385,16 @@ type DeleteIdentityByProviderParams struct {
 
 func (q *Queries) DeleteIdentityByProvider(ctx context.Context, arg DeleteIdentityByProviderParams) error {
 	_, err := q.db.Exec(ctx, deleteIdentityByProvider, arg.UserID, arg.Provider)
+	return err
+}
+
+const deleteOldAnalytics = `-- name: DeleteOldAnalytics :exec
+WITH a AS (DELETE FROM analytics_events WHERE at < $1)
+DELETE FROM user_active_days WHERE day < $1::date
+`
+
+func (q *Queries) DeleteOldAnalytics(ctx context.Context, before pgtype.Date) error {
+	_, err := q.db.Exec(ctx, deleteOldAnalytics, before)
 	return err
 }
 
@@ -571,6 +669,27 @@ func (q *Queries) ImportPasswordCredential(ctx context.Context, arg ImportPasswo
 		arg.Hash,
 		arg.Algorithm,
 		arg.Now,
+	)
+	return err
+}
+
+const insertAnalyticsEvent = `-- name: InsertAnalyticsEvent :exec
+INSERT INTO analytics_events (project_id, app_id, kind, at) VALUES ($1, $2, $3, $4)
+`
+
+type InsertAnalyticsEventParams struct {
+	ProjectID uuid.UUID
+	AppID     *uuid.UUID
+	Kind      string
+	At        time.Time
+}
+
+func (q *Queries) InsertAnalyticsEvent(ctx context.Context, arg InsertAnalyticsEventParams) error {
+	_, err := q.db.Exec(ctx, insertAnalyticsEvent,
+		arg.ProjectID,
+		arg.AppID,
+		arg.Kind,
+		arg.At,
 	)
 	return err
 }
@@ -882,6 +1001,22 @@ func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]User, e
 		return nil, err
 	}
 	return items, nil
+}
+
+const markUserActive = `-- name: MarkUserActive :exec
+INSERT INTO user_active_days (project_id, user_id, day) VALUES ($1, $2, $3)
+ON CONFLICT DO NOTHING
+`
+
+type MarkUserActiveParams struct {
+	ProjectID uuid.UUID
+	UserID    uuid.UUID
+	Day       pgtype.Date
+}
+
+func (q *Queries) MarkUserActive(ctx context.Context, arg MarkUserActiveParams) error {
+	_, err := q.db.Exec(ctx, markUserActive, arg.ProjectID, arg.UserID, arg.Day)
+	return err
 }
 
 const markUserEmailVerified = `-- name: MarkUserEmailVerified :one

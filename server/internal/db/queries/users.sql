@@ -155,21 +155,54 @@ WHERE id = @id AND project_id = @project_id AND deleted_at IS NULL
 RETURNING *;
 
 -- name: AnalyticsDaily :many
--- DASH-10, per UTC day (sign-ups, successful and failed sign-ins).
+-- DASH-10: sign-ups, successful and failed sign-ins per day in a time zone,
+-- optionally for one app (sign-ups by admins, SCIM and imports have none).
 WITH days AS (
-    SELECT generate_series(date_trunc('day', @since::timestamptz), date_trunc('day', @until::timestamptz), interval '1 day') AS day
+    SELECT generate_series(@first_day::date, @last_day::date, interval '1 day')::date AS day
+), ev AS (
+    SELECT (e.at AT TIME ZONE @tz::text)::date AS day, e.kind FROM analytics_events e
+    WHERE e.project_id = @project_id AND e.at >= @since AND e.at <= @until
+      AND (sqlc.narg('app_id')::uuid IS NULL OR e.app_id = sqlc.narg('app_id'))
 )
-SELECT d.day::timestamptz AS day,
-    (SELECT count(*) FROM users u
-     WHERE u.project_id = @project_id AND u.created_at >= d.day AND u.created_at < d.day + interval '1 day') AS sign_ups,
-    (SELECT count(*) FROM audit_events a
-     WHERE a.project_id = @project_id AND a.action = 'session.created'
-       AND a.occurred_at >= d.day AND a.occurred_at < d.day + interval '1 day') AS sign_ins,
-    (SELECT count(*) FROM audit_events a
-     WHERE a.project_id = @project_id AND a.action LIKE 'signin.%' AND a.result = 'failure'
-       AND a.occurred_at >= d.day AND a.occurred_at < d.day + interval '1 day') AS failed_sign_ins
-FROM days d
+SELECT d.day::date AS day,
+    count(e.kind) FILTER (WHERE e.kind = 'sign_up') AS sign_ups,
+    count(e.kind) FILTER (WHERE e.kind = 'sign_in') AS sign_ins,
+    count(e.kind) FILTER (WHERE e.kind = 'sign_in_failed') AS failed_sign_ins
+FROM days d LEFT JOIN ev e ON e.day = d.day
+GROUP BY d.day
 ORDER BY d.day;
+
+-- name: AnalyticsRetention :many
+-- Weekly cohorts by sign-up week (in a time zone): for each, how many of its
+-- users were active in each week after.
+WITH cohort AS (
+    SELECT u.id, date_trunc('week', u.created_at AT TIME ZONE @tz::text)::date AS week
+    FROM users u
+    WHERE u.project_id = @project_id AND u.deleted_at IS NULL AND u.created_at >= @since
+)
+SELECT c.week::date AS week, o.n::integer AS week_offset,
+    count(DISTINCT c.id) AS users, count(DISTINCT a.user_id) AS active
+FROM cohort c
+CROSS JOIN generate_series(0, @last_offset::integer) AS o (n)
+LEFT JOIN user_active_days a ON a.user_id = c.id
+    AND a.day >= c.week + 7 * o.n AND a.day < c.week + 7 * (o.n + 1)
+GROUP BY c.week, o.n
+ORDER BY c.week, o.n;
+
+-- name: CheckTimeZone :one
+-- Fails for a zone Postgres doesn't know.
+SELECT (now() AT TIME ZONE @name::text)::timestamp AS local_now;
+
+-- name: InsertAnalyticsEvent :exec
+INSERT INTO analytics_events (project_id, app_id, kind, at) VALUES (@project_id, @app_id, @kind, @at);
+
+-- name: MarkUserActive :exec
+INSERT INTO user_active_days (project_id, user_id, day) VALUES (@project_id, @user_id, @day)
+ON CONFLICT DO NOTHING;
+
+-- name: DeleteOldAnalytics :exec
+WITH a AS (DELETE FROM analytics_events WHERE at < @before)
+DELETE FROM user_active_days WHERE day < @before::date;
 
 -- name: CountLiveUsers :one
 SELECT count(*) FROM users WHERE project_id = @project_id AND deleted_at IS NULL;

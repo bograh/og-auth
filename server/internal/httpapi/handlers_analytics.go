@@ -14,25 +14,41 @@ func (s *Server) AdminAnalytics(w http.ResponseWriter, r *http.Request, params a
 	if _, ok := s.admin(w, r, service.ScopeUsersRead); !ok {
 		return
 	}
-	days := 30
+	q := service.AnalyticsQuery{Days: 30, Weeks: 8, AppID: params.AppId}
 	if params.Days != nil {
-		days = *params.Days
+		q.Days = *params.Days
 	}
-	a, err := s.deps.Service.AdminAnalytics(r.Context(), days)
+	if params.Weeks != nil {
+		q.Weeks = *params.Weeks
+	}
+	if params.Tz != nil {
+		q.TimeZone = *params.Tz
+	}
+	a, err := s.deps.Service.AdminAnalytics(r.Context(), q)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	var out api.Analytics
-	out.Days = make([]struct {
-		Date          openapi_types.Date `json:"date"`
-		FailedSignIns int                `json:"failed_sign_ins"`
-		SignIns       int                `json:"sign_ins"`
-		SignUps       int                `json:"sign_ups"`
-	}, len(a.Days))
-	for i, d := range a.Days {
-		out.Days[i].Date = openapi_types.Date{Time: d.Day}
-		out.Days[i].SignUps, out.Days[i].SignIns, out.Days[i].FailedSignIns = int(d.SignUps), int(d.SignIns), int(d.FailedSignIns)
+	out := api.Analytics{Tz: a.TimeZone}
+	for _, d := range a.Days {
+		out.Days = append(out.Days, struct {
+			Date          openapi_types.Date `json:"date"`
+			FailedSignIns int                `json:"failed_sign_ins"`
+			SignIns       int                `json:"sign_ins"`
+			SignUps       int                `json:"sign_ups"`
+		}{Date: openapi_types.Date{Time: d.Day}, SignUps: int(d.SignUps), SignIns: int(d.SignIns), FailedSignIns: int(d.FailedSignIns)})
+	}
+	out.Cohorts = make([]struct {
+		Active []int              `json:"active"`
+		Users  int                `json:"users"`
+		Week   openapi_types.Date `json:"week"`
+	}, len(a.Cohorts))
+	for i, c := range a.Cohorts {
+		out.Cohorts[i].Week, out.Cohorts[i].Users = openapi_types.Date{Time: c.Week}, int(c.Users)
+		out.Cohorts[i].Active = make([]int, len(c.Active))
+		for k, n := range c.Active {
+			out.Cohorts[i].Active[k] = int(n)
+		}
 	}
 	out.Totals.Users, out.Totals.MfaUsers = int(a.Users), int(a.MFAUsers)
 	out.Totals.ActiveSessions, out.Totals.MonthlyActiveUsers = int(a.ActiveSessions), int(a.MonthlyActive)
