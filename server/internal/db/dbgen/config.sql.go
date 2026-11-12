@@ -352,7 +352,7 @@ func (q *Queries) CreateOAuthProvider(ctx context.Context, arg CreateOAuthProvid
 
 const createProject = `-- name: CreateProject :one
 INSERT INTO projects (id, slug, name, created_at, updated_at) VALUES ($1, $2, $3, $4, $4)
-RETURNING id, slug, name, created_at, updated_at, portal_app_id, settings, own_issuer, custom_domain
+RETURNING id, slug, name, created_at, updated_at, portal_app_id, settings, own_issuer, custom_domain, workspace_id, environment, production_id
 `
 
 type CreateProjectParams struct {
@@ -380,6 +380,9 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 		&i.Settings,
 		&i.OwnIssuer,
 		&i.CustomDomain,
+		&i.WorkspaceID,
+		&i.Environment,
+		&i.ProductionID,
 	)
 	return i, err
 }
@@ -805,7 +808,7 @@ func (q *Queries) GetOAuthProviderByType(ctx context.Context, arg GetOAuthProvid
 }
 
 const getProject = `-- name: GetProject :one
-SELECT id, slug, name, created_at, updated_at, portal_app_id, settings, own_issuer, custom_domain FROM projects WHERE id = $1
+SELECT id, slug, name, created_at, updated_at, portal_app_id, settings, own_issuer, custom_domain, workspace_id, environment, production_id FROM projects WHERE id = $1
 `
 
 func (q *Queries) GetProject(ctx context.Context, id uuid.UUID) (Project, error) {
@@ -821,6 +824,9 @@ func (q *Queries) GetProject(ctx context.Context, id uuid.UUID) (Project, error)
 		&i.Settings,
 		&i.OwnIssuer,
 		&i.CustomDomain,
+		&i.WorkspaceID,
+		&i.Environment,
+		&i.ProductionID,
 	)
 	return i, err
 }
@@ -863,7 +869,7 @@ func (q *Queries) GetProjectApp(ctx context.Context, arg GetProjectAppParams) (A
 }
 
 const getProjectBySlug = `-- name: GetProjectBySlug :one
-SELECT id, slug, name, created_at, updated_at, portal_app_id, settings, own_issuer, custom_domain FROM projects WHERE slug = $1
+SELECT id, slug, name, created_at, updated_at, portal_app_id, settings, own_issuer, custom_domain, workspace_id, environment, production_id FROM projects WHERE slug = $1
 `
 
 func (q *Queries) GetProjectBySlug(ctx context.Context, slug string) (Project, error) {
@@ -879,6 +885,9 @@ func (q *Queries) GetProjectBySlug(ctx context.Context, slug string) (Project, e
 		&i.Settings,
 		&i.OwnIssuer,
 		&i.CustomDomain,
+		&i.WorkspaceID,
+		&i.Environment,
+		&i.ProductionID,
 	)
 	return i, err
 }
@@ -1374,7 +1383,7 @@ func (q *Queries) ListOAuthProviders(ctx context.Context, projectID uuid.UUID) (
 }
 
 const listProjects = `-- name: ListProjects :many
-SELECT id, slug, name, created_at, updated_at, portal_app_id, settings, own_issuer, custom_domain FROM projects ORDER BY created_at
+SELECT id, slug, name, created_at, updated_at, portal_app_id, settings, own_issuer, custom_domain, workspace_id, environment, production_id FROM projects ORDER BY created_at
 `
 
 func (q *Queries) ListProjects(ctx context.Context) ([]Project, error) {
@@ -1396,6 +1405,9 @@ func (q *Queries) ListProjects(ctx context.Context) ([]Project, error) {
 			&i.Settings,
 			&i.OwnIssuer,
 			&i.CustomDomain,
+			&i.WorkspaceID,
+			&i.Environment,
+			&i.ProductionID,
 		); err != nil {
 			return nil, err
 		}
@@ -1804,7 +1816,7 @@ func (q *Queries) SetOIDCClientOptions(ctx context.Context, arg SetOIDCClientOpt
 }
 
 const setProjectCustomDomain = `-- name: SetProjectCustomDomain :one
-UPDATE projects SET custom_domain = $1, updated_at = $2 WHERE id = $3 RETURNING id, slug, name, created_at, updated_at, portal_app_id, settings, own_issuer, custom_domain
+UPDATE projects SET custom_domain = $1, updated_at = $2 WHERE id = $3 RETURNING id, slug, name, created_at, updated_at, portal_app_id, settings, own_issuer, custom_domain, workspace_id, environment, production_id
 `
 
 type SetProjectCustomDomainParams struct {
@@ -1826,12 +1838,15 @@ func (q *Queries) SetProjectCustomDomain(ctx context.Context, arg SetProjectCust
 		&i.Settings,
 		&i.OwnIssuer,
 		&i.CustomDomain,
+		&i.WorkspaceID,
+		&i.Environment,
+		&i.ProductionID,
 	)
 	return i, err
 }
 
 const setProjectOwnIssuer = `-- name: SetProjectOwnIssuer :one
-UPDATE projects SET own_issuer = $1, updated_at = $2 WHERE id = $3 RETURNING id, slug, name, created_at, updated_at, portal_app_id, settings, own_issuer, custom_domain
+UPDATE projects SET own_issuer = $1, updated_at = $2 WHERE id = $3 RETURNING id, slug, name, created_at, updated_at, portal_app_id, settings, own_issuer, custom_domain, workspace_id, environment, production_id
 `
 
 type SetProjectOwnIssuerParams struct {
@@ -1853,13 +1868,16 @@ func (q *Queries) SetProjectOwnIssuer(ctx context.Context, arg SetProjectOwnIssu
 		&i.Settings,
 		&i.OwnIssuer,
 		&i.CustomDomain,
+		&i.WorkspaceID,
+		&i.Environment,
+		&i.ProductionID,
 	)
 	return i, err
 }
 
 const setProjectPortal = `-- name: SetProjectPortal :one
 UPDATE projects SET portal_app_id = $1, updated_at = $2 WHERE id = $3
-RETURNING id, slug, name, created_at, updated_at, portal_app_id, settings, own_issuer, custom_domain
+RETURNING id, slug, name, created_at, updated_at, portal_app_id, settings, own_issuer, custom_domain, workspace_id, environment, production_id
 `
 
 type SetProjectPortalParams struct {
@@ -1881,12 +1899,15 @@ func (q *Queries) SetProjectPortal(ctx context.Context, arg SetProjectPortalPara
 		&i.Settings,
 		&i.OwnIssuer,
 		&i.CustomDomain,
+		&i.WorkspaceID,
+		&i.Environment,
+		&i.ProductionID,
 	)
 	return i, err
 }
 
 const setProjectSettings = `-- name: SetProjectSettings :one
-UPDATE projects SET settings = $1, updated_at = $2 WHERE id = $3 RETURNING id, slug, name, created_at, updated_at, portal_app_id, settings, own_issuer, custom_domain
+UPDATE projects SET settings = $1, updated_at = $2 WHERE id = $3 RETURNING id, slug, name, created_at, updated_at, portal_app_id, settings, own_issuer, custom_domain, workspace_id, environment, production_id
 `
 
 type SetProjectSettingsParams struct {
@@ -1908,6 +1929,9 @@ func (q *Queries) SetProjectSettings(ctx context.Context, arg SetProjectSettings
 		&i.Settings,
 		&i.OwnIssuer,
 		&i.CustomDomain,
+		&i.WorkspaceID,
+		&i.Environment,
+		&i.ProductionID,
 	)
 	return i, err
 }
@@ -2140,7 +2164,7 @@ func (q *Queries) UpdateOAuthProvider(ctx context.Context, arg UpdateOAuthProvid
 
 const updateProject = `-- name: UpdateProject :one
 UPDATE projects SET name = COALESCE($1, name), updated_at = $2 WHERE id = $3
-RETURNING id, slug, name, created_at, updated_at, portal_app_id, settings, own_issuer, custom_domain
+RETURNING id, slug, name, created_at, updated_at, portal_app_id, settings, own_issuer, custom_domain, workspace_id, environment, production_id
 `
 
 type UpdateProjectParams struct {
@@ -2162,6 +2186,9 @@ func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (P
 		&i.Settings,
 		&i.OwnIssuer,
 		&i.CustomDomain,
+		&i.WorkspaceID,
+		&i.Environment,
+		&i.ProductionID,
 	)
 	return i, err
 }

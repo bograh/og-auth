@@ -235,6 +235,9 @@ type Project struct {
 	Settings     []byte
 	OwnIssuer    bool
 	CustomDomain *string
+	WorkspaceID  *uuid.UUID
+	Environment  string
+	ProductionID *uuid.UUID
 }
 
 type ProjectHook struct {
@@ -460,4 +463,33 @@ type WebhookEndpoint struct {
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
 	ProjectID       uuid.UUID
+}
+
+type Workspace struct {
+	ID        uuid.UUID
+	Slug      string
+	Name      string
+	Plan      string
+	CreatedBy *uuid.UUID
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+type WorkspaceInvite struct {
+	ID          uuid.UUID
+	WorkspaceID uuid.UUID
+	Email       string
+	Role        string
+	TokenHash   []byte
+	InvitedBy   *uuid.UUID
+	CreatedAt   time.Time
+	ExpiresAt   time.Time
+	AcceptedAt  *time.Time
+}
+
+type WorkspaceMember struct {
+	WorkspaceID uuid.UUID
+	UserID      uuid.UUID
+	Role        string
+	CreatedAt   time.Time
 }
