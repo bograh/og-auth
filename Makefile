@@ -52,6 +52,10 @@ dashboard: ## Build the admin dashboard and stage it for embedding
 	find server/internal/dashboardui/hosted -mindepth 1 ! -name .gitkeep -delete
 	cp -R hosted/dist/. server/internal/dashboardui/hosted/
 
+.PHONY: docs
+docs: ## Build the documentation site into website/build (its own pnpm project)
+	cd website && pnpm install --frozen-lockfile && pnpm run build
+
 .PHONY: build
 build: dashboard ## Build the server binary, dashboard included, into ./bin
 	cd server && CGO_ENABLED=0 go build -trimpath -o ../bin/og-auth ./cmd/og-auth

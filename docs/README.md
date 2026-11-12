@@ -1,7 +1,9 @@
 # Og-Auth documentation
 
-Documentation is written in Markdown here and will be published as a site
-later; the site generator is still to be chosen.
+The documentation is written in Markdown here. `make docs` builds it into a
+site with Docusaurus (`website/`), together with an API reference rendered
+from the OpenAPI file; the Docs workflow builds it on every change and can
+publish it to GitHub Pages.
 
 | Document | Contents |
 |---|---|
@@ -27,5 +29,5 @@ later; the site generator is still to be chosen.
 | [Performance](performance.md) | Load tests and what they have shown |
 | [Known gaps](gaps.md) | Where the build falls short of the PRD, and what to do about it |
 | [Configuration](configuration.md) | Config file, environment overrides, master key |
-| [`api/openapi.yaml`](../api/openapi.yaml) | API reference (OpenAPI 3.1) |
+| [API reference](../api/openapi.yaml) | Every endpoint, from `api/openapi.yaml` (OpenAPI 3.1) |
 | [`PRD.md`](../PRD.md) | Product requirements |
