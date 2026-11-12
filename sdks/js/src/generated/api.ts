@@ -2798,9 +2798,11 @@ export interface paths {
         };
         /**
          * Sign-up, sign-in and MFA figures for the project
-         * @description Per UTC day for the last `days` days (today included): sign-ups,
-         *     successful sign-ins and failed sign-ins. Plus current totals. Sign-ins
-         *     come from the audit log and follow its retention. Scope `users:read`.
+         * @description Per day in `tz` for the last `days` days (today included): sign-ups,
+         *     successful sign-ins and failed sign-ins, for the project or one app.
+         *     Weekly retention cohorts (ISO weeks in `tz`) for the whole project.
+         *     Plus current totals. Events are kept for 400 days, apart from the
+         *     audit log. Scope `users:read`.
          */
         get: operations["adminAnalytics"];
         put?: never;
@@ -2882,7 +2884,10 @@ export interface paths {
     };
     "/v1/admin/hooks/{kind}": {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description An app's own hook, which overrides the project's for that app. Leave out for the project's hook. */
+                app_id?: string;
+            };
             header?: never;
             path: {
                 kind: "pre_sign_up" | "pre_token";
@@ -4011,6 +4016,13 @@ export interface components {
             auto_link_verified_email?: boolean;
             /** @description Passkey relying-party ID: the server's host or a parent domain. */
             webauthn_rp_id?: string;
+            /** @description A user's live sessions across all of the project's apps, on top of any app's own limit. */
+            max_sessions?: number;
+            /**
+             * @description What happens at the project limit.
+             * @enum {string}
+             */
+            session_limit_policy?: "evict_oldest" | "deny";
         };
         EffectiveSettings: {
             email_from: string;
@@ -4022,6 +4034,10 @@ export interface components {
             new_device_alerts: boolean;
             auto_link_verified_email: boolean;
             webauthn_rp_id: string;
+            /** @description No project-wide limit when null. */
+            max_sessions: number | null;
+            /** @enum {string} */
+            session_limit_policy: "evict_oldest" | "deny";
         };
         ProjectSettingsView: {
             overrides: components["schemas"]["ProjectSettings"];
@@ -4241,8 +4257,8 @@ export interface components {
             id: string;
             name: string;
             /** @enum {string} */
-            kind: "http" | "s3";
-            /** @description url, or endpoint, region, bucket, prefix and access_key_id. */
+            kind: "http" | "s3" | "splunk" | "datadog";
+            /** @description url (http, splunk); endpoint, region, bucket, prefix and access_key_id (s3); index (splunk); site (datadog). */
             config: {
                 [key: string]: unknown;
             };
@@ -4264,19 +4280,39 @@ export interface components {
         AuditSinkInput: {
             name: string;
             /** @enum {string} */
-            kind: "http" | "s3";
-            /** @description http sinks. */
+            kind: "http" | "s3" | "splunk" | "datadog";
+            /** @description http sinks, and the Splunk HEC base URL (e.g. https://splunk.example.com:8088). */
             url?: string;
+            /** @description Splunk index (optional). */
+            index?: string;
+            /** @description Datadog site, e.g. datadoghq.com or datadoghq.eu. */
+            site?: string;
+            /** @description The Splunk HEC token or the Datadog API key. Stored encrypted; never shown again. */
+            token?: string;
             /** @description s3 sinks, e.g. https://s3.eu-west-1.amazonaws.com */
             endpoint?: string;
             region?: string;
             bucket?: string;
             prefix?: string;
+            /** @description Leave out both keys to use the server's own AWS credentials, when the deployment allows it (audit.s3_instance_credentials). */
             access_key_id?: string;
             secret_access_key?: string;
             from_beginning?: boolean;
         };
         Analytics: {
+            tz: string;
+            /** @description Oldest first. `active[0]` is the sign-up week; weeks still to come are left out. */
+            cohorts: {
+                /**
+                 * Format: date
+                 * @description The Monday the cohort's week starts.
+                 */
+                week: string;
+                /** @description Users who signed up that week (not since deleted). */
+                users: number;
+                /** @description How many of them were active (signed in or refreshed) in each week since. */
+                active: number[];
+            }[];
             days: {
                 /** Format: date */
                 date: string;
@@ -4297,10 +4333,17 @@ export interface components {
         Hook: {
             /** @enum {string} */
             kind: "pre_sign_up" | "pre_token";
+            /**
+             * Format: uuid
+             * @description Set on an app's own hook.
+             */
+            app_id?: string | null;
             url: string;
             timeout_ms: number;
             fail_open: boolean;
             enabled: boolean;
+            /** @description pre_token answers reused for a session's refreshes. */
+            cache_seconds?: number;
             /** Format: date-time */
             updated_at: string;
         };
@@ -4316,6 +4359,12 @@ export interface components {
             fail_open?: boolean;
             enabled?: boolean;
             rotate_secret?: boolean;
+            /**
+             * @description pre_token only. Reuse a session's answer on its refreshes for this
+             *     long, while the session's roles, organization and the user are
+             *     unchanged. 0 (the default) calls the hook on every refresh.
+             */
+            cache_seconds?: number;
         };
         /** @description RFC 7643 §4.1 User. Og-Auth manages userName (the email), name, displayName, externalId and active. */
         ScimUser: {
@@ -9233,6 +9282,12 @@ export interface operations {
         parameters: {
             query?: {
                 days?: number;
+                /** @description IANA time zone for days and weeks, such as Europe/Berlin. */
+                tz?: string;
+                /** @description Only this app's sign-ups and sign-ins. Accounts created by admins, SCIM or imports have no app. */
+                app_id?: string;
+                /** @description Retention cohorts to return. */
+                weeks?: number;
             };
             header?: never;
             path?: never;
@@ -9251,6 +9306,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            422: components["responses"]["Unprocessable"];
         };
     };
     adminListAuditSinks: {
@@ -9385,7 +9441,10 @@ export interface operations {
     };
     adminSetHook: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description An app's own hook, which overrides the project's for that app. Leave out for the project's hook. */
+                app_id?: string;
+            };
             header?: never;
             path: {
                 kind: "pre_sign_up" | "pre_token";
@@ -9418,7 +9477,10 @@ export interface operations {
     };
     adminDeleteHook: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description An app's own hook, which overrides the project's for that app. Leave out for the project's hook. */
+                app_id?: string;
+            };
             header?: never;
             path: {
                 kind: "pre_sign_up" | "pre_token";
