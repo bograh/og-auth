@@ -77,3 +77,23 @@ func TestEmbeddedDirectoryIsUsable(t *testing.T) {
 		t.Fatalf("status %d", w.Code)
 	}
 }
+
+func TestLandingHandler(t *testing.T) {
+	h := LandingHandler()
+	w := get(h, "GET", "/")
+	switch w.Code {
+	case http.StatusOK: // built: the page, under the dashboard's CSP
+		if !strings.Contains(w.Body.String(), "<div id=\"root\">") || !strings.Contains(w.Header().Get("Content-Security-Policy"), "script-src 'self'") {
+			t.Fatalf("landing page: %s %v", w.Body, w.Header())
+		}
+	case http.StatusFound: // not built: off to the dashboard's explanation
+		if w.Header().Get("Location") != "/dashboard/" {
+			t.Fatalf("redirect to %q", w.Header().Get("Location"))
+		}
+	default:
+		t.Fatalf("GET /: %d", w.Code)
+	}
+	if w := get(h, "POST", "/"); w.Code != http.StatusMethodNotAllowed {
+		t.Errorf("POST: %d", w.Code)
+	}
+}

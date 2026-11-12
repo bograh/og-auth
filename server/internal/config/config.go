@@ -212,7 +212,10 @@ type Server struct {
 	// internal-only listener. Empty disables it.
 	MetricsAddr string `yaml:"metrics_addr"`
 	// PublicURL is the externally reachable base URL; it is the token issuer.
-	PublicURL       string        `yaml:"public_url"`
+	PublicURL string `yaml:"public_url"`
+	// LandingPage shows the product landing page at /. Off by default: a
+	// self-hosted deployment usually has no use for it.
+	LandingPage     bool          `yaml:"landing_page"`
 	ReadTimeout     time.Duration `yaml:"read_timeout"`
 	WriteTimeout    time.Duration `yaml:"write_timeout"`
 	IdleTimeout     time.Duration `yaml:"idle_timeout"`

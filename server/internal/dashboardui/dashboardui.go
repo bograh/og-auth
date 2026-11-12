@@ -48,6 +48,29 @@ func HostedHandler(prefix string) http.Handler {
 	return serve(prefix, dist, hostedNotBuilt)
 }
 
+// LandingHandler serves the landing page (built with the dashboard) at /.
+// Its scripts and styles load from /dashboard/assets/. Without a built
+// dashboard it sends visitors to /dashboard/, which explains what's missing.
+func LandingHandler() http.Handler {
+	page, err := fs.ReadFile(embedded, "dist/landing.html")
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if err != nil {
+			http.Redirect(w, r, "/dashboard/", http.StatusFound)
+			return
+		}
+		h := w.Header()
+		h.Set("Content-Security-Policy", contentSecurityPolicy)
+		h.Set("Content-Type", "text/html; charset=utf-8")
+		h.Set("Cache-Control", "no-cache")
+		_, _ = w.Write(page)
+	})
+}
+
 func handler(prefix string, dist fs.FS) http.Handler { return serve(prefix, dist, notBuilt) }
 
 func serve(prefix string, dist fs.FS, notBuiltPage string) http.Handler {

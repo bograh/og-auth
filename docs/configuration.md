@@ -65,6 +65,12 @@ retired key stays in the JWKS for that long.
 | `GET /healthz` | The process is running. No dependencies are checked. |
 | `GET /readyz` | `200` when PostgreSQL and Redis are reachable, otherwise `503`. |
 
+## Landing page
+
+`server.landing_page: true` (`OGAUTH_SERVER_LANDING_PAGE=true`) shows the
+product landing page at `/`, with links into the dashboard. It is off by
+default, so `/` on a self-hosted deployment answers 404 as before.
+
 ## Background jobs
 
 Email delivery, cleanup of expired sessions and tokens, audit-log

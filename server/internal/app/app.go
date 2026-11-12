@@ -287,6 +287,10 @@ func (a *App) Service() *service.Service { return a.service }
 // Handler returns the HTTP handler.
 func (a *App) Handler() http.Handler {
 	proxies, _ := a.cfg.TrustedProxyPrefixes() // validated at startup
+	var landing http.Handler
+	if a.cfg.Server.LandingPage {
+		landing = dashboardui.LandingHandler()
+	}
 	return a.tracing.Handler(httpapi.NewHandler(httpapi.Deps{
 		Logger:   a.logger,
 		Postgres: httpapi.PingerFunc(a.pool.Ping),
@@ -294,6 +298,7 @@ func (a *App) Handler() http.Handler {
 		Keys:     a.keys, Service: a.service, Hub: a.hub,
 		HSTS: a.cfg.IsProduction(), PublicURL: a.cfg.Issuer(), CookieSameSite: a.cfg.Security.CookieSameSite,
 		TrustedProxies: proxies, Shutdown: a.shutdown, Dashboard: dashboardui.Handler("/dashboard"), Hosted: dashboardui.HostedHandler("/hosted"),
+		Landing: landing,
 	}))
 }
 

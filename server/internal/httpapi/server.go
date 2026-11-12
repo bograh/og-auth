@@ -63,6 +63,8 @@ type Deps struct {
 	Dashboard http.Handler
 	// Hosted serves the hosted sign-in pages under /hosted. May be nil.
 	Hosted http.Handler
+	// Landing serves the landing page at /. May be nil (then / is a 404).
+	Landing http.Handler
 	// Shutdown is closed when the server starts shutting down, so
 	// long-lived streams end promptly. May be nil.
 	Shutdown <-chan struct{}
@@ -106,6 +108,9 @@ func NewHandler(deps Deps) http.Handler {
 	if deps.Hosted != nil {
 		r.Handle("/hosted", deps.Hosted)
 		r.Handle("/hosted/*", deps.Hosted)
+	}
+	if deps.Landing != nil {
+		r.Handle("/", deps.Landing)
 	}
 	if deps.Dashboard != nil {
 		r.Handle("/dashboard", deps.Dashboard)

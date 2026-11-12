@@ -321,3 +321,21 @@ func TestBodyLimit(t *testing.T) {
 		}
 	}
 }
+
+func TestLandingPageOnlyWhenConfigured(t *testing.T) {
+	off, _ := newTestHandler(t, nil)
+	if res := do(t, off, "GET", "/", nil); res.StatusCode != http.StatusNotFound {
+		t.Fatalf("landing page off: GET / = %d", res.StatusCode)
+	}
+	on, _ := newTestHandler(t, func(d *Deps) {
+		d.Landing = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("landing")) })
+	})
+	res := do(t, on, "GET", "/", nil)
+	if body, _ := io.ReadAll(res.Body); res.StatusCode != 200 || string(body) != "landing" {
+		t.Fatalf("landing page on: GET / = %d %q", res.StatusCode, body)
+	}
+	// Only the root itself: everything else still routes as before.
+	if res := do(t, on, "GET", "/no-such-page", nil); res.StatusCode != http.StatusNotFound {
+		t.Fatalf("GET /no-such-page = %d", res.StatusCode)
+	}
+}
