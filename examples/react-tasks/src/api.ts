@@ -1,8 +1,25 @@
 import { useSession } from "@og-auth/react";
 import { useCallback } from "react";
 
-/** The Acme Tasks API: Node on 8091 by default, or point it at Python on 8092. */
-export const API_URL = (import.meta.env.VITE_API_URL ?? "http://localhost:8091").replace(/\/+$/, "");
+/**
+ * The Acme Tasks API: Node on 8091 by default, or point it at Python on 8092.
+ * The sandbox build simulates it in the page under a reserved .test host.
+ */
+export const API_URL = (
+  import.meta.env.MODE === "sandbox" ? "https://api.acme-tasks.test" : (import.meta.env.VITE_API_URL ?? "http://localhost:8091")
+).replace(/\/+$/, "");
+
+/**
+ * fetch for calls that carry no token (GET /healthz). The sandbox swaps in
+ * its in-page network; everywhere else it is the browser's own.
+ */
+let plainFetch: typeof fetch = (input, init) => window.fetch(input, init);
+export function setPlainFetch(f: typeof fetch): void {
+  plainFetch = f;
+}
+export function checkHealth(): Promise<Response> {
+  return plainFetch(`${API_URL}/healthz`);
+}
 
 /** A task, as both APIs return it. */
 export interface Task {

@@ -50,6 +50,15 @@ export function ExportPanel() {
     }
   }
 
+  // Confirming the new authenticator proves a second factor, so Og-Auth marks
+  // this session as two-step verified. A fresh token carries "mfa" in amr:
+  // retry with it, and ask for a code only if the API still wants one.
+  async function afterSetup() {
+    setStep({ kind: "idle" });
+    await client.refresh().catch(() => null);
+    await exportTasks();
+  }
+
   return (
     <section className="panel">
       <PanelHeader title="Export">
@@ -65,7 +74,7 @@ export function ExportPanel() {
           <p className="muted">Exports need a second factor. Add an authenticator app, then confirm with a code from it.</p>
           {/* <MfaSetup> doesn't wrap itself in .ogauth-root, so give it one for the theme. */}
           <div className="ogauth-root">
-            <MfaSetup onDone={() => setStep({ kind: "confirm", needsMfa: true })} />
+            <MfaSetup onDone={() => void afterSetup()} />
           </div>
           <button type="button" className="button button-ghost" onClick={() => setStep({ kind: "idle" })}>
             Cancel
@@ -87,7 +96,8 @@ export function ExportPanel() {
 
       <SdkNote>
         The API uses <code>requirePermission</code>, <code>requireMFA</code> and <code>requireRecentAuth(300)</code>. Here,{" "}
-        <code>&lt;MfaSetup&gt;</code> enrolls an authenticator and <code>useOgAuth().reauthenticate()</code> renews the session's{" "}
+        <code>&lt;MfaSetup&gt;</code> enrolls an authenticator (which also marks this session as verified, so a refreshed token carries{" "}
+        <code>mfa</code>) and <code>useOgAuth().reauthenticate()</code> renews the session's{" "}
         <code>auth_time</code> (and, with a code, adds <code>mfa</code> to <code>amr</code>), then the export is retried.
       </SdkNote>
     </section>

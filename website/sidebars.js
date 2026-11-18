@@ -3,6 +3,7 @@ module.exports = {
   docs: [
     "README",
     "quickstart",
+    "examples",
     {
       type: "category",
       label: "SDKs",

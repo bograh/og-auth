@@ -1,11 +1,12 @@
 {
   "name": "og-auth-docs",
   "private": true,
-  "description": "The documentation site: docs/ rendered with Docusaurus, and the API reference built from api/openapi.yaml.",
+  "description": "The documentation site: the landing page, docs/ rendered with Docusaurus, the API reference built from api/openapi.yaml, and the in-browser demo sandbox built from examples/react-tasks.",
   "scripts": {
     "api": "redocly build-docs ../api/openapi.yaml --output static/api/index.html",
-    "build": "pnpm run api && docusaurus build",
-    "start": "pnpm run api && docusaurus start",
+    "playground": "node scripts/playground.mjs",
+    "build": "pnpm run api && pnpm run playground && docusaurus build",
+    "start": "pnpm run api && pnpm run playground && docusaurus start",
     "serve": "docusaurus serve"
   },
   "dependencies": {

@@ -5,6 +5,10 @@ Demo projects that show each Og-Auth SDK in a small, realistic app.
 ## Acme Tasks: one product, every SDK
 
 A to-do list per organization, built so each piece shows a different SDK.
+To try it without installing anything, open the sandbox from the docs site
+(*Try it* in the top bar): `react-tasks` built in sandbox mode, with the
+real React and Node.js SDKs against an Og-Auth simulated in your browser
+(`pnpm --filter @og-auth/example-react-tasks dev:sandbox` runs it locally).
 The two APIs follow the same [contract](tasks-api.md), so the web app and the
 worker work with either one.
 

@@ -1,7 +1,7 @@
 import { OrganizationSwitcher, SignedIn, SignedOut, SignIn, SignUp, UserButton, useSession } from "@og-auth/react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
-import { API_URL } from "./api";
+import { API_URL, checkHealth } from "./api";
 import { AccountPanel } from "./panels/Account";
 import { ActivityPanel } from "./panels/Activity";
 import { ExportPanel } from "./panels/Export";
@@ -75,7 +75,10 @@ function AuthScreen() {
           request with <code>@og-auth/node</code> or the Python SDK.
         </p>
       </div>
-      <div className="auth-card">{signingUp ? <SignUp signInUrl="#sign-in" /> : <SignIn signUpUrl="#sign-up" />}</div>
+      <div className="auth-card">
+        {/* The sandbox has no passkeys (WebAuthn needs a real server), so it hides the button. */}
+        {signingUp ? <SignUp signInUrl="#sign-in" /> : <SignIn signUpUrl="#sign-up" passkeys={import.meta.env.MODE !== "sandbox"} />}
+      </div>
     </main>
   );
 }
@@ -151,7 +154,7 @@ function ApiStatus() {
   useEffect(() => {
     let cancelled = false;
     const check = () =>
-      fetch(`${API_URL}/healthz`)
+      checkHealth()
         .then((r) => !cancelled && setUp(r.ok))
         .catch(() => !cancelled && setUp(false));
     void check();
@@ -165,7 +168,8 @@ function ApiStatus() {
     <footer className="footer">
       <span className={`dot ${up === null ? "" : up ? "dot-ok" : "dot-down"}`} aria-hidden="true" />
       <span>
-        API <code>{API_URL}</code> {up === false ? "isn't answering" : up ? "is up" : ""}
+        API <code>{API_URL}</code>
+        {import.meta.env.MODE === "sandbox" ? " (simulated in this tab)" : ""} {up === false ? "isn't answering" : up ? "is up" : ""}
       </span>
     </footer>
   );

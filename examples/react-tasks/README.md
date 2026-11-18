@@ -69,3 +69,31 @@ The **Token** tab shows the `mfa` and `auth_time` changes as they happen.
 pnpm --filter @og-auth/example-react-tasks typecheck
 pnpm --filter @og-auth/example-react-tasks build
 ```
+
+## Sandbox build
+
+The same app can run with no server at all, for the docs site's "Try it"
+link:
+
+```sh
+pnpm --filter @og-auth/example-react-tasks dev:sandbox     # http://localhost:5174
+pnpm --filter @og-auth/example-react-tasks build:sandbox   # → dist-sandbox/, base "./"
+```
+
+`--mode sandbox` loads [`src/sandbox`](src/sandbox) instead of talking to
+Og-Auth and the API. The normal `dev` and `build` never bundle it, and the
+sandbox build reads no environment (not `.env.demo`), so no secret can reach
+the public bundle.
+
+| | In the sandbox |
+|---|---|
+| `@og-auth/react`, `@og-auth/js` | The real SDKs. The client is created with `createOgAuth({ issuer, appId, fetch })` |
+| The Tasks API | [`tasks-api.ts`](src/sandbox/tasks-api.ts): the Node API's routes on the real `@og-auth/node` (strict verifier, `verifyWebhook`, `AdminClient`), with the Node demo's `store.ts` |
+| Og-Auth | Simulated in memory ([`og-auth.ts`](src/sandbox/og-auth.ts)): real Ed25519-signed tokens and JWKS, RFC 6238 TOTP, recovery codes, refresh cookie and CSRF, organizations, the revocation snapshot and stream, HMAC-signed webhooks, client credentials. No passkeys or social/SSO sign-in |
+| Email | The Sandbox inbox |
+| The network | [`net.ts`](src/sandbox/net.ts): one in-page router per caller, with 80–200 ms of latency, recorded in the network inspector. Nothing goes over the wire |
+| The Go worker | A TypeScript port of its steps ([`worker.ts`](src/sandbox/worker.ts)), shown beside the Go source |
+
+Everything lives in the tab's memory; reloading resets it. Serve
+`dist-sandbox/` from any sub-path. A `?back=<same-origin URL>` parameter
+adds a "Back to the docs" link to the banner.

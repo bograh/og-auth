@@ -53,7 +53,8 @@ dashboard: ## Build the admin dashboard and stage it for embedding
 	cp -R hosted/dist/. server/internal/dashboardui/hosted/
 
 .PHONY: docs
-docs: ## Build the documentation site into website/build (its own pnpm project)
+docs: ## Build the documentation site into website/build (its own pnpm project; the sandbox comes from the root workspace)
+	pnpm install --frozen-lockfile
 	cd website && pnpm install --frozen-lockfile && pnpm run build
 
 .PHONY: build

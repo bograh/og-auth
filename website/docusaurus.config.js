@@ -59,6 +59,7 @@ module.exports = {
         { type: "docSidebar", sidebarId: "docs", position: "left", label: "Docs" },
         { to: "/docs/quickstart", label: "Quickstart", position: "left" },
         { href: "pathname:///api/", label: "API reference", position: "left", target: "_self" },
+        { href: "pathname:///playground/", label: "Try it", position: "left", target: "_self" },
         { href: repo, label: "GitHub", position: "right" },
         { to: "/docs/quickstart", label: "Get started", position: "right", className: "navbar__cta" },
       ],
@@ -70,6 +71,8 @@ module.exports = {
           title: "Start",
           items: [
             { label: "Quickstart", to: "/docs/quickstart" },
+            { label: "Try it in your browser", href: "pathname:///playground/", target: "_self" },
+            { label: "Demo apps", to: "/docs/examples" },
             { label: "Documentation", to: "/docs" },
             { label: "API reference", href: "pathname:///api/", target: "_self" },
           ],

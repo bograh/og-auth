@@ -1,0 +1,2 @@
+# The sandbox build (pnpm build:sandbox). The root .gitignore covers dist/ only.
+dist-sandbox/

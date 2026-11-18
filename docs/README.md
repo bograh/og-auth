@@ -8,6 +8,7 @@ publish it to GitHub Pages.
 | Document | Contents |
 |---|---|
 | [Quickstart](quickstart.md) | From `docker compose up` to a protected Go API and a React sign-in page |
+| [Demo apps](examples.md) | Acme Tasks, built with every SDK: try it in your browser, or run it locally |
 | [Go SDK](sdk-go.md) | Token verification, strict mode, middleware (net/http, chi, gin, echo, fiber, gRPC), Admin API client |
 | [JavaScript and React SDKs](sdk-js.md) | Components, hooks, token handling, passkeys, localization |
 | [Node.js SDK](sdk-node.md) | Verification for Express, Fastify, Hono and edge runtimes |

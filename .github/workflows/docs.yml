@@ -8,9 +8,9 @@ name: Docs
 on:
   push:
     branches: [main]
-    paths: ["docs/**", "website/**", "api/openapi.yaml", ".github/workflows/docs.yml"]
+    paths: ["docs/**", "website/**", "api/openapi.yaml", "examples/react-tasks/**", "examples/node-express/src/**", "sdks/js/**", "sdks/react/**", "sdks/node/**", ".github/workflows/docs.yml"]
   pull_request:
-    paths: ["docs/**", "website/**", "api/openapi.yaml", ".github/workflows/docs.yml"]
+    paths: ["docs/**", "website/**", "api/openapi.yaml", "examples/react-tasks/**", "examples/node-express/src/**", "sdks/js/**", "sdks/react/**", "sdks/node/**", ".github/workflows/docs.yml"]
   workflow_dispatch:
 
 permissions:
@@ -37,10 +37,16 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
-          cache-dependency-path: website/pnpm-lock.yaml
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            website/pnpm-lock.yaml
       - id: pages
         if: github.event_name != 'pull_request' && vars.DOCS_DEPLOY == 'true'
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      # The in-browser sandbox (/playground/) is built from the SDK workspace.
+      - name: Install the SDK workspace
+        run: pnpm install --frozen-lockfile
+        working-directory: .
       - run: pnpm install --frozen-lockfile
       # Broken links between pages fail the build.
       - run: pnpm run build

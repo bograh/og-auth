@@ -352,6 +352,57 @@ function Architecture() {
   );
 }
 
+/** A still of the sandbox: the Acme Tasks app above its network panel. */
+function DemoPreview() {
+  const rows = [
+    ["Browser → Og-Auth", "POST", "/v1/signin/password", "200"],
+    ["API → Og-Auth", "GET", "/.well-known/jwks.json", "200"],
+    ["Browser → API", "GET", "/api/tasks", "200"],
+    ["Browser → API", "POST", "/api/tasks/export", "403"],
+    ["Og-Auth → API", "POST", "/webhooks/ogauth", "204"],
+  ];
+  return (
+    <div className={s.demo} aria-hidden>
+      <div className={s.windowBar}>
+        <div className={s.dots}>
+          <span />
+          <span />
+          <span />
+        </div>
+        <span className={s.windowTitle}>Sandbox · Acme Tasks</span>
+      </div>
+      <div className={s.demoApp}>
+        <div className={s.demoHead}>
+          <strong>Acme&apos;s tasks</strong>
+          <span className={s.demoOrg}>Acme ▾</span>
+        </div>
+        {[
+          ["Ship the demos", true],
+          ["Review the SDK docs", false],
+          ["Rotate signing keys", false],
+        ].map(([t, done]) => (
+          <div key={t} className={s.demoTask}>
+            <span className={done ? s.demoBoxDone : s.demoBox}>{done ? <Icon name="check" size={10} /> : null}</span>
+            <span className={done ? s.demoDone : undefined}>{t}</span>
+          </div>
+        ))}
+      </div>
+      <div className={s.demoNet}>
+        <span className={s.eyebrowSmall}>Network</span>
+        {rows.map(([who, m, path, status]) => (
+          <div key={path} className={s.demoRow}>
+            <span className={s.demoWho}>{who}</span>
+            <code>
+              {m} {path}
+            </code>
+            <span className={status.startsWith("2") ? s.demoOk : s.demoWarn}>{status}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 const docGroups = [
   { title: "Quickstart", body: "From docker compose up to a protected Go API and a React sign-in page.", to: "/docs/quickstart", icon: "rocket" },
   { title: "SDKs", body: "Go, Node.js, Python, JavaScript and React, and Next.js.", to: "/docs/sdk-go", icon: "code" },
@@ -363,6 +414,7 @@ export default function Home() {
   useReveal();
   const { siteConfig } = useDocusaurusContext();
   const api = useBaseUrl("/api/");
+  const playground = useBaseUrl("/playground/");
   return (
     <Layout title="Authentication you can own" description={siteConfig.themeConfig.metadata?.[0]?.content}>
       <main className={s.landing}>
@@ -386,9 +438,9 @@ export default function Home() {
                 <Link to="/docs/quickstart" className={s.primary}>
                   Read the quickstart <Icon name="arrow" size={16} />
                 </Link>
-                <Link to="/docs" className={s.secondary}>
-                  Browse the docs
-                </Link>
+                <a href={playground} target="_self" className={s.secondary}>
+                  <Icon name="play" size={15} /> Try it in your browser
+                </a>
               </div>
               <div className={s.rise} style={{ animationDelay: "320ms" }}>
                 <CopyCommand command="docker compose up --build -d" />
@@ -497,6 +549,46 @@ export default function Home() {
                 </Link>
               </div>
             ))}
+          </div>
+        </section>
+
+        {/* Live demo */}
+        <section id="demo" className={s.band}>
+          <div className={`${s.container} ${s.section} ${s.split}`}>
+            <div data-reveal className={s.reveal}>
+              <p className={s.eyebrow}>Live demo</p>
+              <h2 className={s.h2}>
+                Try it <em>before</em> you install anything.
+              </h2>
+              <p className={s.body}>
+                Acme Tasks is a small app built with every SDK. The sandbox runs it in your browser: the real React components and the real
+                Node.js verifier, against a simulated Og-Auth. A network panel shows each request and decodes every token.
+              </p>
+              <ol className={s.steps}>
+                {[
+                  "Sign up, and confirm your email from the sandbox inbox",
+                  "Join an organization and watch roles appear in your token",
+                  "Export your tasks to see step-up verification",
+                  "Sign out everywhere, and watch the API refuse the old token",
+                ].map((t, i) => (
+                  <li key={t}>
+                    <span>{i + 1}</span>
+                    {t}
+                  </li>
+                ))}
+              </ol>
+              <div className={s.actions}>
+                <a href={playground} target="_self" className={s.primary}>
+                  Open the sandbox <Icon name="arrow" size={16} />
+                </a>
+                <Link to="/docs/examples" className={s.secondary}>
+                  Run the demos locally
+                </Link>
+              </div>
+            </div>
+            <a href={playground} target="_self" data-reveal className={`${s.reveal} ${s.demoLink}`} style={delay(120)} aria-label="Open the sandbox">
+              <DemoPreview />
+            </a>
           </div>
         </section>
 

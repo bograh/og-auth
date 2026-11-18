@@ -28,6 +28,7 @@ export function TasksPanel() {
             <p>
               You don't belong to any organization yet. Ask an admin to invite you, or run <code>node examples/setup.mjs</code> to create
               the demo organization and add yourself.
+              {import.meta.env.MODE === "sandbox" ? " In the sandbox, use Sandbox tools → Your role in Acme instead." : ""}
             </p>
           )}
           <SdkNote>
