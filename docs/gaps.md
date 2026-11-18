@@ -121,7 +121,8 @@ Severity:
 
 ### GAP-016: No documentation site
 
-Closed. `website/` is a Docusaurus site built straight from `docs/`, with
+Closed. `website/` is a Docusaurus site: a landing page at `/`, the pages
+of `docs/` under `/docs`, both in the dashboard's design, and
 the API reference rendered from `api/openapi.yaml` by Redocly (`make docs`
 builds it). Links in the docs that point elsewhere in the repo go to
 GitHub, and the build fails on any broken link or anchor. The `docs`
