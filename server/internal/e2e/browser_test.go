@@ -114,6 +114,14 @@ func TestCORS(t *testing.T) {
 	if !strings.Contains(ok.header.Get("Vary"), "Origin") {
 		t.Error("Vary: Origin missing; a cache could serve one origin's CORS answer to another")
 	}
+	// Every method the browser SDK sends must pass a preflight, PUT included:
+	// <OrganizationSwitcher> switches with PUT /v1/me/organization.
+	allowed := ok.header.Get("Access-Control-Allow-Methods")
+	for _, m := range []string{"GET", "POST", "PUT", "PATCH", "DELETE"} {
+		if !strings.Contains(allowed, m) {
+			t.Errorf("Access-Control-Allow-Methods %q lacks %s", allowed, m)
+		}
+	}
 	// Exact match only: no suffix, prefix, scheme or port tricks (SEC-9).
 	for _, origin := range []string{
 		"https://evil.example", "https://app.example.com.evil.example", "https://evilapp.example.com",

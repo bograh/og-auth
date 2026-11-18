@@ -3,6 +3,7 @@ go 1.26.10
 use (
 	./e2e
 	./examples/go-react/api
+	./examples/go-worker
 	./sdks/go
 	./sdks/go/echo
 	./sdks/go/fiber

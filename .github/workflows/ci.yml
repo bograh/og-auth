@@ -73,6 +73,9 @@ jobs:
       - name: Example API builds against the SDK
         working-directory: examples/go-react/api
         run: go vet ./... && go build ./...
+      - name: Go worker demo (machine-to-machine tokens)
+        working-directory: examples/go-worker
+        run: go vet ./... && go test -count=1 ./...
 
   sdk-python:
     name: Python SDK (lint, types, test, audit)
@@ -97,6 +100,14 @@ jobs:
           uv run pytest -q
       - name: Audit dependencies
         run: uv export --locked --no-dev --all-extras --no-emit-project --format requirements-txt > /tmp/req.txt && uvx pip-audit --strict -r /tmp/req.txt
+      - name: FastAPI demo (lint, types, test)
+        working-directory: examples/python-fastapi
+        run: |
+          uv sync --locked --python ${{ matrix.python }}
+          uv run ruff check .
+          uv run ruff format --check .
+          uv run mypy app tests
+          uv run pytest -q
 
   product:
     name: Product end-to-end (binary + SMTP + Go and Python SDKs)

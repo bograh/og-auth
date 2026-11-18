@@ -109,6 +109,10 @@ code, and CI drives it in a real browser to check the whole flow.
 
 ## Next steps
 
+- **Demo apps.** [`examples/`](../examples/README.md) has *Acme Tasks*, one
+  small product built with every SDK: a React app, the same API in Node.js
+  and Python, and a Go worker using machine-to-machine tokens. One script
+  sets everything up.
 - **Account page.** Add `<UserProfile />`. It covers passkeys, two-step
   verification, linked accounts, devices and data download.
 - **Organizations.** Turn on multi-tenancy with organizations and roles

@@ -7,6 +7,8 @@ packages:
   - hosted
   - examples/go-react/web
   - examples/nextjs
+  - examples/node-express
+  - examples/react-tasks
 
 # Resolve only versions published at least two weeks ago (in minutes).
 minimumReleaseAge: 20160

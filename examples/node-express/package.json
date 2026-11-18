@@ -1,0 +1,26 @@
+{
+  "name": "@og-auth/example-node-express",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The Acme Tasks API built with @og-auth/node and Express",
+  "engines": {
+    "node": ">=22.15"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=../.env.demo --import ./ts-resolve.mjs src/main.ts",
+    "dev": "node --env-file-if-exists=../.env.demo --import ./ts-resolve.mjs --watch src/main.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@og-auth/node": "workspace:*",
+    "express": "^5.1.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.3",
+    "@types/node": "^26.6.6",
+    "typescript": "~6.0.3",
+    "vitest": "^5.0.5"
+  }
+}

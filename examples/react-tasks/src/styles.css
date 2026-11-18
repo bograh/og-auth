@@ -1,0 +1,802 @@
+/*
+ * Acme Tasks, in Og-Auth's design: warm stone neutrals, one ember accent,
+ * Instrument Sans. The tokens are the dashboard's (dashboard/src/index.css);
+ * light-dark() picks a value from the visitor's colour scheme.
+ */
+:root {
+  color-scheme: light dark;
+  --canvas: light-dark(oklch(0.982 0.0025 80), oklch(0.158 0.005 60));
+  --surface: light-dark(oklch(1 0 0), oklch(0.192 0.006 60));
+  --surface-2: light-dark(oklch(0.972 0.003 80), oklch(0.215 0.006 60));
+  --surface-3: light-dark(oklch(0.948 0.004 80), oklch(0.252 0.007 60));
+  --line: light-dark(oklch(0.915 0.005 80), oklch(0.275 0.007 60));
+  --line-strong: light-dark(oklch(0.86 0.007 80), oklch(0.35 0.008 60));
+  --fg: light-dark(oklch(0.205 0.008 60), oklch(0.965 0.004 80));
+  --fg-2: light-dark(oklch(0.33 0.008 60), oklch(0.87 0.005 80));
+  --muted: light-dark(oklch(0.47 0.01 60), oklch(0.72 0.008 70));
+  --accent: light-dark(oklch(0.63 0.195 40), oklch(0.7 0.18 42));
+  --accent-hover: light-dark(oklch(0.58 0.19 40), oklch(0.75 0.16 45));
+  --accent-soft: light-dark(oklch(0.63 0.195 40 / 0.1), oklch(0.7 0.18 42 / 0.14));
+  --accent-fg: light-dark(oklch(0.99 0.01 60), oklch(0.18 0.02 40));
+  --danger: light-dark(oklch(0.53 0.19 27), oklch(0.72 0.16 25));
+  --danger-soft: light-dark(oklch(0.96 0.025 27), oklch(0.6 0.2 27 / 0.12));
+  --danger-line: light-dark(oklch(0.86 0.07 27), oklch(0.6 0.2 27 / 0.35));
+  --success: light-dark(oklch(0.5 0.12 155), oklch(0.76 0.13 155));
+  --success-soft: light-dark(oklch(0.96 0.03 155), oklch(0.6 0.13 155 / 0.12));
+  --success-line: light-dark(oklch(0.86 0.07 155), oklch(0.6 0.13 155 / 0.35));
+  --shadow-c: light-dark(oklch(0.2 0.01 60 / 0.06), oklch(0 0 0 / 0.35));
+  --shadow: 0 1px 2px var(--shadow-c), 0 1px 1px var(--shadow-c);
+  --ring: 0 0 0 3px var(--accent-soft);
+  --radius: 10px;
+  --font-sans: "Instrument Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, "SFMono-Regular", monospace;
+}
+
+/* The SDK's components, themed with the same tokens. */
+:root .ogauth-root {
+  --ogauth-color-primary: var(--accent);
+  --ogauth-color-primary-text: var(--accent-fg);
+  --ogauth-color-text: var(--fg);
+  --ogauth-color-muted: var(--muted);
+  --ogauth-color-background: var(--surface);
+  --ogauth-color-border: var(--line-strong);
+  --ogauth-color-danger: var(--danger);
+  --ogauth-color-success: var(--success);
+  --ogauth-radius: 8px;
+  --ogauth-font: var(--font-sans);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--fg);
+  background: var(--canvas);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+body {
+  margin: 0;
+  background: var(--canvas);
+  min-height: 100dvh;
+}
+::selection {
+  background: var(--accent-soft);
+}
+h1,
+h2,
+h3 {
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+  margin: 0;
+}
+h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+p {
+  margin: 0;
+}
+code,
+pre {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+}
+:not(pre) > code {
+  background: var(--surface-3);
+  border-radius: 5px;
+  padding: 1px 5px;
+  overflow-wrap: anywhere;
+}
+a {
+  color: var(--accent);
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.muted {
+  color: var(--muted);
+}
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* --- Controls ------------------------------------------------------------ */
+
+.button {
+  font: inherit;
+  font-weight: 500;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s,
+    color 0.15s;
+}
+.button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.button-primary {
+  background: var(--accent);
+  color: var(--accent-fg);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.14),
+    var(--shadow);
+}
+.button-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+.button-secondary {
+  background: var(--surface);
+  color: var(--fg);
+  border-color: var(--line-strong);
+  box-shadow: var(--shadow);
+}
+.button-secondary:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+.button-ghost {
+  background: transparent;
+  color: var(--muted);
+}
+.button-ghost:hover:not(:disabled) {
+  background: var(--surface-3);
+  color: var(--fg);
+}
+.button-danger {
+  background: var(--surface);
+  color: var(--danger);
+  border-color: var(--danger-line);
+}
+.button-danger:hover:not(:disabled) {
+  background: var(--danger-soft);
+}
+.button-small {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+.input {
+  font: inherit;
+  color: inherit;
+  height: 38px;
+  width: 100%;
+  min-width: 0;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.input::placeholder {
+  color: var(--muted);
+}
+.input:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: var(--ring);
+}
+.input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.field label {
+  font-size: 13px;
+  font-weight: 500;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.spread {
+  justify-content: space-between;
+}
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* --- Notices ------------------------------------------------------------- */
+
+.notice {
+  border: 1px solid;
+  border-radius: 8px;
+  padding: 9px 12px;
+  margin: 12px 0 0;
+}
+.notice-error {
+  color: var(--danger);
+  background: var(--danger-soft);
+  border-color: var(--danger-line);
+}
+.notice-success {
+  color: var(--success);
+  background: var(--success-soft);
+  border-color: var(--success-line);
+}
+.notice-info {
+  color: var(--fg-2);
+  background: var(--surface-2);
+  border-color: var(--line);
+}
+
+/* --- Signed out ---------------------------------------------------------- */
+
+.splash {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+.splash .logo {
+  animation: pulse 1.2s ease-in-out infinite alternate;
+}
+@keyframes pulse {
+  to {
+    opacity: 0.4;
+  }
+}
+.logo {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  flex: none;
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+  font-size: 15px;
+  color: var(--fg);
+  text-decoration: none;
+  letter-spacing: -0.01em;
+}
+.auth {
+  min-height: 100dvh;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 440px);
+  gap: 48px;
+  align-items: center;
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 48px 24px;
+}
+.auth-intro h1 {
+  font-size: clamp(28px, 4vw, 40px);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  margin: 28px 0 14px;
+  max-width: 16ch;
+}
+.auth-intro p {
+  color: var(--muted);
+  font-size: 15px;
+  max-width: 46ch;
+}
+.auth-card {
+  display: flex;
+  justify-content: center;
+}
+.auth-card .ogauth-root {
+  width: 100%;
+  max-width: 400px;
+}
+@media (max-width: 760px) {
+  .auth {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+    align-content: start;
+    padding: 28px 16px;
+  }
+  .auth-intro h1 {
+    margin-top: 20px;
+  }
+}
+
+/* --- Signed in ----------------------------------------------------------- */
+
+.app {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: color-mix(in oklab, var(--canvas) 88%, transparent);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--line);
+}
+.topbar-inner,
+.tabs-wrap,
+.content,
+.footer {
+  width: 100%;
+  max-width: 920px;
+  margin: 0 auto;
+  padding-left: 24px;
+  padding-right: 24px;
+}
+.topbar-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 60px;
+}
+.topbar-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+/* The switcher's label stays for screen readers; the select says enough on screen. */
+.topbar .ogauth-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+.topbar .ogauth-input {
+  height: 34px;
+  max-width: 220px;
+  padding-right: 28px;
+}
+.topbar .ogauth-avatar {
+  width: 34px;
+  height: 34px;
+}
+.tabs {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin-bottom: -1px;
+}
+.tab {
+  font: inherit;
+  font-weight: 500;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  padding: 10px 10px 11px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.tab:hover {
+  color: var(--fg);
+}
+.tab[aria-selected="true"] {
+  color: var(--fg);
+  border-bottom-color: var(--accent);
+}
+.tab:focus-visible {
+  outline-offset: -2px;
+  border-radius: 6px;
+}
+.content {
+  flex: 1;
+  padding-top: 32px;
+  padding-bottom: 48px;
+}
+.content:focus {
+  outline: none;
+}
+.footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 16px;
+  padding-bottom: 24px;
+  color: var(--muted);
+  font-size: 13px;
+  border-top: 1px solid var(--line);
+}
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--line-strong);
+  flex: none;
+}
+.dot-ok {
+  background: var(--success);
+}
+.dot-down {
+  background: var(--danger);
+}
+
+/* --- Panels -------------------------------------------------------------- */
+
+.panel-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+.panel-header h2 {
+  font-size: 22px;
+  font-weight: 600;
+}
+.lede {
+  color: var(--muted);
+  margin-top: 6px;
+  max-width: 62ch;
+}
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: calc(var(--radius) + 2px);
+  padding: 20px;
+  box-shadow: var(--shadow);
+}
+.card h3 + p {
+  margin-top: 6px;
+}
+.empty {
+  border: 1px dashed var(--line-strong);
+  border-radius: calc(var(--radius) + 2px);
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.empty p {
+  color: var(--fg-2);
+  max-width: 64ch;
+}
+.empty-inline {
+  color: var(--muted);
+  padding: 24px 0;
+}
+.sdk-note {
+  margin-top: 28px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 13px;
+}
+.sdk-tag {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-radius: 4px;
+  padding: 2px 5px;
+  margin-right: 4px;
+}
+.pill {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: 999px;
+  padding: 1px 8px;
+  background: var(--surface-3);
+  color: var(--fg-2);
+}
+.pill-ok {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+/* Tasks */
+.add-task {
+  display: flex;
+  gap: 8px;
+}
+.count {
+  font-size: 13px;
+  margin: 20px 0 8px;
+}
+.task-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: calc(var(--radius) + 2px);
+  box-shadow: var(--shadow);
+}
+.task {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px 8px 14px;
+  min-height: 48px;
+}
+.task + .task {
+  border-top: 1px solid var(--line);
+}
+.task-check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+}
+.task-check input {
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  accent-color: var(--accent);
+  flex: none;
+}
+.task-title {
+  overflow-wrap: anywhere;
+}
+.task.done .task-title {
+  color: var(--muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--line-strong);
+}
+.task-meta {
+  color: var(--muted);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+/* Export */
+.export-actions {
+  display: flex;
+  gap: 8px;
+}
+.stepup {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 480px;
+}
+.stepup .ogauth-root {
+  margin-top: 2px;
+}
+.stepup > .button-ghost {
+  align-self: flex-start;
+}
+.segmented {
+  display: inline-flex;
+  align-self: flex-start;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface-2);
+}
+.segment {
+  position: relative;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+  padding: 5px 12px;
+  border-radius: 6px;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+.segment input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  margin: 0;
+  cursor: pointer;
+}
+.segment.selected {
+  color: var(--fg);
+  background: var(--surface);
+  border-color: var(--line);
+  box-shadow: var(--shadow);
+}
+.segment:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.code-block {
+  margin: 14px 0 0;
+  padding: 14px;
+  max-height: 360px;
+  overflow: auto;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  line-height: 1.55;
+}
+
+/* Token */
+.claims {
+  margin: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: calc(var(--radius) + 2px);
+  box-shadow: var(--shadow);
+}
+.claims > div {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+  gap: 12px;
+  padding: 12px 16px;
+  align-items: baseline;
+}
+.claims > div + div {
+  border-top: 1px solid var(--line);
+}
+.claims dt {
+  color: var(--muted);
+  font-size: 13px;
+}
+.claims dd {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.id {
+  font-size: 12px;
+  color: var(--fg-2);
+}
+.chips {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+}
+
+/* Account */
+.account-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 320px) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.account-grid .card p {
+  margin: 6px 0 14px;
+}
+.profile-slot .ogauth-card {
+  max-width: none !important;
+}
+
+/* Activity */
+.events {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: calc(var(--radius) + 2px);
+  box-shadow: var(--shadow);
+}
+.events li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 12px;
+  padding: 10px 16px;
+}
+.events li + li {
+  border-top: 1px solid var(--line);
+}
+.event-type {
+  justify-self: start;
+  color: var(--accent);
+  background: var(--accent-soft) !important;
+}
+.events .id {
+  grid-column: 1 / -1;
+  justify-self: start;
+  background: none !important;
+  padding: 0 !important;
+  color: var(--muted);
+}
+
+.setup-needed {
+  max-width: 560px;
+  margin: 15vh auto;
+  padding: 0 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* --- Small screens ------------------------------------------------------- */
+
+@media (max-width: 760px) {
+  .account-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .claims > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+}
+@media (max-width: 520px) {
+  .topbar-inner,
+  .tabs-wrap,
+  .content,
+  .footer {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  /* Just the mark on phones; the name stays for screen readers. */
+  .topbar .brand span:last-child {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  .topbar .ogauth-input {
+    max-width: 180px;
+  }
+  .content {
+    padding-top: 24px;
+  }
+  .panel-header {
+    flex-direction: column;
+  }
+  .task-meta {
+    display: none;
+  }
+  .card {
+    padding: 16px;
+  }
+  .profile-slot .ogauth-card {
+    padding: 20px 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

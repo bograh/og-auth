@@ -22,7 +22,7 @@ See [PRD.md](PRD.md) for the full product requirements.
 | `sdks/nextjs/` | Next.js App Router support (`@og-auth/nextjs`) |
 | `sdks/python/` | Python SDK (`og-auth`): FastAPI and Django |
 | `dashboard/` | React admin dashboard |
-| `examples/` | Runnable example apps |
+| `examples/` | Demo apps for every SDK: React, Node.js, Python, Go and Next.js ([examples/README.md](examples/README.md)) |
 | `e2e/` | Black-box product test: the real binary, SMTP and the Go SDK |
 | `deploy/` | Helm chart |
 | `docs/` | Documentation |

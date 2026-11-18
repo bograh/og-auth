@@ -1,0 +1,13 @@
+# Lets the Compose stack deliver webhooks to the demo APIs running on your
+# machine. Use it on top of the main file, from the repository root:
+#
+#   docker compose -f docker-compose.yml -f examples/docker-compose.demo.yml up --build -d
+#
+# Og-Auth refuses to call private and loopback addresses unless told to;
+# that guard stays on in production and is only relaxed here.
+services:
+  og-auth:
+    environment:
+      OGAUTH_SECURITY_WEBHOOK_ALLOW_PRIVATE: "true"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
